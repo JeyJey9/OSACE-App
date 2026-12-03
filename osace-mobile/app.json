@@ -2,7 +2,7 @@
   "expo": {
     "name": "OSACE",
     "slug": "osace-mobile",
-    "version": "3.0.9",
+    "version": "3.1.0",
     "scheme": "osace",
     "orientation": "portrait",
     "icon": "./src/assets/osace.png",
@@ -53,7 +53,7 @@
       }
     },
     "android": {
-      "versionCode": 8,
+      "versionCode": 9,
       "adaptiveIcon": {
         "foregroundImage": "./src/assets/osace.png",
         "backgroundColor": "#ffffff"

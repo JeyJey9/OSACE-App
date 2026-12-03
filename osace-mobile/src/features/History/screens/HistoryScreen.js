@@ -18,6 +18,7 @@ import HistorySkeleton from '../components/HistorySkeleton';
 import EmptyState from '../../../components/EmptyState';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import DropdownPicker from '../../../components/DropdownPicker';
+import { getDefaultAcademicYear } from '../../../constants/periodFilters';
 
 import { useAuth } from '../../Auth/AuthContext';
 
@@ -26,10 +27,9 @@ export default function HistoryScreen() {
   const { reloadUser } = useAuth();
 
   // ─── Cache: folosim cheie compusă din mod + an pentru fiecare combinație de filtre ───
-  // La revenirea pe tab: date afișate instant din cache.
-  // La schimbarea filtrelor: skeleton intenționat (date noi).
+  const defaultYear = useMemo(() => getDefaultAcademicYear(), []);
   const getCacheKey = (mode, year) => `history_${mode}_${year ?? 'all'}`;
-  const initialCacheKey = getCacheKey('mine', null);
+  const initialCacheKey = getCacheKey('mine', defaultYear);
   const initialCached = screenCache.get(initialCacheKey);
 
   const [pastEvents, setPastEvents] = useState(initialCached ?? []);
@@ -37,7 +37,7 @@ export default function HistoryScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [viewMode, setViewMode] = useState('mine');
   const [availableYears, setAvailableYears] = useState([]);
-  const [selectedYear, setSelectedYear] = useState(null);
+  const [selectedYear, setSelectedYear] = useState(defaultYear);
   const { colors, isDark } = useThemeColor();
   // Skeleton apare doar la prima încărcare; schimbarea filtrelor arată skeleton (intenționat)
   const hasLoadedOnce = useRef(initialCached !== null);
@@ -64,7 +64,7 @@ export default function HistoryScreen() {
     if (!silent) setLoading(true);
     try {
       const endpoint = mode === 'mine' ? '/api/profile/my-past-events' : '/api/profile/all-past-events';
-      const yearQuery = yearParam ? `?year=${yearParam}` : '';
+      const yearQuery = yearParam && yearParam !== 'all' ? `?year=${yearParam}` : '?year=all';
       const response = await api.get(`${endpoint}${yearQuery}`);
       screenCache.set(cacheKey, response.data);
       setPastEvents(response.data);
@@ -135,7 +135,7 @@ export default function HistoryScreen() {
     return { total, social, proiect, sedinta };
   }, [pastEvents]);
 
-  const styles = createStyles(colors, isDark);
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
 
   const renderHistoryItem = ({ item }) => {
     const isAttended = item.confirmation_status === 'attended';
@@ -187,12 +187,12 @@ export default function HistoryScreen() {
             </View>
           </View>
 
-          {isAttended && (
+          {(isAttended || isCheckedIn) && (
             <View style={styles.infoRow}>
               <View style={styles.infoIconWrapper}>
                 <Ionicons name="star" size={14} color="#f1c40f" />
               </View>
-              <Text style={styles.eventHours}>+{parseFloat(item.awarded_hours || item.duration_hours).toFixed(1)} ore acumulate</Text>
+              <Text style={styles.eventHours}>+{parseFloat(item.awarded_hours ?? item.duration_hours ?? 0).toFixed(1)} ore acumulate</Text>
             </View>
           )}
         </View>

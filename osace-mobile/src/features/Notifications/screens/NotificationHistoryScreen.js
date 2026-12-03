@@ -47,37 +47,38 @@ export default function NotificationHistoryScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState('All');
   const [allNotifications, setAllNotifications] = useState([]);
+  const [expandedIds, setExpandedIds] = useState({});
 
   const { colors, isDark } = useThemeColor();
 
   const STANDARD_BLUE = isDark ? '#4A90E2' : '#1566B9';
 
-  const fetchNotifications = async () => {
+  const fetchNotifications = useCallback(async ({ silent = false } = {}) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const response = await api.get('/api/notifications');
       setAllNotifications(response.data);
     } catch (error) {
       console.error("Eroare la preluarea notificărilor:", error);
-      Alert.alert("Eroare", "Nu am putut încărca istoricul.");
+      if (!silent) Alert.alert("Eroare", "Nu am putut încărca istoricul.");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  };
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
       fetchNotifications();
-    }, [])
+    }, [fetchNotifications])
   );
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await fetchNotifications();
+    await fetchNotifications({ silent: true });
     setRefreshing(false);
-  }, []);
+  }, [fetchNotifications]);
 
-  const markAllAsRead = async () => {
+  const markAllAsRead = useCallback(async () => {
     try {
       await api.post('/api/notifications/mark-all-read');
       setAllNotifications(prev => 
@@ -86,7 +87,14 @@ export default function NotificationHistoryScreen() {
     } catch (error) {
       console.error("Eroare la marcarea notificărilor:", error);
     }
-  };
+  }, []);
+
+  const toggleExpandNotification = useCallback((notifId) => {
+    setExpandedIds(prev => ({
+      ...prev,
+      [notifId]: !prev[notifId],
+    }));
+  }, []);
 
   React.useLayoutEffect(() => {
     navigation.setOptions({
@@ -136,7 +144,7 @@ export default function NotificationHistoryScreen() {
         </TouchableOpacity>
       ),
     });
-  }, [navigation, markAllAsRead, colors.textPrimary, colors.card, colors.textPrimary, isDark]);
+  }, [navigation, markAllAsRead, colors.textPrimary, colors.card, isDark]);
 
   const unreadNotifications = useMemo(() => {
     return allNotifications.filter(n => !n.is_read);
@@ -144,16 +152,21 @@ export default function NotificationHistoryScreen() {
 
   const displayedData = activeTab === 'All' ? allNotifications : unreadNotifications;
 
-  const styles = createStyles(colors, isDark, STANDARD_BLUE);
+  const styles = useMemo(() => createStyles(colors, isDark, STANDARD_BLUE), [colors, isDark, STANDARD_BLUE]);
 
-  const renderItem = ({ item, index }) => {
+  const renderItem = ({ item }) => {
     const isUnread = !item.is_read;
+    const isExpanded = Boolean(expandedIds[item.user_notification_id]);
     return (
-      <View style={[
-        styles.notificationItem,
-        isUnread && styles.notificationItemUnread,
-        { borderColor: isDark ? 'rgba(255,255,255,0.06)' : colors.border }
-      ]}>
+      <TouchableOpacity
+        activeOpacity={0.8}
+        onPress={() => toggleExpandNotification(item.user_notification_id)}
+        style={[
+          styles.notificationItem,
+          isUnread && styles.notificationItemUnread,
+          { borderColor: isDark ? 'rgba(255,255,255,0.06)' : colors.border }
+        ]}
+      >
         {isUnread && <View style={styles.unreadAccent} />}
 
         <View style={[styles.iconWrapper, isUnread && { backgroundColor: STANDARD_BLUE + '18', borderColor: STANDARD_BLUE + '35' }]}>
@@ -166,18 +179,18 @@ export default function NotificationHistoryScreen() {
 
         <View style={styles.contentWrapper}>
           <View style={styles.titleRow}>
-            <Text style={[styles.notificationTitle, isUnread && { color: colors.textPrimary }]} numberOfLines={1}>
+            <Text style={[styles.notificationTitle, isUnread && { color: colors.textPrimary }]} numberOfLines={isExpanded ? undefined : 1}>
               {item.title}
             </Text>
             {isUnread && <View style={styles.unreadDot} />}
           </View>
-          <Text style={styles.notificationBody} numberOfLines={3}>{item.body}</Text>
+          <Text style={styles.notificationBody} numberOfLines={isExpanded ? undefined : 3}>{item.body}</Text>
           <View style={styles.timeRow}>
             <Ionicons name="time-outline" size={11} color={colors.textSecondary} style={{ marginRight: 3 }} />
             <Text style={styles.notificationTime} maxFontSizeMultiplier={1}>{formatTimestamp(item.created_at)}</Text>
           </View>
         </View>
-      </View>
+      </TouchableOpacity>
     );
   };
 

@@ -9,6 +9,12 @@ import FormContainer from '../../../../components/layout/ScreenContainer';
 import FormInput from '../../../../components/forms/FormInput';
 import FormButton from '../../../../components/forms/FormButton';
 import { useThemeColor } from '../../../../constants/useThemeColor';
+import screenCache from '../../../../services/screenCache';
+
+const parseSafeDate = (val) => {
+  if (!val) return new Date();
+  return new Date(typeof val === 'string' ? val.replace(' ', 'T') : val);
+};
 
 const CATEGORY_OPTIONS = {
   sedinta: { label: 'Ședință', icon: 'briefcase', activeColor: '#3498db' },
@@ -66,8 +72,8 @@ export default function EventFormScreen() {
       setTitle(eventToEdit.title || '');
       setDescription(eventToEdit.description || '');
       setLocation(eventToEdit.location || '');
-      setStartTime(new Date(eventToEdit.start_time));
-      setEndTime(new Date(eventToEdit.end_time));
+      setStartTime(parseSafeDate(eventToEdit.start_time));
+      setEndTime(parseSafeDate(eventToEdit.end_time));
       setDuration(String(eventToEdit.duration_hours || '1'));
       setCategory(eventToEdit.category || 'social');
     } else if (isDuplicateMode) {
@@ -78,8 +84,8 @@ export default function EventFormScreen() {
       setCategory(eventToDuplicate.category || 'social');
 
       // Duplicare cu offset automat de +24 ore (+1 zi) de la original
-      const origStart = new Date(eventToDuplicate.start_time);
-      const origEnd = new Date(eventToDuplicate.end_time);
+      const origStart = parseSafeDate(eventToDuplicate.start_time);
+      const origEnd = parseSafeDate(eventToDuplicate.end_time);
       const nextStart = new Date(origStart.getTime() + 24 * 60 * 60 * 1000);
       const nextEnd = new Date(origEnd.getTime() + 24 * 60 * 60 * 1000);
       
@@ -119,6 +125,16 @@ export default function EventFormScreen() {
       Alert.alert('Eroare', 'Toate câmpurile marcate sunt obligatorii.');
       return;
     }
+    if (endTime <= startTime) {
+      Alert.alert('Eroare', 'Data de sfârșit trebuie să fie după data de început.');
+      return;
+    }
+    const parsedDuration = parseFloat(String(duration).trim().replace(',', '.'));
+    if (isNaN(parsedDuration) || parsedDuration <= 0) {
+      Alert.alert('Eroare', 'Durata trebuie să fie un număr pozitiv de ore.');
+      return;
+    }
+
     setLoading(true);
     const eventData = {
       title: title.trim(), 
@@ -126,7 +142,7 @@ export default function EventFormScreen() {
       location: location.trim(),
       start_time: startTime.toISOString(),
       end_time: endTime.toISOString(),
-      duration_hours: parseFloat(duration),
+      duration_hours: parsedDuration,
       category,
       send_notification: sendNotification,
     };
@@ -143,6 +159,8 @@ export default function EventFormScreen() {
           text2: isDuplicateMode ? 'Noua activitate a fost duplicată cu succes.' : 'Activitatea a fost publicată.' 
         });
       }
+      screenCache.invalidate('home_events');
+      screenCache.invalidate('my_events');
       navigation.goBack();
     } catch (error) {
       console.error("Eroare salvare event:", error.response?.data);

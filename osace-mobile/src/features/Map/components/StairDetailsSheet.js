@@ -1,6 +1,6 @@
 import React, { useMemo, useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
-import BottomSheet, { BottomSheetView } from '@gorhom/bottom-sheet';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import BottomSheet, { BottomSheetView, BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useThemeColor } from '../../../constants/useThemeColor';
 
@@ -115,7 +115,7 @@ const StairDetailsSheet = ({
             <Text style={styles.sectionTitle}>ACCES SALĂ ASOCIATĂ</Text>
             <TouchableOpacity
               style={styles.destinationButton}
-              onPress={() => onOpenRoom && onOpenRoom('room-B-amfiteatru')}
+              onPress={() => onOpenRoom && onOpenRoom(stair.linkedRoomId || 'room-B-amfiteatru')}
               activeOpacity={0.7}
             >
               <View style={styles.destLeft}>
@@ -123,8 +123,8 @@ const StairDetailsSheet = ({
                   <Ionicons name="school" size={18} color="#ffffff" />
                 </View>
                 <View>
-                  <Text style={styles.destFloorName}>Aula Constantin Belea</Text>
-                  <Text style={styles.destFloorSub}>Apasă pentru a deschide detaliile aulei</Text>
+                  <Text style={styles.destFloorName}>{stair.linkedRoomName || stair.name || 'Aula Constantin Belea'}</Text>
+                  <Text style={styles.destFloorSub}>Apasă pentru a deschide detaliile sălii</Text>
                 </View>
               </View>
               <Ionicons name="chevron-forward" size={18} color={colors.primary} />
@@ -133,7 +133,7 @@ const StairDetailsSheet = ({
         ) : (
           <>
             <Text style={styles.sectionTitle}>SCHIMBĂ ETAJUL (VEZI DESTINAȚIA)</Text>
-            <ScrollView
+            <BottomSheetScrollView
               style={styles.destinationsScroll}
               contentContainerStyle={styles.destinationsContainer}
               showsVerticalScrollIndicator={false}
@@ -169,7 +169,7 @@ const StairDetailsSheet = ({
                     </TouchableOpacity>
                   );
                 })}
-            </ScrollView>
+            </BottomSheetScrollView>
           </>
         )}
       </BottomSheetView>

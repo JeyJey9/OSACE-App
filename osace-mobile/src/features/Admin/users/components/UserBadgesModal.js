@@ -3,16 +3,37 @@ import { View, Text, Modal, StyleSheet, TouchableOpacity, FlatList, ActivityIndi
 import Ionicons from '@expo/vector-icons/Ionicons';
 import api from '../../../../services/api';
 import { useThemeColor } from '../../../../constants/useThemeColor';
+import { getDefaultAcademicYear } from '../../../../constants/periodFilters';
 
-const PERIOD_BADGE_DEFAULTS = {
-  VOLUNTEER_OF_THE_MONTH: 'Octombrie 2026',
-  VOLUNTEER_OF_THE_YEAR: '2025-2026',
+const RO_MONTHS = [
+  'Ianuarie', 'Februarie', 'Martie', 'Aprilie', 'Mai', 'Iunie',
+  'Iulie', 'August', 'Septembrie', 'Octombrie', 'Noiembrie', 'Decembrie',
+];
+
+const formatMonthLabel = (dateObj) => `${RO_MONTHS[dateObj.getMonth()]} ${dateObj.getFullYear()}`;
+
+const getDynamicPeriodDefaults = () => {
+  const now = new Date();
+  const prevMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+  const startYear = getDefaultAcademicYear();
+  const currentAcYear = `${startYear}-${startYear + 1}`;
+  const prevAcYear = `${startYear - 1}-${startYear}`;
+  const nextAcYear = `${startYear + 1}-${startYear + 2}`;
+
+  return {
+    defaults: {
+      VOLUNTEER_OF_THE_MONTH: formatMonthLabel(now),
+      VOLUNTEER_OF_THE_YEAR: currentAcYear,
+    },
+    quickOptions: {
+      VOLUNTEER_OF_THE_MONTH: [formatMonthLabel(prevMonth), formatMonthLabel(now), formatMonthLabel(nextMonth)],
+      VOLUNTEER_OF_THE_YEAR: [prevAcYear, currentAcYear, nextAcYear],
+    },
+  };
 };
 
-const PERIOD_QUICK_OPTIONS = {
-  VOLUNTEER_OF_THE_MONTH: ['Septembrie 2026', 'Octombrie 2026', 'Noiembrie 2026'],
-  VOLUNTEER_OF_THE_YEAR: ['2024-2025', '2025-2026', '2026-2027'],
-};
+const { defaults: PERIOD_BADGE_DEFAULTS, quickOptions: PERIOD_QUICK_OPTIONS } = getDynamicPeriodDefaults();
 
 export default function UserBadgesModal({ isVisible, onClose, userId, userName }) {
   const { colors, isDark } = useThemeColor();
@@ -175,7 +196,7 @@ export default function UserBadgesModal({ isVisible, onClose, userId, userName }
           style={styles.periodInput}
           value={periodInput}
           onChangeText={setPeriodInput}
-          placeholder="Ex: Octombrie 2026 sau 2025-2026"
+          placeholder={`Ex: ${PERIOD_BADGE_DEFAULTS.VOLUNTEER_OF_THE_MONTH} sau ${PERIOD_BADGE_DEFAULTS.VOLUNTEER_OF_THE_YEAR}`}
           placeholderTextColor={colors.textSecondary}
           autoFocus
         />

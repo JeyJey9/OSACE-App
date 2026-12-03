@@ -56,6 +56,8 @@ import StudentVerificationScreen from '../features/StudentVerification/screens/S
 // Rapoarte Comentarii
 import ReportedCommentsScreen from '../features/Admin/screens/ReportedCommentsScreen';
 
+const AdminMenuWithOffset = withHeaderOffset(AdminMenuScreen);
+
 const Stack = createNativeStackNavigator();
 
 export default function ManagementNavigator() {
@@ -85,7 +87,7 @@ export default function ManagementNavigator() {
         }}
       >
         {/* --- ECRANE PARTAJATE (Admin & Coordonator) --- */}
-        <Stack.Screen name="AdminMenu" component={withHeaderOffset(AdminMenuScreen)} options={{ headerShown: false }} />
+        <Stack.Screen name="AdminMenu" component={AdminMenuWithOffset} options={{ headerShown: false }} />
         <Stack.Screen name="AdminManageEvents" component={ManageEventsScreen} options={{ title: 'Gestionează Activități' }} />
         <Stack.Screen name="EventForm" component={EventFormScreen} options={{ title: 'Formular Activitate' }} />
         <Stack.Screen name="EventParticipants" component={EventParticipantsScreen} options={({ route }) => ({ title: route.params?.eventTitle || 'Participanți' })} />

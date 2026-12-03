@@ -96,16 +96,7 @@ export default function SendNotificationScreen({ navigation }) {
     setMessage(template.message);
   };
 
-  const handleSendNotification = async () => {
-    if (!title.trim() || !message.trim()) {
-      Alert.alert("Eroare", "Titlul și mesajul sunt obligatorii.");
-      return;
-    }
-    if (selectedRoles.length === 0) {
-      Alert.alert("Eroare", "Trebuie selectat cel puțin un grup țintă.");
-      return;
-    }
-
+  const performSend = async () => {
     setLoading(true);
     try {
       const response = await api.post('/api/admin/notifications/send-all', {
@@ -123,6 +114,26 @@ export default function SendNotificationScreen({ navigation }) {
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleSendNotification = () => {
+    if (!title.trim() || !message.trim()) {
+      Alert.alert("Eroare", "Titlul și mesajul sunt obligatorii.");
+      return;
+    }
+    if (selectedRoles.length === 0) {
+      Alert.alert("Eroare", "Trebuie selectat cel puțin un grup țintă.");
+      return;
+    }
+
+    Alert.alert(
+      "Confirmă Trimiterea",
+      `Ești sigur că vrei să trimiți notificarea "${title.trim()}" către grupurile selectate?`,
+      [
+        { text: "Anulează", style: "cancel" },
+        { text: "Trimite", onPress: performSend },
+      ]
+    );
   };
 
   const isAllSelected = selectedRoles.length === 3;

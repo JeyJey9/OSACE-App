@@ -11,6 +11,7 @@ import {
   TextInput
 } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../../features/Auth/AuthContext';
 import api from '../../../services/api';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -39,6 +40,20 @@ const CATEGORY_CONFIG = {
   contributie: { hoursKey: 'contributie_hours', countKey: 'contributie_count', label: 'Contribuții' },
 };
 
+const formatSinglePeriodLabel = (rawLabel) => {
+  if (!rawLabel || typeof rawLabel !== 'string') return '';
+  const parts = rawLabel.split(',').map((s) => s.trim()).filter(Boolean);
+  return parts.length > 0 ? parts[parts.length - 1] : '';
+};
+
+const getShortMonthLabel = (periodLabel) => {
+  if (!periodLabel) return '';
+  const parts = periodLabel.trim().split(/\s+/);
+  if (parts.length === 0) return '';
+  const shortMonth = parts[0].slice(0, 3);
+  return parts.length > 1 ? `${shortMonth} ${parts[1].slice(-2)}` : shortMonth;
+};
+
 export default function LeaderboardScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -52,6 +67,7 @@ export default function LeaderboardScreen() {
   const [searchQuery, setSearchQuery] = useState('');
 
   const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
   const { colors, isDark } = useThemeColor();
   const { user, reloadUser } = useAuth();
 
@@ -149,7 +165,8 @@ export default function LeaderboardScreen() {
   // ── Self-position tracking ──
   const myRankInfo = useMemo(() => {
     if (!user) return null;
-    const entry = rankedData.find((u) => u.id === user.id);
+    const currentId = user.id || user.userId;
+    const entry = rankedData.find((u) => String(u.id) === String(currentId));
     if (!entry) return null;
     return { rank: entry._rank, entry };
   }, [rankedData, user]);
@@ -159,24 +176,23 @@ export default function LeaderboardScreen() {
   const getDisplayHours = (u) => parseFloat(u[activeCatConfig.hoursKey] || 0);
   const getDisplayActivities = (u) => parseInt(u[activeCatConfig.countKey] || 0, 10);
 
-  const styles = createStyles(colors, isDark);
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
 
   const isOverallYearView =
     !isSearching &&
     selectedYear !== 'all' &&
     selectedMonth === 'all' &&
     selectedCategory === 'general';
-  const prevMonthWinner =
-    isOverallYearView && Number(selectedYear) === getDefaultAcademicYear()
-      ? spotlights?.previousMonth?.winner
-      : null;
+  const prevMonthWinner = isOverallYearView ? spotlights?.previousMonth?.winner : null;
   const yearWinner = isOverallYearView ? spotlights?.academicYear?.winner : null;
   const showSpotlightBanner = Boolean(prevMonthWinner || yearWinner);
 
   const PodiumItem = ({ user: podiumUser, rank }) => {
     const rankColor = RANK_COLORS[rank];
-    const isMe = user && podiumUser.id === user.id;
+    const isMe = Boolean(user && String(podiumUser.id) === String(user.id || user.userId));
     const actCount = getDisplayActivities(podiumUser);
+    const singleMonthLabel = formatSinglePeriodLabel(podiumUser.month_champion_label);
+    const shortMonth = getShortMonthLabel(singleMonthLabel);
 
     return (
       <View style={[
@@ -210,7 +226,7 @@ export default function LeaderboardScreen() {
         <TouchableOpacity onPress={() => openPublicProfile(podiumUser.id)}>
           <Text style={styles.podiumName} numberOfLines={1}>{podiumUser.display_name}</Text>
         </TouchableOpacity>
-        {(podiumUser.year_champion_label || podiumUser.month_champion_label) && (
+        {(podiumUser.year_champion_label || singleMonthLabel) && (
           <View style={styles.podiumChampRow}>
             {!!podiumUser.year_champion_label && (
               <View style={[styles.podiumChampChip, { backgroundColor: isDark ? 'rgba(142, 68, 173, 0.22)' : '#f3e8ff' }]}>
@@ -219,10 +235,10 @@ export default function LeaderboardScreen() {
                 </Text>
               </View>
             )}
-            {!!podiumUser.month_champion_label && (
+            {!!singleMonthLabel && (
               <View style={styles.podiumChampChip}>
                 <Text style={styles.podiumChampText} numberOfLines={1}>
-                  🏆 Lună
+                  🏆 {shortMonth || 'Lună'}
                 </Text>
               </View>
             )}
@@ -240,8 +256,10 @@ export default function LeaderboardScreen() {
   };
 
   const renderListItem = ({ item }) => {
-    const isMe = user && item.id === user.id;
+    const isMe = Boolean(user && String(item.id) === String(user.id || user.userId));
     const actCount = getDisplayActivities(item);
+    const singleMonthLabel = formatSinglePeriodLabel(item.month_champion_label);
+    const shortMonth = getShortMonthLabel(singleMonthLabel);
     return (
       <TouchableOpacity
         style={[
@@ -264,7 +282,7 @@ export default function LeaderboardScreen() {
           </View>
         )}
         <View style={{ flex: 1, marginRight: 10 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
             <Text style={[styles.name, isMe && { color: colors.primary, fontWeight: '800' }]} numberOfLines={1}>
               {item.display_name}
             </Text>
@@ -273,9 +291,11 @@ export default function LeaderboardScreen() {
                 <Text style={[styles.rowChampText, { color: '#9b59b6' }]} numberOfLines={1}>👑 Vol. Anului</Text>
               </View>
             )}
-            {!!item.month_champion_label && (
+            {!!singleMonthLabel && (
               <View style={[styles.rowChampPill, { backgroundColor: 'rgba(245, 158, 11, 0.16)' }]}>
-                <Text style={[styles.rowChampText, { color: '#d97706' }]} numberOfLines={1}>🏆 Vol. Lunii</Text>
+                <Text style={[styles.rowChampText, { color: '#d97706' }]} numberOfLines={1}>
+                  🏆 {shortMonth || 'Vol. Lunii'}
+                </Text>
               </View>
             )}
           </View>
@@ -479,7 +499,14 @@ export default function LeaderboardScreen() {
         <TouchableOpacity
           activeOpacity={0.85}
           onPress={() => openPublicProfile(myRankInfo.entry.id)}
-          style={[styles.stickyCard, { backgroundColor: colors.card, borderColor: colors.primary }]}
+          style={[
+            styles.stickyCard,
+            {
+              backgroundColor: colors.card,
+              borderColor: colors.primary,
+              bottom: Math.max(insets.bottom, 12) + 12,
+            },
+          ]}
         >
           <View style={styles.stickyLeft}>
             <Text style={[styles.stickyRank, { color: colors.primary }]}>#{myRankInfo.rank}</Text>
@@ -633,7 +660,7 @@ const createStyles = (colors, isDark) => StyleSheet.create({
 
   // List
   listTitle: { fontSize: 18, fontWeight: 'bold', color: colors.textPrimary, paddingHorizontal: 20, paddingTop: 16, paddingBottom: 10 },
-  list: { paddingBottom: 25 },
+  list: { paddingBottom: 110 },
   itemContainer: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.card, marginHorizontal: 16, marginVertical: 6, padding: 15, borderRadius: 12, elevation: 2, shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: isDark ? 0.2 : 0.05, shadowRadius: 2, borderWidth: isDark ? 1 : 0, borderColor: colors.border },
   itemContainerMe: { borderWidth: 1.5, borderColor: colors.primary, backgroundColor: colors.primary + '08' },
   rank: { fontSize: 16, fontWeight: 'bold', color: colors.textSecondary, width: 42 },

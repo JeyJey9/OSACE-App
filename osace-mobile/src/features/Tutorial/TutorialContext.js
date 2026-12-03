@@ -22,6 +22,23 @@ export function TutorialProvider({ children }) {
   const isActiveRef = useRef(isActive);
   const hasHandledTabSwipeRef = useRef(false);
   const hasHandledDrawerOpenRef = useRef(false);
+  const drawerAdvanceTimerRef = useRef(null);
+  const tabAdvanceTimerRef = useRef(null);
+
+  const clearAdvanceTimers = useCallback(() => {
+    if (drawerAdvanceTimerRef.current) {
+      clearTimeout(drawerAdvanceTimerRef.current);
+      drawerAdvanceTimerRef.current = null;
+    }
+    if (tabAdvanceTimerRef.current) {
+      clearTimeout(tabAdvanceTimerRef.current);
+      tabAdvanceTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => clearAdvanceTimers();
+  }, [clearAdvanceTimers]);
 
   useEffect(() => {
     stepIndexRef.current = stepIndex;
@@ -159,6 +176,7 @@ export function TutorialProvider({ children }) {
 
   // Finalizare tutorial
   const finish = useCallback(async () => {
+    clearAdvanceTimers();
     setIsActive(false);
     setIsReplay(false);
     setStepIndex(0);
@@ -168,10 +186,11 @@ export function TutorialProvider({ children }) {
     } catch (err) {
       console.warn('[Tutorial] Eroare la salvarea finalizării:', err);
     }
-  }, []);
+  }, [clearAdvanceTimers]);
 
   // Sari peste (Skip)
   const skip = useCallback(async () => {
+    clearAdvanceTimers();
     try {
       navActionsRef.current.closeDrawer();
     } catch {}
@@ -184,7 +203,7 @@ export function TutorialProvider({ children }) {
     } catch (err) {
       console.warn('[Tutorial] Eroare la salvarea skip-ului:', err);
     }
-  }, []);
+  }, [clearAdvanceTimers]);
 
   // Trecere la următorul pas
   const next = useCallback(() => {
@@ -230,7 +249,8 @@ export function TutorialProvider({ children }) {
       try {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       } catch {}
-      setTimeout(() => {
+      if (drawerAdvanceTimerRef.current) clearTimeout(drawerAdvanceTimerRef.current);
+      drawerAdvanceTimerRef.current = setTimeout(() => {
         try {
           navActionsRef.current.closeDrawer();
         } catch {}
@@ -251,7 +271,8 @@ export function TutorialProvider({ children }) {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       } catch {}
       // Lăsăm utilizatorul să vadă ecranul schimbat timp de 1.4 secunde
-      setTimeout(() => {
+      if (tabAdvanceTimerRef.current) clearTimeout(tabAdvanceTimerRef.current);
+      tabAdvanceTimerRef.current = setTimeout(() => {
         try {
           navActionsRef.current.navigateToTab('Noutăți');
         } catch {}

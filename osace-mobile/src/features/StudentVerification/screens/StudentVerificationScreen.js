@@ -56,6 +56,19 @@ export default function StudentVerificationScreen({ navigation }) {
         );
         return;
       }
+    } else {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (perm.status !== 'granted') {
+        Alert.alert(
+          'Permisiune necesară',
+          'Acordă accesul la galerie din Setări.',
+          [
+            { text: 'Anulează', style: 'cancel' },
+            { text: 'Deschide Setări', onPress: () => Linking.openSettings().catch(() => {}) },
+          ]
+        );
+        return;
+      }
     }
     const result = source === 'camera'
       ? await ImagePicker.launchCameraAsync({ quality: 0.85, allowsEditing: true })
@@ -87,6 +100,7 @@ export default function StudentVerificationScreen({ navigation }) {
       });
       await api.post('/api/verification/submit', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
+        timeout: 30000,
       });
       await reloadUser();
       Toast.show({ type: 'success', text1: 'Cerere trimisă!', text2: 'Vei fi notificat când legitimația ta este verificată.', visibilityTime: 4000 });

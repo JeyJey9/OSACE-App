@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useLayoutEffect, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useLayoutEffect, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -38,6 +38,22 @@ const MapScreen = ({ navigation }) => {
   const [debugTapCoords, setDebugTapCoords] = useState(null);
   const [selectedDebugNode, setSelectedDebugNode] = useState(null);
   const mapRef = useRef(null);
+  const focusTimerRef = useRef(null);
+
+  const scheduleFocus = useCallback((fn, delayMs) => {
+    if (focusTimerRef.current) {
+      clearTimeout(focusTimerRef.current);
+    }
+    focusTimerRef.current = setTimeout(fn, delayMs);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (focusTimerRef.current) {
+        clearTimeout(focusTimerRef.current);
+      }
+    };
+  }, []);
 
   // Configurare Header și dezactivare swipe drawer pentru pan fără interferențe
   useLayoutEffect(() => {
@@ -50,11 +66,10 @@ const MapScreen = ({ navigation }) => {
 
   // La prima intrare pe ecranul de hartă, focalizăm camera pe Intrarea Principală (Demisol, zoomed in)
   useEffect(() => {
-    const timer = setTimeout(() => {
+    scheduleFocus(() => {
       mapRef.current?.focusOnPoint({ x: 389.0, y: 1010.0 }, 1.15);
     }, 200);
-    return () => clearTimeout(timer);
-  }, []);
+  }, [scheduleFocus]);
 
   // Selectare sală din hartă
   const handleRoomSelect = useCallback((room) => {
@@ -81,10 +96,10 @@ const MapScreen = ({ navigation }) => {
     setSelectedStair(null);
     setActiveFloor(targetFloor);
     // Recentrare cameră pe scara respectivă de pe noul etaj
-    setTimeout(() => {
+    scheduleFocus(() => {
       mapRef.current?.focusOnPoint({ x: stair.x, y: stair.y }, 1.35);
     }, 200);
-  }, []);
+  }, [scheduleFocus]);
 
   // Deschidere fișă de sală din fișa detaliilor scării / POI-ului (ex: Aula Constantin Belea)
   const handleOpenRoomFromStair = useCallback((roomId) => {
@@ -94,12 +109,12 @@ const MapScreen = ({ navigation }) => {
       if (room.floor && room.floor !== activeFloor) {
         setActiveFloor(room.floor);
       }
-      setTimeout(() => {
+      scheduleFocus(() => {
         setSelectedRoom(room);
         mapRef.current?.focusOnRoom(room);
       }, 150);
     }
-  }, [activeFloor]);
+  }, [activeFloor, scheduleFocus]);
 
   // Selectare sală din bara de căutare
   const handleSearchSelect = useCallback((room) => {
@@ -144,18 +159,18 @@ const MapScreen = ({ navigation }) => {
         if (startFloor !== activeFloor) {
           setActiveFloor(startFloor);
         }
-        setTimeout(() => {
+        scheduleFocus(() => {
           mapRef.current?.focusOnPoint(result.nodes[0], 1.3);
         }, 200);
       }
     }
-  }, [isNavigating, activeRoute, activeFloor]);
+  }, [isNavigating, activeRoute, activeFloor, scheduleFocus]);
 
   // Resetare punct de plecare la Intrarea Principală
   const handleResetStartPoint = useCallback(() => {
     setStartPoint(null);
     if (isNavigating && activeRoute?.targetRoom) {
-      const result = findPath(null, activeRoute.targetRoom);
+      const result = findPath('GD04', activeRoute.targetRoom);
       if (result && result.nodes && result.nodes.length > 0) {
         setActiveRoute({
           nodes: result.nodes,
@@ -192,11 +207,11 @@ const MapScreen = ({ navigation }) => {
       if (newStartFloor !== activeFloor) {
         setActiveFloor(newStartFloor);
       }
-      setTimeout(() => {
+      scheduleFocus(() => {
         mapRef.current?.focusOnPoint(result.nodes[0], 1.3);
       }, 200);
     }
-  }, [activeRoute, activeFloor]);
+  }, [activeRoute, activeFloor, scheduleFocus]);
 
   // Pornire/oprire navigație către sală
   const handleToggleNavigation = useCallback((room) => {
@@ -239,7 +254,7 @@ const MapScreen = ({ navigation }) => {
       }
 
       // Focalizăm pe primul punct al traseului
-      setTimeout(() => {
+      scheduleFocus(() => {
         mapRef.current?.focusOnPoint(result.nodes[0], 1.3);
       }, 200);
     } else {
@@ -248,7 +263,7 @@ const MapScreen = ({ navigation }) => {
         `Nu s-a putut calcula un traseu până la sala ${room.code}.`
       );
     }
-  }, [isNavigating, activeFloor, startPoint]);
+  }, [isNavigating, activeFloor, startPoint, scheduleFocus]);
 
   // Oprire navigație din banner
   const handleStopNavigation = useCallback(() => {
@@ -263,12 +278,12 @@ const MapScreen = ({ navigation }) => {
     if (activeRoute && activeRoute.nodes) {
       const firstNodeOnNextFloor = activeRoute.nodes.find((n) => n.floor === nextFloor);
       if (firstNodeOnNextFloor) {
-        setTimeout(() => {
+        scheduleFocus(() => {
           mapRef.current?.focusOnPoint(firstNodeOnNextFloor, 1.4);
         }, 150);
       }
     }
-  }, [activeRoute]);
+  }, [activeRoute, scheduleFocus]);
 
   // Handlere debug graf memoizate
   const handleDebugTap = useCallback((coords) => {
@@ -282,11 +297,11 @@ const MapScreen = ({ navigation }) => {
     setDebugTapCoords(null);
   }, []);
 
-  const styles = createStyles(colors, isDark);
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
 
   return (
     <GestureHandlerRootView style={styles.rootGesture}>
-      <SafeAreaView style={styles.safeArea}>
+      <SafeAreaView style={styles.safeArea} edges={['bottom']}>
         <StatusBar
           barStyle={isDark ? 'light-content' : 'dark-content'}
           backgroundColor={colors.background}
@@ -344,93 +359,95 @@ const MapScreen = ({ navigation }) => {
             </View>
           )}
 
-          {/* 3. Controale Flotante Hartă (Stânga ecranului) - Vizibile doar pentru Admini */}
-          {isAdmin && (
-            <View style={styles.floatingControls}>
-              {/* Buton Toggle Debug Graf */}
-              <TouchableOpacity
-                style={[
-                  styles.floatingControlBtn,
-                  showDebugGraph && styles.floatingControlBtnActive,
-                ]}
-                onPress={() => {
-                  setShowDebugGraph((prev) => !prev);
-                  setSelectedDebugNode(null);
-                  setDebugTapCoords(null);
-                }}
-                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                accessibilityLabel={showDebugGraph ? 'Ascunde debug graf' : 'Afișează debug graf'}
-              >
-                <Ionicons
-                  name={showDebugGraph ? 'git-network' : 'git-network-outline'}
-                  size={20}
-                  color={showDebugGraph ? '#ffffff' : isDark ? '#94a3b8' : '#64748b'}
-                />
-              </TouchableOpacity>
-
-              {/* Buton Toggle Vizibilitate Noduri (vizibil când Debug Graf e activ) */}
-              {showDebugGraph && (
+          {/* 3. Controale Flotante Hartă (Stânga ecranului) - Recentrare pentru toți, Debug doar Admin */}
+          <View style={styles.floatingControls}>
+            {isAdmin && (
+              <>
+                {/* Buton Toggle Debug Graf */}
                 <TouchableOpacity
                   style={[
                     styles.floatingControlBtn,
-                    showDebugNodes ? styles.floatingControlBtnActiveEmerald : styles.floatingControlBtnInactive,
+                    showDebugGraph && styles.floatingControlBtnActive,
                   ]}
                   onPress={() => {
-                    setShowDebugNodes((prev) => !prev);
-                    if (showDebugNodes) {
-                      setSelectedDebugNode(null);
-                    }
+                    setShowDebugGraph((prev) => !prev);
+                    setSelectedDebugNode(null);
+                    setDebugTapCoords(null);
                   }}
                   hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                  accessibilityLabel={showDebugNodes ? 'Ascunde noduri graf' : 'Afișează noduri graf'}
+                  accessibilityLabel={showDebugGraph ? 'Ascunde debug graf' : 'Afișează debug graf'}
                 >
                   <Ionicons
-                    name={showDebugNodes ? 'eye' : 'eye-off'}
+                    name={showDebugGraph ? 'git-network' : 'git-network-outline'}
                     size={20}
-                    color={showDebugNodes ? '#ffffff' : '#f59e0b'}
+                    color={showDebugGraph ? '#ffffff' : isDark ? '#94a3b8' : '#64748b'}
                   />
                 </TouchableOpacity>
-              )}
 
-              {/* Buton Pereți */}
-              <TouchableOpacity
-                style={styles.floatingControlBtn}
-                onPress={() => setShowWalls((prev) => !prev)}
-                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                accessibilityLabel={showWalls ? 'Ascunde pereți' : 'Afișează pereți'}
-              >
-                <Ionicons
-                  name={showWalls ? 'grid' : 'grid-outline'}
-                  size={20}
-                  color={showWalls ? colors.primary : isDark ? '#94a3b8' : '#64748b'}
-                />
-              </TouchableOpacity>
+                {/* Buton Toggle Vizibilitate Noduri (vizibil când Debug Graf e activ) */}
+                {showDebugGraph && (
+                  <TouchableOpacity
+                    style={[
+                      styles.floatingControlBtn,
+                      showDebugNodes ? styles.floatingControlBtnActiveEmerald : styles.floatingControlBtnInactive,
+                    ]}
+                    onPress={() => {
+                      setShowDebugNodes((prev) => !prev);
+                      if (showDebugNodes) {
+                        setSelectedDebugNode(null);
+                      }
+                    }}
+                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                    accessibilityLabel={showDebugNodes ? 'Ascunde noduri graf' : 'Afișează noduri graf'}
+                  >
+                    <Ionicons
+                      name={showDebugNodes ? 'eye' : 'eye-off'}
+                      size={20}
+                      color={showDebugNodes ? '#ffffff' : '#f59e0b'}
+                    />
+                  </TouchableOpacity>
+                )}
 
-              {/* Buton Etaje Inferioare (Underlay) */}
-              <TouchableOpacity
-                style={styles.floatingControlBtn}
-                onPress={() => setShowUnderlay((prev) => !prev)}
-                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                accessibilityLabel={showUnderlay ? 'Ascunde etaje inferioare' : 'Afișează etaje inferioare'}
-              >
-                <Ionicons
-                  name={showUnderlay ? 'layers' : 'layers-outline'}
-                  size={20}
-                  color={showUnderlay ? colors.primary : isDark ? '#94a3b8' : '#64748b'}
-                />
-              </TouchableOpacity>
+                {/* Buton Pereți */}
+                <TouchableOpacity
+                  style={styles.floatingControlBtn}
+                  onPress={() => setShowWalls((prev) => !prev)}
+                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                  accessibilityLabel={showWalls ? 'Ascunde pereți' : 'Afișează pereți'}
+                >
+                  <Ionicons
+                    name={showWalls ? 'grid' : 'grid-outline'}
+                    size={20}
+                    color={showWalls ? colors.primary : isDark ? '#94a3b8' : '#64748b'}
+                  />
+                </TouchableOpacity>
 
-              {/* Buton Recentrare */}
-              <TouchableOpacity
-                style={styles.floatingControlBtn}
-                onPress={() => mapRef.current?.resetView()}
-                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                accessibilityLabel="Recentrare hartă"
-              >
-                <Ionicons name="scan-outline" size={20} color={colors.primary} />
-              </TouchableOpacity>
-            </View>
-          )}
+                {/* Buton Etaje Inferioare (Underlay) */}
+                <TouchableOpacity
+                  style={styles.floatingControlBtn}
+                  onPress={() => setShowUnderlay((prev) => !prev)}
+                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                  accessibilityLabel={showUnderlay ? 'Ascunde etaje inferioare' : 'Afișează etaje inferioare'}
+                >
+                  <Ionicons
+                    name={showUnderlay ? 'layers' : 'layers-outline'}
+                    size={20}
+                    color={showUnderlay ? colors.primary : isDark ? '#94a3b8' : '#64748b'}
+                  />
+                </TouchableOpacity>
+              </>
+            )}
+
+            {/* Buton Recentrare (disponibil tuturor utilizatorilor) */}
+            <TouchableOpacity
+              style={styles.floatingControlBtn}
+              onPress={() => mapRef.current?.resetView()}
+              hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+              accessibilityLabel="Recentrare hartă"
+            >
+              <Ionicons name="scan-outline" size={20} color={colors.primary} />
+            </TouchableOpacity>
+          </View>
 
           {/* 4. Selector Flotant de Etaje (dreapta ecranului) */}
           <FloorSelector

@@ -381,7 +381,7 @@ const createStyles = (colors, isDark) =>
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: isDark ? colors.surface : '#e2e8f0',
+      backgroundColor: isDark ? colors.card : '#e2e8f0',
       paddingVertical: 12,
       paddingHorizontal: 8,
       borderRadius: 14,

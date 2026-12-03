@@ -1,4 +1,4 @@
-import React, { useState, useLayoutEffect } from 'react';
+import React, { useState, useLayoutEffect, useCallback, useMemo } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity,
   ActivityIndicator, Alert, ScrollView, Switch,
@@ -7,13 +7,16 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import { useAuth } from '../../Auth/AuthContext';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import api from '../../../services/api';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { format } from 'date-fns';
 import { ro } from 'date-fns/locale';
 import { OSACE_LOGO_SRC } from '../../../constants/osaceLogo';
+import { getPresidentName, escapeHtml } from '../../../constants/orgConfig';
+import DropdownPicker from '../../../components/DropdownPicker';
+import { getDefaultAcademicYear } from '../../../constants/periodFilters';
 
 export default function DataExportScreen() {
   const { colors, isDark } = useThemeColor();
@@ -23,12 +26,49 @@ export default function DataExportScreen() {
   const [loading, setLoading] = useState(false);
   const BLUE = isDark ? '#4A90E2' : '#1566B9';
 
+  const defaultYear = useMemo(() => getDefaultAcademicYear(), []);
+  const [availableYears, setAvailableYears] = useState([
+    { startYear: defaultYear, label: `${defaultYear}-${defaultYear + 1}` },
+  ]);
+  const [selectedYear, setSelectedYear] = useState(defaultYear);
+
   // Submeniu Opțiuni Export (personalizare raport)
   const [includeProfile, setIncludeProfile] = useState(true);
   const [includeEvents, setIncludeEvents] = useState(true);
   const [includeContributions, setIncludeContributions] = useState(true);
   const [includeBadges, setIncludeBadges] = useState(true);
   const [includeSignature, setIncludeSignature] = useState(true);
+
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      const loadYears = async () => {
+        try {
+          const res = await api.get('/api/profile/my-available-years');
+          if (!active) return;
+          const serverYears = Array.isArray(res.data) ? res.data : [];
+          const mergedMap = new Map();
+          mergedMap.set(defaultYear, { startYear: defaultYear, label: `${defaultYear}-${defaultYear + 1}` });
+          serverYears.forEach((y) => {
+            if (y && y.startYear !== undefined && y.startYear !== null) {
+              mergedMap.set(Number(y.startYear), {
+                startYear: Number(y.startYear),
+                label: y.label || `${y.startYear}-${Number(y.startYear) + 1}`,
+              });
+            }
+          });
+          const sorted = Array.from(mergedMap.values()).sort((a, b) => b.startYear - a.startYear);
+          setAvailableYears(sorted);
+        } catch {
+          // Păstrăm opțiunea implicită (anul curent + Toată perioada)
+        }
+      };
+      loadYears();
+      return () => {
+        active = false;
+      };
+    }, [defaultYear])
+  );
 
   const selectedCount = [
     includeProfile,
@@ -75,65 +115,65 @@ export default function DataExportScreen() {
     try {
       const logoSrc = OSACE_LOGO_SRC;
 
-      const { data } = await api.get('/api/profile/my-data');
+      const yearQuery = selectedYear === 'all' ? 'all' : String(selectedYear);
+      const [{ data }, presidentName] = await Promise.all([
+        api.get(`/api/profile/my-data?year=${encodeURIComponent(yearQuery)}`),
+        getPresidentName(),
+      ]);
 
-      const exportDate = format(new Date(data.exported_at.replace(' ', 'T')), 'dd.MM.yyyy', { locale: ro });
-      const joinDate = format(new Date(data.user.created_at.replace(' ', 'T')), 'dd.MM.yyyy', { locale: ro });
+      const exportDate = format(new Date(String(data.exported_at).replace(' ', 'T')), 'dd.MM.yyyy', { locale: ro });
+      const joinDate = format(new Date(String(data.user.created_at).replace(' ', 'T')), 'dd.MM.yyyy', { locale: ro });
+
+      // Filtrare defensivă pe client după anul universitar (01.09.Y -> 01.09.(Y+1)),
+      // utilă și înainte ca endpoint-ul de pe VPS să fie actualizat
+      const inSelectedAcademicYear = (rawDate) => {
+        if (selectedYear === 'all') return true;
+        if (!rawDate) return false;
+        const d = new Date(String(rawDate).replace(' ', 'T'));
+        if (isNaN(d.getTime())) return false;
+        const sy = Number(selectedYear);
+        const start = new Date(sy, 8, 1, 0, 0, 0);
+        const end = new Date(sy + 1, 8, 1, 0, 0, 0);
+        return d >= start && d < end;
+      };
+
+      const filteredEvents = (data.events_attended || []).filter((e) => inSelectedAcademicYear(e.start_time));
+      const filteredContributions = (data.special_contributions || []).filter((c) => inSelectedAcademicYear(c.created_at));
+      const filteredBadges = (data.badges || []).filter((b) => inSelectedAcademicYear(b.earned_at));
 
       const totalHours = [
-        ...(includeEvents ? data.events_attended.filter(e => e.confirmation_status === 'attended') : []),
-        ...(includeContributions ? data.special_contributions : []),
+        ...(includeEvents ? filteredEvents.filter(e => e.confirmation_status === 'attended') : []),
+        ...(includeContributions ? filteredContributions : []),
       ].reduce((sum, e) => sum + (parseFloat(e.awarded_hours) || 0), 0);
 
-      const eventsRows = data.events_attended.map(e => `
-        <tr>
-          <td><strong>${e.title}</strong></td>
-          <td style="text-transform:capitalize">${e.category || '—'}</td>
-          <td>${e.start_time ? format(new Date(e.start_time.replace(' ', 'T')), 'dd.MM.yyyy') : '—'}</td>
-          <td style="text-align:center">${e.confirmation_status === 'attended'
-          ? `<span class="pill green">+${parseFloat(e.awarded_hours || 0).toFixed(1)}h</span>`
-          : `<span class="pill gray">${e.confirmation_status}</span>`
-        }</td>
-        </tr>
-      `).join('');
+      const fullName = `${data.user.first_name || ''} ${data.user.last_name || ''}`.trim() || data.user.display_name || 'Voluntar';
 
-      const contribRows = data.special_contributions.map(c => `
-        <tr>
-          <td><strong>${c.title}</strong></td>
-          <td>${c.description || '—'}</td>
-          <td>${format(new Date(c.created_at.replace(' ', 'T')), 'dd.MM.yyyy')}</td>
-          <td style="text-align:center"><span class="pill green">+${parseFloat(c.awarded_hours || 0).toFixed(1)}h</span></td>
-        </tr>
-      `).join('');
-
-      const badgeRows = data.badges.map(b => `
-        <tr>
-          <td><strong>${b.name}</strong></td>
-          <td>${b.description || '—'}</td>
-          <td>${format(new Date(b.earned_at.replace(' ', 'T')), 'dd.MM.yyyy')}</td>
-        </tr>
-      `).join('');
-
-      const fullName = `${data.user.first_name || ''} ${data.user.last_name || ''}`.trim() || data.user.display_name;
-
-      // Construim lista de activități ca bullet points
-      const attendedEvents = data.events_attended.filter(e => e.confirmation_status === 'attended');
+      // Construim lista de activități ca bullet points (HTML-escaped)
+      const attendedEvents = filteredEvents.filter(e => e.confirmation_status === 'attended');
       const eventsBullets = attendedEvents.map(e => {
-        const eventDate = e.start_time ? format(new Date(e.start_time.replace(' ', 'T')), 'dd.MM.yyyy') : '';
+        const eventDate = e.start_time ? format(new Date(String(e.start_time).replace(' ', 'T')), 'dd.MM.yyyy') : '';
         const hours = parseFloat(e.awarded_hours || 0).toFixed(1);
-        return `<li><strong>${e.title}</strong>${e.category ? ` (${e.category})` : ''}${eventDate ? ` — ${eventDate}` : ''} — <em>${hours} ore</em></li>`;
+        return `<li><strong>${escapeHtml(e.title)}</strong>${e.category ? ` (${escapeHtml(e.category)})` : ''}${eventDate ? ` — ${eventDate}` : ''} — <em>${hours} ore</em></li>`;
       }).join('\n');
 
-      const contribBullets = data.special_contributions.map(c => {
-        const cDate = format(new Date(c.created_at.replace(' ', 'T')), 'dd.MM.yyyy');
+      const contribBullets = filteredContributions.map(c => {
+        const cDate = format(new Date(String(c.created_at).replace(' ', 'T')), 'dd.MM.yyyy');
         const hours = parseFloat(c.awarded_hours || 0).toFixed(1);
-        return `<li><strong>${c.title}</strong>${c.description ? ` — ${c.description}` : ''} — ${cDate} — <em>${hours} ore</em></li>`;
+        return `<li><strong>${escapeHtml(c.title)}</strong>${c.description ? ` — ${escapeHtml(c.description)}` : ''} — ${cDate} — <em>${hours} ore</em></li>`;
       }).join('\n');
 
-      const badgeBullets = data.badges.map(b => {
-        const bDate = format(new Date(b.earned_at.replace(' ', 'T')), 'dd.MM.yyyy');
-        return `<li><strong>${b.name}</strong>${b.description ? ` — ${b.description}` : ''} (${bDate})</li>`;
+      const badgeBullets = filteredBadges.map(b => {
+        const bDate = format(new Date(String(b.earned_at).replace(' ', 'T')), 'dd.MM.yyyy');
+        return `<li><strong>${escapeHtml(b.name)}</strong>${b.description ? ` — ${escapeHtml(b.description)}` : ''} (${bDate})</li>`;
       }).join('\n');
+
+      const profileClause = includeProfile
+        ? `voluntarul <strong>${escapeHtml(fullName)}</strong>${data.user.email ? ` (${escapeHtml(data.user.email)})` : ''}, membru din data de <strong>${joinDate}</strong>,`
+        : `voluntarul înregistrat (ID #${escapeHtml(data.user.id || user?.id || '')}),`;
+
+      const periodClause = selectedYear === 'all'
+        ? 'în cadrul organizației'
+        : `în anul universitar <strong>${Number(selectedYear)}-${Number(selectedYear) + 1}</strong> (01.09.${Number(selectedYear)} – 31.08.${Number(selectedYear) + 1})`;
 
       const html = `
 <!DOCTYPE html>
@@ -300,9 +340,8 @@ export default function DataExportScreen() {
   <div class="doc-title">Adeverință Voluntariat</div>
 
   <p class="attestation-text">
-    Prin prezenta, <strong>Organizația Studenților din Facultatea de Automatică, Calculatoare și Electronică (O.S.A.C.E.)</strong> atestă că voluntarul
-    <strong>${fullName}</strong>${data.user.email ? ` (${data.user.email})` : ''}, membru din data de <strong>${joinDate}</strong>,
-    a participat la următoarele activități de voluntariat în cadrul organizației, acumulând un total de <strong>${totalHours.toFixed(1)} ore de voluntariat</strong>:
+    Prin prezenta, <strong>Organizația Studenților din Facultatea de Automatică, Calculatoare și Electronică (O.S.A.C.E.)</strong> atestă că ${profileClause}
+    a participat ${periodClause} la următoarele activități de voluntariat, acumulând un total de <strong>${totalHours.toFixed(1)} ore de voluntariat</strong>:
   </p>
 
   ${includeEvents && attendedEvents.length > 0 ? `
@@ -312,29 +351,29 @@ export default function DataExportScreen() {
   </ul>
   ` : ''}
 
-  ${includeContributions && data.special_contributions.length > 0 ? `
-  <div class="section-label">Contribuții Speciale & Proiecte (${data.special_contributions.length})</div>
+  ${includeContributions && filteredContributions.length > 0 ? `
+  <div class="section-label">Contribuții Speciale & Proiecte (${filteredContributions.length})</div>
   <ul class="activity-list">
     ${contribBullets}
   </ul>
   ` : ''}
 
-  ${includeBadges && data.badges.length > 0 ? `
-  <div class="section-label">Realizări & Distincții (${data.badges.length})</div>
+  ${includeBadges && filteredBadges.length > 0 ? `
+  <div class="section-label">Realizări & Distincții (${filteredBadges.length})</div>
   <ul class="activity-list">
     ${badgeBullets}
   </ul>
   ` : ''}
 
   <div class="total-box">
-    Total ore de voluntariat acumulate: <strong>${totalHours.toFixed(1)} ore</strong>
+    Total ore de voluntariat acumulate${selectedYear !== 'all' ? ` (${Number(selectedYear)}-${Number(selectedYear) + 1})` : ''}: <strong>${totalHours.toFixed(1)} ore</strong>
   </div>
 
   ${includeSignature ? `
   <div class="sig-block">
     <div class="sig-inner">
       <div class="sig-role">Președinte O.S.A.C.E.,</div>
-      <div class="sig-name">Rădoi Constantin-Mihai</div>
+      <div class="sig-name">${escapeHtml(presidentName)}</div>
       <div class="sig-line">Semnătură și Ștampilă</div>
     </div>
   </div>
@@ -353,7 +392,9 @@ export default function DataExportScreen() {
       if (await Sharing.isAvailableAsync()) {
         await Sharing.shareAsync(uri, {
           mimeType: 'application/pdf',
-          dialogTitle: 'Export Date Personale OSACE',
+          dialogTitle: selectedYear === 'all'
+            ? 'Adeverință Voluntariat OSACE'
+            : `Adeverință OSACE ${Number(selectedYear)}-${Number(selectedYear) + 1}`,
           UTI: 'com.adobe.pdf',
         });
       } else {
@@ -422,6 +463,37 @@ export default function DataExportScreen() {
         <Text style={s.heroTitle}>Exportul Datelor Tale</Text>
         <Text style={s.heroSub}>
           Personalizează secțiunile pe care dorești să le incluzi în raportul oficial PDF.
+        </Text>
+      </View>
+
+      {/* Perioadă Raport (An Universitar) */}
+      <View style={s.card}>
+        <View style={s.cardHeader}>
+          <View>
+            <Text style={s.cardTitle}>Perioadă Raport</Text>
+            <Text style={s.cardSub}>Alege anul universitar pentru adeverință</Text>
+          </View>
+        </View>
+
+        <View style={s.divider} />
+
+        <DropdownPicker
+          options={[
+            ...availableYears.map((y) => ({
+              label: `Anul universitar ${y.label}`,
+              value: y.startYear,
+            })),
+            { label: 'Toată perioada (Toți anii)', value: 'all' },
+          ]}
+          selectedValue={selectedYear}
+          onValueChange={setSelectedYear}
+          placeholder="Selectează perioada"
+        />
+
+        <Text style={s.periodHintText}>
+          {selectedYear === 'all'
+            ? 'Interval selectat: De la data înscrierii până în prezent'
+            : `Interval selectat: 01.09.${Number(selectedYear)} – 31.08.${Number(selectedYear) + 1}`}
         </Text>
       </View>
 
@@ -574,4 +646,10 @@ const createStyles = (colors, isDark, insets, BLUE) => StyleSheet.create({
   },
   btnText: { color: 'white', fontSize: 15, fontWeight: '800' },
   legalNote: { fontSize: 11, color: colors.textSecondary, textAlign: 'center', lineHeight: 16 },
+  periodHintText: {
+    fontSize: 12,
+    color: colors.textSecondary,
+    marginTop: 10,
+    fontWeight: '600',
+  },
 });

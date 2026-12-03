@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef, useLayoutEffect } from 'react';
+import React, { useState, useCallback, useRef, useLayoutEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -24,6 +24,46 @@ import { useAuth } from '../../Auth/AuthContext';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import ScreenContainer from '../../../components/layout/ScreenContainer';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+const CommentItem = React.memo(function CommentItem({ item, styles, colors, onProfilePress, onMenuPress }) {
+  return (
+    <View style={styles.commentContainer}>
+      <TouchableOpacity onPress={() => onProfilePress(item.user_id)}>
+        {item.avatar_url ? (
+          <Image
+            source={{ uri: `${api.defaults.baseURL}${item.avatar_url}` }}
+            style={styles.commentAvatar}
+          />
+        ) : (
+          <View style={styles.commentAvatarPlaceholder}>
+            <Ionicons name="person" size={18} color={colors.textSecondary} />
+          </View>
+        )}
+      </TouchableOpacity>
+
+      <View style={styles.commentContentWrapper}>
+        <View style={styles.commentHeader}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, marginRight: 8 }}>
+            <TouchableOpacity onPress={() => onProfilePress(item.user_id)} style={{ flexShrink: 1, marginRight: 6 }}>
+              <Text style={styles.commentName} numberOfLines={1}>{item.display_name}</Text>
+            </TouchableOpacity>
+            <Text style={styles.commentTime} numberOfLines={1}>
+              • {item.created_at ? formatDistanceToNow(new Date(String(item.created_at).replace(' ', 'T')), { addSuffix: true, locale: ro }) : 'acum'}
+            </Text>
+          </View>
+          <TouchableOpacity
+            onPress={() => onMenuPress(item)}
+            style={styles.menuDotsButton}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          >
+            <Ionicons name="ellipsis-vertical" size={16} color={colors.textSecondary} />
+          </TouchableOpacity>
+        </View>
+        <Text style={styles.commentContent}>{item.content}</Text>
+      </View>
+    </View>
+  );
+});
 
 export default function CommentsScreen() {
   const route = useRoute();
@@ -160,50 +200,17 @@ export default function CommentsScreen() {
     );
   };
 
-  const styles = createStyles(colors, isDark, insets);
+  const styles = useMemo(() => createStyles(colors, isDark, insets), [colors, isDark, insets]);
   const isOwnComment = selectedComment?.user_id === (user?.userId || user?.id);
 
-  const CommentItem = ({ item }) => {
-    const goToProfile = () => navigation.navigate('PublicProfile', { userId: item.user_id });
+  const handleProfilePress = useCallback((userId) => {
+    navigation.navigate('PublicProfile', { userId });
+  }, [navigation]);
 
-    return (
-      <View style={styles.commentContainer}>
-        <TouchableOpacity onPress={goToProfile}>
-          {item.avatar_url ? (
-            <Image
-              source={{ uri: `${api.defaults.baseURL}${item.avatar_url}` }}
-              style={styles.commentAvatar}
-            />
-          ) : (
-            <View style={styles.commentAvatarPlaceholder}>
-              <Ionicons name="person" size={18} color={colors.textSecondary} />
-            </View>
-          )}
-        </TouchableOpacity>
-
-        <View style={styles.commentContentWrapper}>
-          <View style={styles.commentHeader}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, marginRight: 8 }}>
-              <TouchableOpacity onPress={goToProfile} style={{ flexShrink: 1, marginRight: 6 }}>
-                <Text style={styles.commentName} numberOfLines={1}>{item.display_name}</Text>
-              </TouchableOpacity>
-              <Text style={styles.commentTime} numberOfLines={1}>
-                • {item.created_at ? formatDistanceToNow(new Date(item.created_at.replace(' ', 'T')), { addSuffix: true, locale: ro }) : 'acum'}
-              </Text>
-            </View>
-            <TouchableOpacity 
-              onPress={() => openMenu(item)} 
-              style={styles.menuDotsButton}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
-              <Ionicons name="ellipsis-vertical" size={16} color={colors.textSecondary} />
-            </TouchableOpacity>
-          </View>
-          <Text style={styles.commentContent}>{item.content}</Text>
-        </View>
-      </View>
-    );
-  };
+  const handleMenuPress = useCallback((comment) => {
+    setSelectedComment(comment);
+    setMenuVisible(true);
+  }, []);
 
   if (loading) return <ScreenContainer loading={true} />;
 
@@ -218,7 +225,15 @@ export default function CommentsScreen() {
           ref={flatListRef}
           data={comments}
           showsVerticalScrollIndicator={false}
-          renderItem={({ item }) => <CommentItem item={item} />}
+          renderItem={({ item }) => (
+            <CommentItem
+              item={item}
+              styles={styles}
+              colors={colors}
+              onProfilePress={handleProfilePress}
+              onMenuPress={handleMenuPress}
+            />
+          )}
           keyExtractor={(item) => item.id.toString()}
           contentContainerStyle={styles.listContainer}
           ListEmptyComponent={
@@ -350,7 +365,7 @@ const createStyles = (colors, isDark, insets) => StyleSheet.create({
   inputBar: {
     paddingHorizontal: 15,
     paddingVertical: 10,
-    paddingBottom: Platform.OS === 'ios' ? Math.max(insets?.bottom || 0, 10) : 10,
+    paddingBottom: Math.max(insets?.bottom || 0, 10),
     backgroundColor: colors.background,
     borderTopWidth: 1,
     borderTopColor: colors.border

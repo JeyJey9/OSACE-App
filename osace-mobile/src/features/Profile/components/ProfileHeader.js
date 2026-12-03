@@ -31,10 +31,10 @@ export default function ProfileHeader({ user, roleText, avatarLoading = false, o
           <View style={styles.avatarPlaceholder}>
             <ActivityIndicator size="large" color={STANDARD_BLUE} />
           </View>
-        ) : user.avatar_url ? (
+        ) : user?.avatar_url ? (
           <Image 
             source={{ 
-              uri: `${api.defaults.baseURL}${user.avatar_url.split('?')[0]}?v=${Date.now()}` 
+              uri: `${api.defaults.baseURL}${user.avatar_url}` 
             }} 
             style={styles.avatarImage} 
           />
@@ -51,10 +51,10 @@ export default function ProfileHeader({ user, roleText, avatarLoading = false, o
         )}
       </TouchableOpacity>
 
-      <Text style={styles.profileName} numberOfLines={1}>{user.display_name}</Text>
-      {(user.first_name || user.last_name) && (
+      <Text style={styles.profileName} numberOfLines={1}>{user?.display_name || ''}</Text>
+      {(user?.first_name || user?.last_name) && (
         <Text style={styles.profileFullName} numberOfLines={1}>
-          {user.first_name || ''} {user.last_name || ''}
+          {user?.first_name || ''} {user?.last_name || ''}
         </Text>
       )}
       {email && (
@@ -64,7 +64,7 @@ export default function ProfileHeader({ user, roleText, avatarLoading = false, o
       )}
       
       <View style={styles.roleBadge}>
-        <Text style={styles.roleText}>{roleText.toUpperCase()}</Text>
+        <Text style={styles.roleText}>{(roleText || 'Voluntar').toUpperCase()}</Text>
       </View>
     </View>
   );

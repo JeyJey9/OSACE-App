@@ -1,11 +1,10 @@
 import axios from 'axios';
-// ▼▼▼ FIX 1: Importăm SecureStore, nu AsyncStorage ▼▼▼
 import * as SecureStore from 'expo-secure-store';
 import { Alert } from 'react-native';
 import Toast from 'react-native-toast-message';
 
 const API_URL = __DEV__
-  ? 'http://100.124.204.20:3000' // Asigură-te că e 3000 aici!
+  ? 'http://100.124.204.20:3000'
   : 'https://api.osace.ro';
 const TOKEN_KEY = 'userToken';
 
@@ -17,13 +16,22 @@ const api = axios.create({
   },
 });
 
-// Interceptor-ul pentru REQUEST (corectat)
+// Interceptor-ul pentru REQUEST: citește din memorie (defaults.headers) sau fallback la SecureStore
 api.interceptors.request.use(
   async (config) => {
-    // ▼▼▼ FIX 1: Citim din SecureStore ▼▼▼
+    const defaultAuth = api.defaults.headers.common['Authorization'];
+    if (defaultAuth) {
+      if (!config.headers.Authorization) {
+        config.headers.Authorization = defaultAuth;
+      }
+      return config;
+    }
+
     const token = await SecureStore.getItemAsync(TOKEN_KEY);
     if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
+      const bearer = `Bearer ${token}`;
+      api.defaults.headers.common['Authorization'] = bearer;
+      config.headers.Authorization = bearer;
     }
     return config;
   },
@@ -32,11 +40,18 @@ api.interceptors.request.use(
   }
 );
 
-// Funcția de setup pentru interceptorul de RĂSPUNS (corectată)
+let responseInterceptorId = null;
+
+// Funcția de setup pentru interceptorul de RĂSPUNS (evită înregistrarea multiplă)
 export const setupAxiosInterceptors = (logoutCallback) => {
+  if (responseInterceptorId !== null) {
+    api.interceptors.response.eject(responseInterceptorId);
+    responseInterceptorId = null;
+  }
+
   let isAlertShown = false;
 
-  api.interceptors.response.use(
+  responseInterceptorId = api.interceptors.response.use(
     (response) => {
       // Verificăm dacă răspunsul include un badge nou deblocat
       if (response?.data?.unlocked_badge) {
@@ -66,7 +81,6 @@ export const setupAxiosInterceptors = (logoutCallback) => {
         (status === 403 && serverErrorMsg === 'Token invalid sau expirat.');
 
       if (isSessionExpired && !isAlertShown) {
-
         if (isAuthUrl || isQrScanUrl) {
           // Dacă e traseu de autentificare sau scanare QR, lăsăm componenta apelantă să gestioneze răspunsul.
         } else {
@@ -74,17 +88,18 @@ export const setupAxiosInterceptors = (logoutCallback) => {
           isAlertShown = true;
 
           Alert.alert(
-            "Sesiune Expirată",
-            "Sesiunea a expirat! Vă rugăm să vă reconectați.",
+            'Sesiune Expirată',
+            'Sesiunea a expirat! Vă rugăm să vă reconectați.',
             [
               {
-                text: "OK",
+                text: 'OK',
                 onPress: () => {
-                  logoutCallback();
                   isAlertShown = false;
-                }
-              }
-            ]
+                  logoutCallback();
+                },
+              },
+            ],
+            { cancelable: false }
           );
         }
       }

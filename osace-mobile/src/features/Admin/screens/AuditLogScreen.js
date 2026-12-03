@@ -33,6 +33,7 @@ const ACTION_META = {
   USER_DELETE:                    { label: 'Ștergere Utilizator',  color: '#e74c3c', icon: 'person-remove-outline' },
   BADGE_AWARD_MANUAL:             { label: 'Acordare Badge',       color: '#e67e22', icon: 'medal-outline' },
   BADGE_REVOKE_MANUAL:            { label: 'Revocare Badge',       color: '#c0392b', icon: 'medal-outline' },
+  ORG_SETTINGS_UPDATE:            { label: 'Setări Organizație',   color: '#1566B9', icon: 'business-outline' },
 };
 
 const getActionMeta = (action) =>
@@ -62,6 +63,8 @@ const getHumanReadableTarget = (item) => {
     case 'BADGE_AWARD_MANUAL':
     case 'BADGE_REVOKE_MANUAL':
       return `Badge ID #${d.badge_id || '?'} pt. ${item.resolved_target_name || 'Utilizator #' + item.target_id}`;
+    case 'ORG_SETTINGS_UPDATE':
+      return d.president_name ? `Președinte PDF: ${d.president_name}` : 'Setări organizație';
     default:
       if (item.target_type) {
         const type = item.target_type.replace(/_/g, ' ');
@@ -86,7 +89,8 @@ const formatDetails = (details) => {
     deleted_name: 'Nume',
     roles: 'Grupuri',
     recipient_count: 'Dispozitive',
-    badge_id: 'ID Badge'
+    badge_id: 'ID Badge',
+    president_name: 'Președinte',
   };
 
   return Object.entries(details)
@@ -218,7 +222,7 @@ export default function AuditLogScreen() {
 
           {/* Actor */}
           <Text style={styles.actorText}>
-            <Text style={styles.actorName}>{item.actor_name || 'Desconoscut'}</Text>
+            <Text style={styles.actorName}>{item.actor_name || 'Necunoscut'}</Text>
             <Text style={styles.actorRole}> ({item.actor_role})</Text>
           </Text>
 

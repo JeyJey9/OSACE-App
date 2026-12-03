@@ -27,6 +27,30 @@ module.exports = (pool) => {
     }
   });
 
+  // GET /api/config/org-settings
+  // Returnează setările organizației (ex: numele președintelui pentru documente PDF)
+  router.get('/org-settings', async (req, res) => {
+    const DEFAULT_PRESIDENT_NAME = 'Rădoi Constantin-Mihai';
+    try {
+      if (!pool) {
+        return res.json({ president_name: DEFAULT_PRESIDENT_NAME, updated_at: null });
+      }
+      const result = await pool.query(
+        "SELECT value, updated_at FROM app_settings WHERE key = 'president_name' LIMIT 1"
+      );
+      if (result.rows.length === 0 || !result.rows[0].value) {
+        return res.json({ president_name: DEFAULT_PRESIDENT_NAME, updated_at: null });
+      }
+      return res.json({
+        president_name: result.rows[0].value,
+        updated_at: result.rows[0].updated_at,
+      });
+    } catch (error) {
+      console.warn('Fallback la setările implicite de organizație:', error.message);
+      return res.json({ president_name: DEFAULT_PRESIDENT_NAME, updated_at: null });
+    }
+  });
+
   // GET /api/config/version-check
   // Determină dacă versiunea curentă a aplicației mobile este învechită și necesită update obligatoriu sau recomandat
   router.get('/version-check', (req, res) => {

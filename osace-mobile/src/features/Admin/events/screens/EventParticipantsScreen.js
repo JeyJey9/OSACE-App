@@ -23,6 +23,7 @@ import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system/legacy';
 import { OSACE_LOGO_SRC } from '../../../../constants/osaceLogo';
+import { getPresidentName, escapeHtml } from '../../../../constants/orgConfig';
 
 import ScreenContainer from '../../../../components/layout/ScreenContainer';
 import { useThemeColor } from '../../../../constants/useThemeColor';
@@ -127,18 +128,29 @@ export default function EventParticipantsScreen() {
     }
   };
 
-  const handleBulkStatusChange = async (targetStatus, customHours = null) => {
+  const handleBulkStatusChange = async (targetStatus, customHours = '') => {
     if (selectedIds.length === 0) return;
+
+    const rawHours = String(customHours ?? '').trim();
+    const hasCustomHours = isAdmin && rawHours !== '';
+    let parsedHours = null;
+    if (hasCustomHours) {
+      parsedHours = parseFloat(rawHours.replace(',', '.'));
+      if (isNaN(parsedHours) || parsedHours < 0 || parsedHours > 1000) {
+        Alert.alert('Eroare', 'Introdu un număr valid de ore (0 - 1000).');
+        return;
+      }
+    }
+
     setBulkActionLoading(true);
     try {
       const payload = { status: targetStatus };
-      if (customHours !== null && !isNaN(parseFloat(customHours))) {
-        payload.awarded_hours = parseFloat(customHours);
+      if (hasCustomHours) {
+        payload.awarded_hours = parsedHours;
       }
-      if (targetStatus === 'attended') {
-        const hours = customHours !== null && !isNaN(parseFloat(customHours)) ? parseFloat(customHours) : 0;
+      if (targetStatus === 'attended' && hasCustomHours) {
         await api.post(`/api/events/${eventId}/bulk-validate`, {
-          attendees: selectedIds.map(userId => ({ userId, hours }))
+          attendees: selectedIds.map(userId => ({ userId, hours: parsedHours }))
         });
       } else {
         const promises = selectedIds.map(userId => 
@@ -169,28 +181,38 @@ export default function EventParticipantsScreen() {
 
   const openBulkModal = () => {
     setBulkStatus('attended');
-    setBulkHours('0');
+    setBulkHours('');
     setBulkModalVisible(true);
   };
 
   const handleOpenEditModal = (participant) => {
     setSelectedParticipant(participant);
-    setEditStatus(participant.confirmation_status || 'registered');
+    const allowedStatuses = ['registered', 'checked_in', 'attended'];
+    const normalizedStatus = allowedStatuses.includes(participant.confirmation_status)
+      ? participant.confirmation_status
+      : 'registered';
+    setEditStatus(normalizedStatus);
     setEditHours((parseFloat(participant.awarded_hours) || 0).toString());
     setModalVisible(true);
   };
 
   const handleSaveParticipant = async () => {
     if (!selectedParticipant) return;
+    const payload = {
+      status: editStatus,
+    };
+    if (isAdmin) {
+      const normalizedHoursStr = String(editHours ?? '').trim().replace(',', '.');
+      const parsed = normalizedHoursStr === '' ? 0 : parseFloat(normalizedHoursStr);
+      if (isNaN(parsed) || parsed < 0 || parsed > 1000) {
+        Alert.alert('Eroare', 'Introdu un număr valid de ore (0 - 1000).');
+        return;
+      }
+      payload.awarded_hours = parsed;
+    }
+
     setSaving(true);
     try {
-      const payload = {
-        status: editStatus,
-      };
-      if (isAdmin) {
-        payload.awarded_hours = parseFloat(editHours) || 0;
-      }
-
       await api.put(`/api/events/${eventId}/participants/${selectedParticipant.id}`, payload);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       Toast.show({
@@ -214,12 +236,13 @@ export default function EventParticipantsScreen() {
   const handleExportCSV = async () => {
     setExporting(true);
     try {
-      let csv = `ID,Nume,Prenume,Username,Email,Status,Hora Check-In,Hora Check-Out,Ore Acordate\n`;
+      const csvEscape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      let csv = `\uFEFFID,Nume,Prenume,Username,Email,Status,Ora Check-In,Ora Check-Out,Ore Acordate\n`;
       participants.forEach(p => {
-        const checkIn = p.check_in_time ? format(new Date(p.check_in_time.replace(' ', 'T')), 'HH:mm dd/MM/yyyy') : '—';
-        const checkOut = p.check_out_time ? format(new Date(p.check_out_time.replace(' ', 'T')), 'HH:mm dd/MM/yyyy') : '—';
+        const checkIn = p.check_in_time ? format(new Date(String(p.check_in_time).replace(' ', 'T')), 'HH:mm dd/MM/yyyy') : '—';
+        const checkOut = p.check_out_time ? format(new Date(String(p.check_out_time).replace(' ', 'T')), 'HH:mm dd/MM/yyyy') : '—';
         const hours = parseFloat(p.awarded_hours || 0).toFixed(1);
-        csv += `${p.id},"${p.last_name || ''}","${p.first_name || ''}","${p.display_name || ''}","${p.email || ''}","${p.confirmation_status}","${checkIn}","${checkOut}",${hours}\n`;
+        csv += `${p.id},${csvEscape(p.last_name)},${csvEscape(p.first_name)},${csvEscape(p.display_name)},${csvEscape(p.email)},${csvEscape(p.confirmation_status)},${csvEscape(checkIn)},${csvEscape(checkOut)},${hours}\n`;
       });
 
       const fileName = `OSACE_Prezenta_Event_${eventId}_${format(new Date(), 'yyyyMMdd')}.csv`;
@@ -249,6 +272,7 @@ export default function EventParticipantsScreen() {
     setExporting(true);
     try {
       const logoSrc = OSACE_LOGO_SRC;
+      const presidentName = await getPresidentName();
 
       const currentDate = format(new Date(), 'dd.MM.yyyy', { locale: ro });
       const totalHours = participants
@@ -256,16 +280,17 @@ export default function EventParticipantsScreen() {
         .reduce((sum, p) => sum + (parseFloat(p.awarded_hours) || 0), 0);
 
       const rowsHTML = participants.map((p, idx) => {
-        const checkIn = p.check_in_time ? format(new Date(p.check_in_time.replace(' ', 'T')), 'HH:mm') : '—';
-        const checkOut = p.check_out_time ? format(new Date(p.check_out_time.replace(' ', 'T')), 'HH:mm') : '—';
+        const checkIn = p.check_in_time ? format(new Date(String(p.check_in_time).replace(' ', 'T')), 'HH:mm') : '—';
+        const checkOut = p.check_out_time ? format(new Date(String(p.check_out_time).replace(' ', 'T')), 'HH:mm') : '—';
         const hours = p.confirmation_status === 'attended' ? `+${parseFloat(p.awarded_hours || 0).toFixed(1)}h` : '0h';
         const statusLabel = p.confirmation_status === 'attended' ? 'Finalizat' : p.confirmation_status === 'checked_in' ? 'Prezent' : 'Înscris';
+        const safeFullName = escapeHtml(`${p.last_name || ''} ${p.first_name || ''}`.trim());
 
         return `
           <tr>
             <td style="text-align:center">${idx + 1}</td>
-            <td><strong>${p.last_name || ''} ${p.first_name || ''}</strong></td>
-            <td>@${p.display_name}</td>
+            <td><strong>${safeFullName}</strong></td>
+            <td>@${escapeHtml(p.display_name || '')}</td>
             <td style="text-align:center"><span class="pill ${p.confirmation_status === 'attended' ? 'green' : 'gray'}">${statusLabel}</span></td>
             <td style="text-align:center">${checkIn}</td>
             <td style="text-align:center">${checkOut}</td>
@@ -358,12 +383,12 @@ export default function EventParticipantsScreen() {
     <div>Craiova, România</div>
   </div>
 
-  <div class="doc-title">FRAPĂ PREZENȚĂ ACTIVITATE</div>
+  <div class="doc-title">FIȘĂ PREZENȚĂ ACTIVITATE</div>
   <div class="doc-subtitle">Raport Oficial de Participare & Ore de Voluntariat</div>
 
   <div class="event-info-box">
     <div>
-      <div class="title">${eventTitle}</div>
+      <div class="title">${escapeHtml(eventTitle)}</div>
       <div class="sub">Event ID: #${eventId} &nbsp;·&nbsp; Data generării: ${currentDate}</div>
       <div class="sub">Total Voluntari Înscriși: ${participants.length}</div>
     </div>
@@ -393,7 +418,7 @@ export default function EventParticipantsScreen() {
   <div class="sig-block">
     <div class="sig-inner">
       <div class="sig-role">Președinte O.S.A.C.E.,</div>
-      <div style="font-weight:600; margin-top:2px;">Rădoi Constantin-Mihai</div>
+      <div style="font-weight:600; margin-top:2px;">${escapeHtml(presidentName)}</div>
       <div class="sig-line">Semnătură și Ștampilă</div>
     </div>
   </div>
@@ -577,7 +602,7 @@ export default function EventParticipantsScreen() {
           <View style={styles.bulkBtnGroup}>
             <TouchableOpacity 
               style={[styles.bulkBtn, { backgroundColor: colors.primary }]}
-              onPress={isAdmin ? openBulkModal : () => handleBulkStatusChange('attended')}
+              onPress={openBulkModal}
               disabled={bulkActionLoading}
               activeOpacity={0.8}
             >
@@ -644,16 +669,28 @@ export default function EventParticipantsScreen() {
                 </View>
 
                 <View style={styles.fieldBlock}>
-                  <Text style={[styles.fieldLabel, { color: colors.textPrimary }]}>Ore Acordate Fiecăruia:</Text>
+                  <View style={styles.labelWithBadge}>
+                    <Text style={[styles.fieldLabel, { color: colors.textPrimary }]}>Ore Acordate Fiecăruia:</Text>
+                    {!isAdmin && (
+                      <View style={styles.adminOnlyTag}>
+                        <Text style={styles.adminOnlyTagText}>Doar Admin</Text>
+                      </View>
+                    )}
+                  </View>
                   <TextInput
                     style={[
                       styles.hoursInput,
-                      { color: colors.textPrimary, borderColor: colors.border, backgroundColor: colors.background }
+                      {
+                        color: colors.textPrimary,
+                        borderColor: colors.border,
+                        backgroundColor: isAdmin ? colors.background : (isDark ? 'rgba(255,255,255,0.05)' : '#f5f5f5')
+                      }
                     ]}
                     keyboardType="numeric"
                     value={bulkHours}
                     onChangeText={setBulkHours}
-                    placeholder="0.0"
+                    editable={isAdmin}
+                    placeholder={isAdmin ? 'Necompletat = implicit' : 'Doar pentru Admin'}
                     placeholderTextColor={colors.textSecondary}
                   />
                 </View>
@@ -719,7 +756,7 @@ export default function EventParticipantsScreen() {
                   >
                     <Ionicons name="document-text-outline" size={26} color={colors.primary} />
                     <View style={{ flex: 1 }}>
-                      <Text style={[styles.exportOptionTitle, { color: colors.primary }]}>Descarcă PDF (Adeverință / Frapă)</Text>
+                      <Text style={[styles.exportOptionTitle, { color: colors.primary }]}>Descarcă PDF (Fișă Prezență)</Text>
                       <Text style={styles.exportOptionSub}>Document oficial cu antetul OSACE și ștampilă</Text>
                     </View>
                   </TouchableOpacity>

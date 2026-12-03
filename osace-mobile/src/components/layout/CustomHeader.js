@@ -191,7 +191,7 @@ export default function CustomHeader({
   }, []);
 
   const avatarUri = user?.avatar_url
-    ? `${api.defaults.baseURL}${user.avatar_url.split('?')[0]}`
+    ? `${api.defaults.baseURL}${user.avatar_url}`
     : null;
 
   const paddingTop = Platform.OS === 'android'

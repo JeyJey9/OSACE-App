@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef } from 'react';
+import React, { useState, useCallback, useRef, useMemo } from 'react';
 import {
   View,
   Text,
@@ -93,9 +93,15 @@ export default function NewsFeedScreen() {
     })
   ).current;
 
-  // Pulse animation for the verification banner
+  const isUnverified = user?.role === 'user' && user?.student_verification_status !== 'verified';
+
+  // Pulse animation for the verification banner — runs only when banner is shown
   const pulseAnim = React.useRef(new Animated.Value(1)).current;
   React.useEffect(() => {
+    if (!isUnverified) {
+      pulseAnim.setValue(1);
+      return;
+    }
     const pulse = Animated.loop(
       Animated.sequence([
         Animated.timing(pulseAnim, { toValue: 1.06, duration: 800, useNativeDriver: true, easing: Easing.inOut(Easing.ease) }),
@@ -104,7 +110,7 @@ export default function NewsFeedScreen() {
     );
     pulse.start();
     return () => pulse.stop();
-  }, [pulseAnim]);
+  }, [pulseAnim, isUnverified]);
 
   const { colors } = useThemeColor();
 
@@ -180,8 +186,7 @@ export default function NewsFeedScreen() {
     itemVisiblePercentThreshold: 50,
   }).current;
 
-  const isUnverified = user?.role === 'user' && user?.student_verification_status !== 'verified';
-  const styles = createStyles(colors);
+  const styles = useMemo(() => createStyles(colors), [colors]);
 
   return (
     <View style={{ flex: 1 }} {...rightZonePanResponder.panHandlers}>

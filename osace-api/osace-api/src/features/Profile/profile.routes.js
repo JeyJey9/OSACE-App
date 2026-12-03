@@ -496,9 +496,13 @@ router.get('/:id/badges', verifyToken, async (req, res) => {
   }
 });
 
-  // GET /my-data — GDPR full data export
+  // GET /my-data — GDPR full data export (optional ?year=2025|all)
   router.get('/my-data', verifyToken, async (req, res) => {
     const userId = req.user.userId;
+    const periodFilter = parsePeriodParams(req.query.year ?? 'all', req.query.month);
+    const hasPeriod = Boolean(periodFilter && periodFilter.start && periodFilter.end);
+    const periodParams = hasPeriod ? [userId, periodFilter.start, periodFilter.end] : [userId];
+
     try {
       const [userResult, eventsResult, contribResult, badgesResult] = await Promise.all([
         pool.query(
@@ -513,27 +517,38 @@ router.get('/:id/badges', verifyToken, async (req, res) => {
            FROM event_attendance ea
            JOIN events e ON e.id = ea.event_id
            WHERE ea.user_id = $1
+             ${hasPeriod ? 'AND e.start_time >= $2 AND e.start_time < $3' : ''}
            ORDER BY e.start_time DESC`,
-          [userId]
+          periodParams
         ),
         pool.query(
           `SELECT title, description, awarded_hours, created_at
            FROM special_contributions
            WHERE user_id = $1 AND status = 'approved'
+             ${hasPeriod ? 'AND created_at >= $2 AND created_at < $3' : ''}
            ORDER BY created_at DESC`,
-          [userId]
+          periodParams
         ),
         pool.query(
           `SELECT b.name, b.description, b.icon_name, ub.earned_at, ub.period_label
            FROM user_badges ub
            JOIN badges b ON b.id = ub.badge_id
            WHERE ub.user_id = $1
+             ${hasPeriod ? 'AND ub.earned_at >= $2 AND ub.earned_at < $3' : ''}
            ORDER BY ub.earned_at DESC`,
-          [userId]
+          periodParams
         ),
       ]);
       res.json({
         exported_at: new Date().toISOString(),
+        period: hasPeriod
+          ? {
+              year: String(req.query.year),
+              label: periodFilter.label,
+              start: periodFilter.start,
+              end: periodFilter.end,
+            }
+          : { year: 'all', label: 'Toată perioada' },
         user: userResult.rows[0],
         events_attended: eventsResult.rows,
         special_contributions: contribResult.rows,

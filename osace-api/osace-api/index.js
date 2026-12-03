@@ -315,6 +315,22 @@ async function runStartupMigrations() {
   } catch (e) {
     console.warn('[DB] Could not ensure app_announcements table:', e.message);
   }
+
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS app_settings (
+        key VARCHAR(100) PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+      );
+      INSERT INTO app_settings (key, value)
+      VALUES ('president_name', 'Rădoi Constantin-Mihai')
+      ON CONFLICT (key) DO NOTHING;
+    `);
+    console.log('[DB] Table app_settings ensured.');
+  } catch (e) {
+    console.warn('[DB] Could not ensure app_settings table:', e.message);
+  }
 }
 
 async function startServer() {

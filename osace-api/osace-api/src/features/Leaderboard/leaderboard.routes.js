@@ -2,11 +2,56 @@
 const express = require('express');
 const router = express.Router();
 const {
+  ROMANIAN_MONTHS,
   getAcademicYear,
   getCurrentAcademicYear,
   parsePeriodParams,
   getPreviousMonthBounds,
 } = require('../../utils/academicYear');
+
+const ACADEMIC_MONTH_ORDER_DESC = [8, 7, 6, 5, 4, 3, 2, 1, 12, 11, 10, 9];
+
+function getCompletedMonthsInAcademicYearDesc(startYear, now = new Date()) {
+  const result = [];
+  for (const monthNum of ACADEMIC_MONTH_ORDER_DESC) {
+    const calYear = monthNum >= 9 ? startYear : startYear + 1;
+    const nextMonth = monthNum === 12 ? 1 : monthNum + 1;
+    const nextYear = monthNum === 12 ? calYear + 1 : calYear;
+    const endDate = new Date(nextYear, nextMonth - 1, 1);
+    if (endDate <= now) {
+      const mStr = String(monthNum).padStart(2, '0');
+      const nmStr = String(nextMonth).padStart(2, '0');
+      result.push({
+        start: `${calYear}-${mStr}-01`,
+        end: `${nextYear}-${nmStr}-01`,
+        month: monthNum,
+        year: calYear,
+        label: `${ROMANIAN_MONTHS[monthNum - 1]} ${calYear}`,
+      });
+    }
+  }
+  return result;
+}
+
+async function resolveLatestMonthChampionForYear(pool, startYear) {
+  const completedMonths = getCompletedMonthsInAcademicYearDesc(startYear);
+  if (completedMonths.length === 0) {
+    return { label: null, winner: null };
+  }
+
+  for (const m of completedMonths) {
+    const badgeWinner = await findBadgeHolderWinner(pool, 'VOLUNTEER_OF_THE_MONTH', m.label, m.start, m.end);
+    if (badgeWinner) {
+      return { label: m.label, winner: badgeWinner };
+    }
+    const calcWinner = await findPeriodWinner(pool, m.start, m.end);
+    if (calcWinner) {
+      return { label: m.label, winner: calcWinner };
+    }
+  }
+
+  return { label: completedMonths[0].label, winner: null };
+}
 
 async function findPeriodWinner(pool, start, end) {
   const query = `
@@ -53,7 +98,7 @@ async function findBadgeHolderWinner(pool, badgeKey, periodLabel = null, periodS
       base.id,
       base.display_name,
       base.avatar_url,
-      base.period_label,
+      COALESCE($2::text, base.period_label) AS period_label,
       CASE
         WHEN $3::timestamptz IS NOT NULL AND $4::timestamptz IS NOT NULL AND base.period_hours > 0
           THEN base.period_hours
@@ -174,9 +219,10 @@ module.exports = (pool, verifyToken) => {
         expectedYearLabel = `${selectedStartYear - 1}-${selectedStartYear}`;
 
         if (periodFilter.month && periodFilter.year) {
-          expectedMonthLabel = getPreviousMonthBounds(new Date(periodFilter.year, periodFilter.month - 1, 15)).label;
-        } else if (selectedStartYear === currentAcademicYear.startYear) {
-          expectedMonthLabel = getPreviousMonthBounds().label;
+          expectedMonthLabel = periodFilter.label;
+        } else {
+          const latestMonthChampion = await resolveLatestMonthChampionForYear(pool, selectedStartYear);
+          expectedMonthLabel = latestMonthChampion.label || null;
         }
       }
 
@@ -187,7 +233,7 @@ module.exports = (pool, verifyToken) => {
         params.push(expectedLabel);
         const paramIdx = params.length;
         return `(
-          SELECT ub.period_label
+          SELECT $${paramIdx}::text
           FROM user_badges ub
           JOIN badges b ON ub.badge_id = b.id
           WHERE ub.user_id = u.id
@@ -274,27 +320,20 @@ module.exports = (pool, verifyToken) => {
       const currentAcademicYear = getCurrentAcademicYear();
       const parsedStartYear = req.query.year ? parseInt(req.query.year, 10) : NaN;
       const selectedStartYear = !isNaN(parsedStartYear) ? parsedStartYear : currentAcademicYear.startYear;
-      const isCurrentAcademicYear = selectedStartYear === currentAcademicYear.startYear;
 
-      const prevMonth = getPreviousMonthBounds();
       const prevAcademicYear = getAcademicYear(selectedStartYear - 1);
       const yearCompleted = new Date(prevAcademicYear.end) <= new Date();
 
-      const [badgeMonthWinner, badgeYearWinner, calculatedMonthWinner, calculatedYearWinner] = await Promise.all([
-        isCurrentAcademicYear
-          ? findBadgeHolderWinner(pool, 'VOLUNTEER_OF_THE_MONTH', prevMonth.label, prevMonth.start, prevMonth.end)
-          : Promise.resolve(null),
+      const [latestMonthSpotlight, badgeYearWinner, calculatedYearWinner] = await Promise.all([
+        resolveLatestMonthChampionForYear(pool, selectedStartYear),
         findBadgeHolderWinner(pool, 'VOLUNTEER_OF_THE_YEAR', prevAcademicYear.label, prevAcademicYear.start, prevAcademicYear.end),
-        isCurrentAcademicYear
-          ? findPeriodWinner(pool, prevMonth.start, prevMonth.end)
-          : Promise.resolve(null),
         yearCompleted
           ? findPeriodWinner(pool, prevAcademicYear.start, prevAcademicYear.end)
           : Promise.resolve(null),
       ]);
 
-      const finalMonthWinner = badgeMonthWinner || calculatedMonthWinner;
-      const finalMonthLabel = prevMonth.label;
+      const finalMonthWinner = latestMonthSpotlight.winner;
+      const finalMonthLabel = latestMonthSpotlight.label || getPreviousMonthBounds().label;
 
       const finalYearWinner = badgeYearWinner || calculatedYearWinner;
       const finalYearLabel = prevAcademicYear.label;

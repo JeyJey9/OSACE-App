@@ -4,7 +4,14 @@ import { View, Text, ScrollView, TouchableOpacity, Modal, StyleSheet, Pressable 
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useThemeColor } from '../../../constants/useThemeColor';
 
-export default function BadgeList({ badges }) {
+const formatCompactPeriod = (raw) => {
+  if (!raw || typeof raw !== 'string') return '';
+  const parts = raw.split(',').map((s) => s.trim()).filter(Boolean);
+  if (parts.length <= 1) return parts[0] || '';
+  return `${parts[parts.length - 1]} (×${parts.length})`;
+};
+
+export default function BadgeList({ badges, isOwnProfile = true }) {
   const { colors, isDark } = useThemeColor();
   const STANDARD_BLUE = isDark ? '#4A90E2' : '#1566B9';
   const styles = createStyles(colors, isDark, STANDARD_BLUE);
@@ -18,7 +25,9 @@ export default function BadgeList({ badges }) {
         {(!badges || badges.length === 0) ? (
           <View style={styles.emptyContainer}>
             <Ionicons name="ribbon-outline" size={32} color={colors.textSecondary} style={{ marginBottom: 8, opacity: 0.5 }} />
-            <Text style={styles.emptyBadgesText}>Nu ai câștigat niciun badge încă.</Text>
+            <Text style={styles.emptyBadgesText}>
+              {isOwnProfile ? 'Nu ai câștigat niciun badge încă.' : 'Nu are realizări încă.'}
+            </Text>
           </View>
         ) : (
           <ScrollView
@@ -37,7 +46,9 @@ export default function BadgeList({ badges }) {
                 </View>
                 <Text style={styles.badgeName} numberOfLines={2}>{item.name}</Text>
                 {!!item.period_label && (
-                  <Text style={styles.badgePeriodTag} numberOfLines={1}>{item.period_label}</Text>
+                  <Text style={styles.badgePeriodTag} numberOfLines={1}>
+                    {formatCompactPeriod(item.period_label)}
+                  </Text>
                 )}
               </TouchableOpacity>
             ))}

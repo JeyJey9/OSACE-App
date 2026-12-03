@@ -1,20 +1,20 @@
-import React, { createContext, useContext, useState, useEffect, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useRef } from 'react';
 import { useColorScheme as useSystemColorScheme, Appearance } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Colors, ACCENT_PRESETS } from './theme';
 
-// 1. Creăm un Context Global pentru Temă
 const ThemeContext = createContext();
 
-// 2. Creăm un Provider care va înveli aplicația
 export const ThemeProvider = ({ children }) => {
   const systemTheme = useSystemColorScheme();
-  const [theme, setTheme] = useState(systemTheme || 'light');
+  const [theme, setTheme] = useState(systemTheme === 'dark' ? 'dark' : 'light');
   const [accentPresetId, setAccentPresetIdState] = useState('royal_blue');
   const [isLoaded, setIsLoaded] = useState(false);
+  const hasUserThemeRef = useRef(false);
 
-  // La pornirea aplicației, verificăm preferințele salvate
+  // La pornirea aplicației, verificăm preferințele salvate o singură dată
   useEffect(() => {
+    let isMounted = true;
     const loadSavedSettings = async () => {
       try {
         const [savedTheme, savedPreset] = await Promise.all([
@@ -22,28 +22,43 @@ export const ThemeProvider = ({ children }) => {
           AsyncStorage.getItem('@app_accent_preset'),
         ]);
 
-        if (savedTheme) {
+        if (!isMounted) return;
+
+        if (savedTheme === 'light' || savedTheme === 'dark') {
+          hasUserThemeRef.current = true;
           setTheme(savedTheme);
           Appearance.setColorScheme(savedTheme);
         } else {
-          setTheme(systemTheme || 'light');
+          hasUserThemeRef.current = false;
+          setTheme(systemTheme === 'dark' ? 'dark' : 'light');
         }
 
-        if (savedPreset && ACCENT_PRESETS.some(p => p.id === savedPreset)) {
+        if (savedPreset && ACCENT_PRESETS.some((p) => p.id === savedPreset)) {
           setAccentPresetIdState(savedPreset);
         }
       } catch (error) {
-        console.error("Eroare la încărcarea setărilor de temă:", error);
+        console.error('Eroare la încărcarea setărilor de temă:', error);
       } finally {
-        setIsLoaded(true);
+        if (isMounted) setIsLoaded(true);
       }
     };
     loadSavedSettings();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  // Dacă utilizatorul nu a setat manual tema, urmărim tema sistemului
+  useEffect(() => {
+    if (!hasUserThemeRef.current && (systemTheme === 'light' || systemTheme === 'dark')) {
+      setTheme(systemTheme);
+    }
   }, [systemTheme]);
 
   // Funcția pentru schimbarea modului Light/Dark
   const toggleTheme = async () => {
     const newTheme = theme === 'light' ? 'dark' : 'light';
+    hasUserThemeRef.current = true;
     setTheme(newTheme);
     Appearance.setColorScheme(newTheme);
     await AsyncStorage.setItem('@app_theme', newTheme);
@@ -51,15 +66,15 @@ export const ThemeProvider = ({ children }) => {
 
   // Funcția pentru schimbarea paletei de accent
   const setAccentPreset = async (presetId) => {
-    if (!ACCENT_PRESETS.some(p => p.id === presetId)) return;
+    if (!ACCENT_PRESETS.some((p) => p.id === presetId)) return;
     setAccentPresetIdState(presetId);
     await AsyncStorage.setItem('@app_accent_preset', presetId);
   };
 
   // Calculăm culorile active cu paleta de accent aplicată
   const activeColors = useMemo(() => {
-    const baseColors = { ...Colors[theme] };
-    const preset = ACCENT_PRESETS.find(p => p.id === accentPresetId) || ACCENT_PRESETS[0];
+    const baseColors = { ...(Colors[theme] || Colors.light) };
+    const preset = ACCENT_PRESETS.find((p) => p.id === accentPresetId) || ACCENT_PRESETS[0];
     baseColors.primary = theme === 'dark' ? preset.darkPrimary : preset.lightPrimary;
     return baseColors;
   }, [theme, accentPresetId]);
@@ -67,21 +82,22 @@ export const ThemeProvider = ({ children }) => {
   if (!isLoaded) return null;
 
   return (
-    <ThemeContext.Provider value={{ 
-      theme, 
-      colors: activeColors, 
-      isDark: theme === 'dark', 
-      toggleTheme,
-      accentPresetId,
-      setAccentPreset,
-      ACCENT_PRESETS,
-    }}>
+    <ThemeContext.Provider
+      value={{
+        theme,
+        colors: activeColors,
+        isDark: theme === 'dark',
+        toggleTheme,
+        accentPresetId,
+        setAccentPreset,
+        ACCENT_PRESETS,
+      }}
+    >
       {children}
     </ThemeContext.Provider>
   );
 };
 
-// 3. Hook-ul clasic
 export function useThemeColor() {
   const context = useContext(ThemeContext);
   if (!context) {

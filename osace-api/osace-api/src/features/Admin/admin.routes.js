@@ -1070,5 +1070,48 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
     }
   });
 
+  // --- 12. Setări Organizație (Nume Președinte PDF - Admin Only) ---
+  router.put('/org-settings', verifyToken, verifyAdmin, async (req, res) => {
+    const { president_name } = req.body || {};
+    const cleanName = typeof president_name === 'string' ? president_name.trim() : '';
+
+    if (cleanName.length < 2 || cleanName.length > 120) {
+      return res.status(400).json({
+        error: 'Numele președintelui trebuie să aibă între 2 și 120 de caractere.',
+      });
+    }
+
+    try {
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS app_settings (
+          key VARCHAR(100) PRIMARY KEY,
+          value TEXT NOT NULL,
+          updated_at TIMESTAMPTZ DEFAULT NOW()
+        );
+      `);
+
+      const upsertRes = await pool.query(
+        `INSERT INTO app_settings (key, value, updated_at)
+         VALUES ('president_name', $1, NOW())
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()
+         RETURNING value, updated_at`,
+        [cleanName]
+      );
+
+      await logAction(pool, req.user.userId, 'ORG_SETTINGS_UPDATE', 'settings', null, {
+        president_name: cleanName,
+      });
+
+      res.json({
+        message: 'Setările organizației au fost actualizate.',
+        president_name: upsertRes.rows[0].value,
+        updated_at: upsertRes.rows[0].updated_at,
+      });
+    } catch (err) {
+      console.error('Eroare la actualizarea setărilor organizației:', err);
+      res.status(500).json({ error: 'Eroare server la actualizarea setărilor organizației.' });
+    }
+  });
+
   return router;
 };

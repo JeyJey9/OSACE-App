@@ -1,4 +1,4 @@
-import React, { useState, useRef, useCallback } from 'react';
+import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -62,18 +62,24 @@ const MAX_DESCRIPTION_LENGTH = 120;
 
 // ─── Component ──────────────────────────────────────────────────────────────
 
-export default function PostCard({ item, onPostUpdate, onPostDelete, currentUserRole, isVisible = true }) {
+function PostCard({ item, onPostUpdate, onPostDelete, currentUserRole, isVisible = true }) {
   const navigation = useNavigation();
   const { width } = useWindowDimensions();
   const { colors, isDark } = useThemeColor();
 
-  const [isLiked, setIsLiked] = useState(item.is_liked_by_me);
-  const [likeCount, setLikeCount] = useState(parseInt(item.likes_count, 10));
+  const [isLiked, setIsLiked] = useState(Boolean(item.is_liked_by_me));
+  const [likeCount, setLikeCount] = useState(parseInt(item.likes_count, 10) || 0);
   const [commentCount, setCommentCount] = useState(parseInt(item.comment_count, 10) || 0);
   const [isExpanded, setIsExpanded] = useState(false);
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
   const [isMuted, setIsMuted] = useState(true);
   const [status, setStatus] = useState({});
+
+  useEffect(() => {
+    setIsLiked(Boolean(item.is_liked_by_me));
+    setLikeCount(parseInt(item.likes_count, 10) || 0);
+    setCommentCount(parseInt(item.comment_count, 10) || 0);
+  }, [item.id, item.is_liked_by_me, item.likes_count, item.comment_count]);
 
   // ─── Animated values ──────────────────────────────────────────────────────
   const heartScale = useSharedValue(1);
@@ -116,9 +122,9 @@ export default function PostCard({ item, onPostUpdate, onPostDelete, currentUser
     setLikeCount((c) => c + 1);
     api.post(`/api/posts/${item.id}/like`).catch(() => {
       setIsLiked(false);
-      setLikeCount((c) => c - 1);
+      setLikeCount((c) => Math.max(0, c - 1));
     });
-  }, [isLiked]);
+  }, [isLiked, item.id]);
 
   const handleLikeToggle = useCallback(() => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -130,7 +136,7 @@ export default function PostCard({ item, onPostUpdate, onPostDelete, currentUser
     );
 
     setIsLiked(newLiked);
-    setLikeCount((c) => (newLiked ? c + 1 : c - 1));
+    setLikeCount((c) => (newLiked ? c + 1 : Math.max(0, c - 1)));
 
     const call = newLiked
       ? api.post(`/api/posts/${item.id}/like`)
@@ -138,9 +144,9 @@ export default function PostCard({ item, onPostUpdate, onPostDelete, currentUser
 
     call.catch(() => {
       setIsLiked(!newLiked);
-      setLikeCount((c) => (newLiked ? c - 1 : c + 1));
+      setLikeCount((c) => (newLiked ? Math.max(0, c - 1) : c + 1));
     });
-  }, [isLiked]);
+  }, [isLiked, item.id]);
 
   // ─── Double-tap gesture ───────────────────────────────────────────────────
   const doubleTap = Gesture.Tap()
@@ -200,7 +206,7 @@ export default function PostCard({ item, onPostUpdate, onPostDelete, currentUser
   const isLongText = descriptionExists && item.description.length > MAX_DESCRIPTION_LENGTH;
   const isNew = isNewPost(item.created_at);
 
-  const styles = createStyles(colors, isDark, cardWidth);
+  const styles = useMemo(() => createStyles(colors, isDark, cardWidth), [colors, isDark, cardWidth]);
 
   const isVideoUrl = (url) => {
     if (!url) return false;
@@ -283,7 +289,7 @@ export default function PostCard({ item, onPostUpdate, onPostDelete, currentUser
                       resizeMode={ResizeMode.CONTAIN}
                       isLooping
                       isMuted={isMuted}
-                      shouldPlay={isVisible}
+                      shouldPlay={isVisible && index === currentImageIndex}
                       onPlaybackStatusUpdate={setStatus}
                       onError={(err) => console.warn(`[PostCard #${item.id} Video Error] URI: ${mediaUri} ->`, err)}
                     />
@@ -410,6 +416,8 @@ export default function PostCard({ item, onPostUpdate, onPostDelete, currentUser
     </View>
   );
 }
+
+export default React.memo(PostCard);
 
 // ─── Styles ──────────────────────────────────────────────────────────────────
 

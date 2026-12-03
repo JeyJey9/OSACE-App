@@ -161,6 +161,7 @@ export default function PublicProfileScreen() {
       
       <BadgeList 
         badges={badges}
+        isOwnProfile={false}
       />
       
       <ContributionList contributions={contributions} />

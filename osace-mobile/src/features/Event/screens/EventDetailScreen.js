@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { useRoute, useNavigation, useFocusEffect } from '@react-navigation/native';
 import api from '../../../services/api';
+import screenCache from '../../../services/screenCache';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { format } from 'date-fns';
 import { ro } from 'date-fns/locale';
@@ -30,7 +31,7 @@ const SkeletonAvatar = ({ colors }) => {
   const opacity = useRef(new Animated.Value(0.3)).current;
 
   useEffect(() => {
-    Animated.loop(
+    const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(opacity, {
           toValue: 0.7,
@@ -45,7 +46,9 @@ const SkeletonAvatar = ({ colors }) => {
           easing: Easing.inOut(Easing.ease),
         }),
       ])
-    ).start();
+    );
+    loop.start();
+    return () => loop.stop();
   }, [opacity]);
 
   return (
@@ -99,6 +102,8 @@ export default function EventDetailScreen() {
         type: 'success', text1: 'Înscriere Confirmată!',
         text2: 'Te-ai înscris cu succes la această activitate.', visibilityTime: 3000,
       });
+      screenCache.invalidate('home_events');
+      screenCache.invalidate('my_events');
       fetchAttendees(); 
     } catch (error) {
       const errCode = error.response?.data?.error;
@@ -132,6 +137,8 @@ export default function EventDetailScreen() {
                 confirmation_status: null 
               }));
               Toast.show({ type: 'info', text1: 'Retragere', text2: 'Te-ai retras de la activitate cu succes.', visibilityTime: 3000 });
+              screenCache.invalidate('home_events');
+              screenCache.invalidate('my_events');
               fetchAttendees();
             } catch (error) {
               const errorMessage = error.response?.data?.message || error.response?.data?.error || "Eroare de la server.";

@@ -200,7 +200,7 @@ export default function RegisterScreen({ navigation }) {
                 />
                 <TextInput
                   style={styles.input}
-                  placeholder="Minim 6 caractere"
+                  placeholder="Minim 8 caractere"
                   placeholderTextColor={colors.textSecondary + '80'}
                   value={password}
                   onChangeText={(t) => { setPassword(t); setError(null); }}

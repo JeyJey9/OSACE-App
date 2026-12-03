@@ -27,7 +27,7 @@ export default function CustomDrawerContent(props) {
   };
   const roleInfo = ROLE_MAP[user?.role] || { label: 'Voluntar', color: STANDARD_BLUE };
 
-  const styles = createStyles(colors, isDark, STANDARD_BLUE);
+  const styles = React.useMemo(() => createStyles(colors, isDark, STANDARD_BLUE), [colors, isDark, STANDARD_BLUE]);
 
   const [showDevNotes, setShowDevNotes] = React.useState(false);
   const [expandedVersions, setExpandedVersions] = React.useState({});

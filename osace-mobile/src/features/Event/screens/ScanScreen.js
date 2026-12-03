@@ -14,6 +14,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useNavigation, useRoute, useIsFocused } from '@react-navigation/native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import api from '../../../services/api';
+import screenCache from '../../../services/screenCache';
 import Toast from 'react-native-toast-message';
 import * as Haptics from 'expo-haptics';
 import { PinchGestureHandler, State } from 'react-native-gesture-handler';
@@ -393,6 +394,9 @@ export default function ScanScreen() {
         text2: finalMessage,
         visibilityTime: unlockedBadges.length > 0 ? 4000 : 2500,
       });
+
+      screenCache.invalidate('my_events');
+      screenCache.invalidate('home_events');
 
       // O singură navigare automată înapoi (cu curățare la unmount)
       goBackTimeoutRef.current = setTimeout(() => {

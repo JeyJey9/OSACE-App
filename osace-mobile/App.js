@@ -4,14 +4,19 @@ if (typeof global.atob === 'undefined') {
   global.atob = decode;
 }
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { NavigationContainer, DefaultTheme, DarkTheme } from '@react-navigation/native';
+import {
+  NavigationContainer,
+  DefaultTheme,
+  DarkTheme,
+  createNavigationContainerRef,
+} from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { View, Text, Alert } from 'react-native';
+import * as Notifications from 'expo-notifications';
+import { View, Text, Alert, Platform } from 'react-native';
 import { AuthProvider, useAuth } from './src/features/Auth/AuthContext';
 import MainDrawer from './src/navigation/MainDrawer';
 import LoginScreen from './src/features/Auth/screens/LoginScreen';
@@ -27,96 +32,70 @@ import MapScreen from './src/features/Map/screens/MapScreen';
 import CustomHeader from './src/components/layout/CustomHeader';
 import { PermissionProvider } from './src/features/Auth/PermissionContext';
 import NetworkBanner from './src/components/NetworkBanner';
-import { Platform } from 'react-native';
 import { APP_VERSION } from './src/constants/Version';
 import UpdateModal from './src/components/layout/UpdateModal';
 import api from './src/services/api';
 
 import { ThemeProvider, useThemeColor } from './src/constants/useThemeColor';
-
-// ▼▼▼ NOU: Importăm GlassAlert global ▼▼▼
 import GlassAlert, { setCustomAlertRef, CustomAlert } from './src/components/layout/GlassAlert';
 
-// Monkey patch global Alert.alert to use our custom GlassAlert system!
+// Monkey patch global Alert.alert to use our custom GlassAlert system
 Alert.alert = (title, message, buttons, options) => {
-  CustomAlert.alert(title, message, buttons);
+  CustomAlert.alert(title, message, buttons, options);
 };
 
 const Stack = createNativeStackNavigator();
+export const navigationRef = createNavigationContainerRef();
 
-const toastConfig = {
-  success: ({ text1, text2 }) => (
-    <View style={{
-      width: '90%',
-      backgroundColor: 'white',
-      borderRadius: 10,
-      borderLeftWidth: 6,
-      borderLeftColor: '#27ae60',
-      padding: 18,
-      marginTop: 15,
-      elevation: 5,
-      shadowColor: '#000',
-      shadowOpacity: 0.15,
-      shadowRadius: 8,
-      shadowOffset: { width: 0, height: 3 }
-    }}>
-      <Text style={{ fontSize: 17, fontWeight: 'bold', color: '#2c3e50', marginBottom: 6 }}>
-        {text1}
-      </Text>
-      <Text style={{ fontSize: 15, color: '#34495e', lineHeight: 22 }}>
-        {text2}
-      </Text>
-    </View>
-  ),
+function createToastConfig(colors, isDark) {
+  const baseCardStyle = {
+    width: '90%',
+    backgroundColor: colors.card,
+    borderRadius: 12,
+    borderLeftWidth: 6,
+    padding: 16,
+    marginTop: 15,
+    elevation: 6,
+    shadowColor: '#000',
+    shadowOpacity: isDark ? 0.45 : 0.15,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    borderWidth: isDark ? 1 : 0,
+    borderColor: isDark ? colors.border : 'transparent',
+  };
+  const titleStyle = {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: colors.textPrimary,
+    marginBottom: 4,
+  };
+  const bodyStyle = {
+    fontSize: 14,
+    color: colors.textSecondary,
+    lineHeight: 20,
+  };
 
-  info: ({ text1, text2 }) => (
-    <View style={{
-      width: '90%',
-      backgroundColor: 'white',
-      borderRadius: 10,
-      borderLeftWidth: 6,
-      borderLeftColor: '#3498db',
-      padding: 18,
-      marginTop: 15,
-      elevation: 5,
-      shadowColor: '#000',
-      shadowOpacity: 0.15,
-      shadowRadius: 8,
-      shadowOffset: { width: 0, height: 3 }
-    }}>
-      <Text style={{ fontSize: 17, fontWeight: 'bold', color: '#2c3e50', marginBottom: 6 }}>
-        {text1}
-      </Text>
-      <Text style={{ fontSize: 15, color: '#34495e', lineHeight: 22 }}>
-        {text2}
-      </Text>
-    </View>
-  ),
-
-  error: ({ text1, text2 }) => (
-    <View style={{
-      width: '90%',
-      backgroundColor: 'white',
-      borderRadius: 10,
-      borderLeftWidth: 6,
-      borderLeftColor: '#e74c3c',
-      padding: 18,
-      marginTop: 15,
-      elevation: 5,
-      shadowColor: '#000',
-      shadowOpacity: 0.15,
-      shadowRadius: 8,
-      shadowOffset: { width: 0, height: 3 }
-    }}>
-      <Text style={{ fontSize: 17, fontWeight: 'bold', color: '#2c3e50', marginBottom: 6 }}>
-        {text1}
-      </Text>
-      <Text style={{ fontSize: 15, color: '#34495e', lineHeight: 22 }}>
-        {text2}
-      </Text>
-    </View>
-  )
-};
+  return {
+    success: ({ text1, text2 }) => (
+      <View style={[baseCardStyle, { borderLeftColor: '#27ae60' }]}>
+        {!!text1 && <Text style={titleStyle}>{text1}</Text>}
+        {!!text2 && <Text style={bodyStyle}>{text2}</Text>}
+      </View>
+    ),
+    info: ({ text1, text2 }) => (
+      <View style={[baseCardStyle, { borderLeftColor: '#3498db' }]}>
+        {!!text1 && <Text style={titleStyle}>{text1}</Text>}
+        {!!text2 && <Text style={bodyStyle}>{text2}</Text>}
+      </View>
+    ),
+    error: ({ text1, text2 }) => (
+      <View style={[baseCardStyle, { borderLeftColor: '#e74c3c' }]}>
+        {!!text1 && <Text style={titleStyle}>{text1}</Text>}
+        {!!text2 && <Text style={bodyStyle}>{text2}</Text>}
+      </View>
+    ),
+  };
+}
 
 function AppNavigator() {
   const { colors, isDark } = useThemeColor();
@@ -199,7 +178,7 @@ function AppNavigator() {
             component={MapScreen}
             options={{
               headerShown: true,
-              header: ({ options }) => <CustomHeader title="Harta Facultății" isGuestMode={true} />,
+              header: () => <CustomHeader title="Harta Facultății" isGuestMode={true} />,
             }}
           />
         </>
@@ -210,14 +189,70 @@ function AppNavigator() {
 
 function ThemeWrapper() {
   const { colors, isDark } = useThemeColor();
+  const { user } = useAuth();
+  const pendingNotificationDataRef = useRef(null);
 
-  // State pentru verificarea versiunii aplicației
   const [updateInfo, setUpdateInfo] = useState({
     visible: false,
     isRequired: false,
     updateUrl: '',
-    latestVersion: ''
+    latestVersion: '',
   });
+
+  const navigateFromNotification = (data) => {
+    if (!data || !navigationRef.isReady()) return;
+
+    if (data.eventId) {
+      navigationRef.navigate('Main', {
+        screen: 'HomeTabs',
+        params: {
+          screen: 'EventDetail',
+          params: { eventId: data.eventId },
+        },
+      });
+    } else if (data.screen === 'StudentVerification') {
+      navigationRef.navigate('Main', {
+        screen: 'HomeTabs',
+        params: {
+          screen: 'StudentVerification',
+        },
+      });
+    } else if (data.screen === 'NewsFeed') {
+      navigationRef.navigate('Main', {
+        screen: 'HomeTabs',
+        params: {
+          screen: 'AppTabs',
+          params: { screen: 'Noutăți' },
+        },
+      });
+    } else if (data.screen === 'NotificationHistory') {
+      navigationRef.navigate('NotificationHistory');
+    }
+  };
+
+  useEffect(() => {
+    const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
+      const data = response?.notification?.request?.content?.data;
+      if (!data) return;
+      if (user && navigationRef.isReady()) {
+        navigateFromNotification(data);
+      } else {
+        pendingNotificationDataRef.current = data;
+      }
+    });
+
+    return () => {
+      subscription.remove();
+    };
+  }, [user]);
+
+  useEffect(() => {
+    if (user && pendingNotificationDataRef.current && navigationRef.isReady()) {
+      const data = pendingNotificationDataRef.current;
+      pendingNotificationDataRef.current = null;
+      navigateFromNotification(data);
+    }
+  }, [user]);
 
   useEffect(() => {
     const checkVersion = async () => {
@@ -225,22 +260,21 @@ function ThemeWrapper() {
         const response = await api.get('/api/config/version-check', {
           params: {
             platform: Platform.OS,
-            version: APP_VERSION
-          }
+            version: APP_VERSION,
+          },
         });
-        
+
         const { updateRequired, updateAvailable, updateUrl, latestVersion } = response.data;
-        
+
         if (updateRequired || updateAvailable) {
           setUpdateInfo({
             visible: true,
             isRequired: updateRequired,
             updateUrl,
-            latestVersion
+            latestVersion,
           });
         }
       } catch (error) {
-        // Eșuează silențios în caz de offline/eroare de conexiune, pentru siguranță
         console.log('Eroare silențioasă la verificarea versiunii:', error.message);
       }
     };
@@ -248,7 +282,7 @@ function ThemeWrapper() {
     checkVersion();
   }, []);
 
-  const MyTheme = {
+  const MyTheme = useMemo(() => ({
     ...(isDark ? DarkTheme : DefaultTheme),
     colors: {
       ...(isDark ? DarkTheme.colors : DefaultTheme.colors),
@@ -258,20 +292,36 @@ function ThemeWrapper() {
       text: colors.textPrimary,
       border: colors.border,
     },
-  };
+  }), [isDark, colors]);
+
+  const toastConfig = useMemo(() => createToastConfig(colors, isDark), [colors, isDark]);
 
   return (
-    <NavigationContainer theme={MyTheme}>
-      <AppNavigator />
-      <GlassAlert ref={setCustomAlertRef} />
-      <UpdateModal 
-        visible={updateInfo.visible}
-        isRequired={updateInfo.isRequired}
-        updateUrl={updateInfo.updateUrl}
-        latestVersion={updateInfo.latestVersion}
-        onClose={() => setUpdateInfo(prev => ({ ...prev, visible: false }))}
-      />
-    </NavigationContainer>
+    <>
+      <NavigationContainer
+        ref={navigationRef}
+        theme={MyTheme}
+        onReady={() => {
+          if (user && pendingNotificationDataRef.current) {
+            const data = pendingNotificationDataRef.current;
+            pendingNotificationDataRef.current = null;
+            navigateFromNotification(data);
+          }
+        }}
+      >
+        <AppNavigator />
+        <GlassAlert ref={setCustomAlertRef} />
+        <UpdateModal
+          visible={updateInfo.visible}
+          isRequired={updateInfo.isRequired}
+          updateUrl={updateInfo.updateUrl}
+          latestVersion={updateInfo.latestVersion}
+          onClose={() => setUpdateInfo((prev) => ({ ...prev, visible: false }))}
+        />
+      </NavigationContainer>
+      <NetworkBanner />
+      <Toast config={toastConfig} />
+    </>
   );
 }
 
@@ -284,12 +334,10 @@ export default function App() {
             <PermissionProvider>
               <TutorialProvider>
                 <ThemeWrapper />
-                <NetworkBanner />
               </TutorialProvider>
             </PermissionProvider>
           </AuthProvider>
         </ThemeProvider>
-        <Toast config={toastConfig} />
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

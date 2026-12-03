@@ -1,17 +1,17 @@
-import React, { useState, useImperativeHandle, forwardRef } from 'react';
+import React, { useState, useImperativeHandle, forwardRef, useMemo, useRef, useEffect } from 'react';
 import { View, Text, Modal, TouchableOpacity, StyleSheet, Platform } from 'react-native';
 import { FullWindowOverlay } from 'react-native-screens';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useThemeColor } from '../../constants/useThemeColor';
 
 export const CustomAlert = {
-  alert: (title, message, buttons) => {
+  alert: (title, message, buttons, options) => {
     if (customAlertRef) {
-      customAlertRef.show(title, message, buttons);
+      customAlertRef.show(title, message, buttons, options);
     } else {
-      console.warn("CustomAlert not mounted yet!");
+      console.warn('CustomAlert not mounted yet!');
     }
-  }
+  },
 };
 
 let customAlertRef = null;
@@ -23,63 +23,83 @@ export const setCustomAlertRef = (ref) => {
 const GlassAlert = forwardRef((props, ref) => {
   const { colors, isDark } = useThemeColor();
   const STANDARD_BLUE = colors.primary;
-  const styles = createStyles(colors, isDark, STANDARD_BLUE);
+  const styles = useMemo(() => createStyles(colors, isDark, STANDARD_BLUE), [colors, isDark, STANDARD_BLUE]);
+  const actionTimerRef = useRef(null);
 
   const [visible, setVisible] = useState(false);
   const [config, setConfig] = useState({
     title: '',
     message: '',
-    buttons: []
+    buttons: [],
+    cancelable: true,
   });
 
+  useEffect(() => {
+    return () => {
+      if (actionTimerRef.current) {
+        clearTimeout(actionTimerRef.current);
+      }
+    };
+  }, []);
+
   useImperativeHandle(ref, () => ({
-    show: (title, message, buttons) => {
+    show: (title, message, buttons, options) => {
       setConfig({
         title: title || '',
         message: message || '',
-        buttons: buttons || []
+        buttons: buttons || [],
+        cancelable: options?.cancelable !== false,
       });
       setVisible(true);
     },
-    hide: () => setVisible(false)
+    hide: () => setVisible(false),
   }));
 
   const handleClose = () => {
     setVisible(false);
   };
 
+  const triggerButtonAction = (onPress) => {
+    handleClose();
+    if (actionTimerRef.current) clearTimeout(actionTimerRef.current);
+    if (onPress) {
+      actionTimerRef.current = setTimeout(onPress, 250);
+    }
+  };
+
   const renderButtons = () => {
-    const buttons = config.buttons && config.buttons.length > 0 
-      ? config.buttons 
-      : [{ text: "Ok", onPress: () => {} }];
+    const buttons = config.buttons && config.buttons.length > 0
+      ? config.buttons
+      : [{ text: 'Ok', onPress: () => {} }];
 
     if (buttons.length === 1) {
       const btn = buttons[0];
       const isDestructive = btn.style === 'destructive';
-      const bgColor = isDestructive ? '#E74C3C' : STANDARD_BLUE;
+      const isCancel = btn.style === 'cancel';
+      const bgColor = isDestructive ? '#E74C3C' : isCancel ? (isDark ? 'rgba(255,255,255,0.12)' : '#e5e7eb') : STANDARD_BLUE;
+      const textColor = isCancel ? colors.textPrimary : '#ffffff';
 
       return (
-        <TouchableOpacity 
-          style={[styles.modalButton, { backgroundColor: bgColor, shadowColor: bgColor }]} 
-          onPress={() => {
-            handleClose();
-            if (btn.onPress) setTimeout(btn.onPress, 300);
-          }}
+        <TouchableOpacity
+          style={[styles.modalButton, { backgroundColor: bgColor, shadowColor: isCancel ? 'transparent' : bgColor }]}
+          onPress={() => triggerButtonAction(btn.onPress)}
         >
-          <Text style={styles.modalButtonText}>{btn.text}</Text>
+          <Text style={[styles.modalButtonText, { color: textColor }]}>{btn.text}</Text>
         </TouchableOpacity>
       );
     }
 
+    const stackVertically = buttons.length >= 3;
+
     return (
-      <View style={styles.buttonRow}>
+      <View style={stackVertically ? styles.buttonColumn : styles.buttonRow}>
         {buttons.map((btn, index) => {
           const isDestructive = btn.style === 'destructive';
           const isCancel = btn.style === 'cancel';
-          
+
           let bgColor = STANDARD_BLUE;
-          let textColor = 'white';
-          
+          let textColor = '#ffffff';
+
           if (isCancel) {
             bgColor = isDark ? 'rgba(255,255,255,0.1)' : '#e5e7eb';
             textColor = colors.textPrimary;
@@ -88,20 +108,18 @@ const GlassAlert = forwardRef((props, ref) => {
           }
 
           return (
-            <TouchableOpacity 
+            <TouchableOpacity
               key={index}
               style={[
-                styles.modalButton, 
-                styles.flexButton, 
+                styles.modalButton,
+                !stackVertically && styles.flexButton,
                 { backgroundColor: bgColor, shadowColor: isCancel ? 'transparent' : bgColor },
-                index > 0 && { marginLeft: 10 }
-              ]} 
-              onPress={() => {
-                handleClose();
-                if (btn.onPress) setTimeout(btn.onPress, 300);
-              }}
+                !stackVertically && index > 0 && { marginLeft: 10 },
+                stackVertically && index > 0 && { marginTop: 10 },
+              ]}
+              onPress={() => triggerButtonAction(btn.onPress)}
             >
-              <Text 
+              <Text
                 style={[styles.modalButtonText, { color: textColor }]}
                 adjustsFontSizeToFit={true}
                 numberOfLines={1}
@@ -115,36 +133,33 @@ const GlassAlert = forwardRef((props, ref) => {
     );
   };
 
-  let iconName = "information-circle";
+  let iconName = 'information-circle';
   let iconColor = STANDARD_BLUE;
-  
-  if (config.buttons?.some(b => b.style === 'destructive')) {
-    iconName = "warning";
-    iconColor = "#E74C3C";
-  } else if (config.buttons?.some(b => b.text?.toLowerCase().includes('ok') || b.text?.toLowerCase().includes('succes'))) {
-    iconName = "checkmark-circle";
+
+  if (config.buttons?.some((b) => b.style === 'destructive')) {
+    iconName = 'warning';
+    iconColor = '#E74C3C';
+  } else if (config.buttons?.some((b) => b.text?.toLowerCase().includes('ok') || b.text?.toLowerCase().includes('succes'))) {
+    iconName = 'checkmark-circle';
   }
 
   const alertCard = (
     <View style={styles.modalOverlay}>
       <View style={styles.modalContent}>
-        
         <View style={[styles.modalIconBox, { backgroundColor: iconColor + '15', borderColor: iconColor + '30' }]}>
           <Ionicons name={iconName} size={44} color={iconColor} />
         </View>
-        
+
         <Text style={styles.modalTitle}>{config.title}</Text>
         {config.message ? (
           <Text style={styles.modalDescription}>{config.message}</Text>
         ) : null}
-        
+
         {renderButtons()}
       </View>
     </View>
   );
 
-  // Pe iOS, două componente <Modal> native nu pot fi afișate simultan în UIKit.
-  // Folosim FullWindowOverlay pentru a randa alerta peste orice Modal deschis fără blocaje.
   if (Platform.OS === 'ios') {
     if (!visible) return null;
     const OverlayComponent = FullWindowOverlay || View;
@@ -160,7 +175,9 @@ const GlassAlert = forwardRef((props, ref) => {
       visible={visible}
       transparent={true}
       animationType="fade"
-      onRequestClose={handleClose}
+      onRequestClose={() => {
+        if (config.cancelable) handleClose();
+      }}
     >
       {alertCard}
     </Modal>
@@ -221,13 +238,17 @@ const createStyles = (colors, isDark, STANDARD_BLUE) => StyleSheet.create({
     width: '100%',
     justifyContent: 'space-between',
   },
+  buttonColumn: {
+    flexDirection: 'column',
+    width: '100%',
+  },
   modalButton: {
     paddingVertical: 14,
     paddingHorizontal: 10,
     borderRadius: 16,
     width: '100%',
     alignItems: 'center',
-    justifyContent: 'center', // Ensures text stays exactly in the middle vertically
+    justifyContent: 'center',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
     shadowRadius: 8,
@@ -238,10 +259,11 @@ const createStyles = (colors, isDark, STANDARD_BLUE) => StyleSheet.create({
     width: 'auto',
   },
   modalButtonText: {
-    fontSize: 15, // Slightly reduced to fit longer words better
+    fontSize: 15,
     fontWeight: '800',
     letterSpacing: 0.5,
-    textAlign: 'center', // Centers text horizontally
+    textAlign: 'center',
+    color: '#ffffff',
   },
 });
 

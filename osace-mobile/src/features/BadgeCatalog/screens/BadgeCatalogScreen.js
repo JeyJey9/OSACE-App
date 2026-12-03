@@ -25,6 +25,13 @@ const isSecretBadge = (badge) =>
   badge.key?.startsWith('SECRET_') ||
   badge.key?.startsWith('EASTER_EGG_');
 
+const formatCompactPeriod = (raw) => {
+  if (!raw || typeof raw !== 'string') return '';
+  const parts = raw.split(',').map((s) => s.trim()).filter(Boolean);
+  if (parts.length <= 1) return parts[0] || '';
+  return `${parts[parts.length - 1]} (×${parts.length})`;
+};
+
 export default function BadgeCatalogScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -91,7 +98,7 @@ export default function BadgeCatalogScreen() {
     });
   }, [allBadges, myBadges, filterMode]);
 
-  const styles = createStyles(colors, isDark);
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
 
   const BadgeGridItem = ({ item }) => {
     const isEarned = item.earned_at;
@@ -129,7 +136,7 @@ export default function BadgeCatalogScreen() {
               </View>
               {!!item.period_label && (
                 <Text style={styles.periodChipText} numberOfLines={1}>
-                  {item.period_label}
+                  {formatCompactPeriod(item.period_label)}
                 </Text>
               )}
             </View>

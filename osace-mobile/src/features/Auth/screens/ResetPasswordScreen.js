@@ -1,38 +1,38 @@
 import React, { useState } from 'react';
-import { 
-  View, 
-  Text, 
-  TextInput, 
-  StyleSheet, 
+import {
+  View,
+  Text,
+  TextInput,
+  StyleSheet,
   Alert,
   TouchableOpacity,
   ActivityIndicator,
   KeyboardAvoidingView,
-  Platform
+  Platform,
 } from 'react-native';
 import api from '../../../services/api';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Toast from 'react-native-toast-message';
-
-// ▼▼▼ NOU: Importăm insets și temă ▼▼▼
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useThemeColor } from '../../../constants/useThemeColor';
 
 export default function ResetPasswordScreen({ route, navigation }) {
-  const { email } = route.params; 
-  
+  const email = route.params?.email || '';
+
   const [token, setToken] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [loading, setLoading] = useState(false);
 
-  // ▼▼▼ NOU: Preluăm culorile și insets ▼▼▼
   const { colors, isDark } = useThemeColor();
   const insets = useSafeAreaInsets();
-  
-  // Generăm stilurile dinamic
   const styles = createStyles(colors, isDark, insets);
 
   const handlePerformReset = async () => {
+    if (!email) {
+      Alert.alert('Eroare', 'Adresa de email lipsește. Te rugăm să soliciți un cod nou.');
+      navigation.goBack();
+      return;
+    }
     if (!token || !newPassword) {
       Alert.alert('Eroare', 'Te rugăm să completezi codul și noua parolă.');
       return;
@@ -44,21 +44,20 @@ export default function ResetPasswordScreen({ route, navigation }) {
 
     setLoading(true);
     try {
-      const response = await api.post('/api/auth/perform-reset', { 
-        email: email,
-        token: token.trim(), 
-        newPassword: newPassword 
+      const response = await api.post('/api/auth/perform-reset', {
+        email,
+        token: token.trim(),
+        newPassword,
       });
 
       Toast.show({
         type: 'success',
         text1: 'Succes!',
-        text2: response.data.message,
-        onHide: () => navigation.navigate('Login')
+        text2: response.data.message || 'Parola a fost resetată.',
       });
-      
+      navigation.navigate('Login');
     } catch (error) {
-      console.error("Eroare la efectuarea resetării:", error.response?.data);
+      console.error('Eroare la efectuarea resetării:', error.response?.data);
       Alert.alert('Eroare', error.response?.data?.error || 'A apărut o problemă.');
     } finally {
       setLoading(false);
@@ -66,16 +65,15 @@ export default function ResetPasswordScreen({ route, navigation }) {
   };
 
   return (
-    // Folosim View în loc de SafeAreaView
     <View style={styles.container}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.content}
       >
         <Ionicons name="key-outline" size={60} color={colors.primary} style={styles.icon} />
         <Text style={styles.title}>Setează Parola Nouă</Text>
         <Text style={styles.subtitle}>
-          Am trimis un cod de 6 cifre la <Text style={styles.emailHighlight}>{email}</Text>. Introdu-l mai jos.
+          Am trimis un cod de 6 cifre la <Text style={styles.emailHighlight}>{email || 'adresa ta'}</Text>. Introdu-l mai jos.
         </Text>
 
         <Text style={styles.label}>Codul din Email</Text>
@@ -103,8 +101,8 @@ export default function ResetPasswordScreen({ route, navigation }) {
           editable={!loading}
         />
 
-        <TouchableOpacity 
-          style={[styles.button, loading && styles.buttonDisabled]} 
+        <TouchableOpacity
+          style={[styles.button, loading && styles.buttonDisabled]}
           onPress={handlePerformReset}
           disabled={loading}
         >
@@ -114,19 +112,25 @@ export default function ResetPasswordScreen({ route, navigation }) {
             <Text style={styles.buttonText}>Resetează Parola</Text>
           )}
         </TouchableOpacity>
-        
+
+        <TouchableOpacity
+          style={styles.backButton}
+          onPress={() => navigation.goBack()}
+          disabled={loading}
+        >
+          <Text style={styles.backButtonText}>Înapoi</Text>
+        </TouchableOpacity>
       </KeyboardAvoidingView>
     </View>
   );
 }
 
-// Transformăm styles într-o funcție
 const createStyles = (colors, isDark, insets) => StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.background, // Fundal adaptiv
+    backgroundColor: colors.background,
     paddingTop: insets.top,
-    paddingBottom: insets.bottom, // Evităm butoanele de navigare
+    paddingBottom: insets.bottom,
   },
   content: {
     flex: 1,
@@ -140,20 +144,20 @@ const createStyles = (colors, isDark, insets) => StyleSheet.create({
   title: {
     fontSize: 26,
     fontWeight: 'bold',
-    color: colors.textPrimary, // Culoare adaptivă
+    color: colors.textPrimary,
     textAlign: 'center',
     marginBottom: 10,
   },
   subtitle: {
     fontSize: 15,
-    color: colors.textSecondary, // Culoare adaptivă
+    color: colors.textSecondary,
     textAlign: 'center',
     marginBottom: 30,
     lineHeight: 22,
   },
   emailHighlight: {
     fontWeight: 'bold',
-    color: colors.textPrimary, // Scoatere în evidență a email-ului
+    color: colors.textPrimary,
   },
   label: {
     fontSize: 14,
@@ -188,5 +192,15 @@ const createStyles = (colors, isDark, insets) => StyleSheet.create({
     color: 'white',
     fontSize: 18,
     fontWeight: 'bold',
+  },
+  backButton: {
+    marginTop: 22,
+    alignItems: 'center',
+    paddingVertical: 10,
+  },
+  backButtonText: {
+    color: colors.primary,
+    fontSize: 14,
+    fontWeight: '600',
   },
 });

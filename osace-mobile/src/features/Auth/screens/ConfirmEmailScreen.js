@@ -293,7 +293,7 @@ function createStyles(colors, isDark, insets, STANDARD_BLUE) {
       opacity: isDark ? 0.1 : 0.06,
     },
     card: {
-      backgroundColor: isDark ? colors.surface : '#FFFFFF',
+      backgroundColor: isDark ? colors.card : '#FFFFFF',
       borderRadius: 24,
       padding: 28,
       alignItems: 'center',

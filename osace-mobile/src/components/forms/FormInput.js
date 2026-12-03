@@ -20,7 +20,7 @@ export default function FormInput({ label, multiline = false, style, ...props })
         style={inputStyle}
         placeholderTextColor={colors.textSecondary}
         multiline={multiline}
-        keyboardAppearance={colors.isDark ? 'dark' : 'light'}
+        keyboardAppearance={isDark ? 'dark' : 'light'}
         selectionColor={STANDARD_BLUE}
         {...props} 
       />

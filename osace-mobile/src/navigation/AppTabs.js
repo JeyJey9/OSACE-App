@@ -5,9 +5,10 @@ import { useNavigationState, useNavigation, DrawerActions } from '@react-navigat
 import { useDrawerStatus } from '@react-navigation/drawer';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useAuth } from '../features/Auth/AuthContext';
+import { useAuth, EXPO_PUSH_TOKEN_KEY } from '../features/Auth/AuthContext';
 import { usePermissions } from '../features/Auth/PermissionContext';
 import * as Notifications from 'expo-notifications';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import api from '../services/api';
 import { useTutorial } from '../features/Tutorial/TutorialContext';
 
@@ -31,6 +32,15 @@ Notifications.setNotificationHandler({
 });
 
 async function registerForPushNotificationsAsync() {
+  if (Platform.OS === 'android') {
+    await Notifications.setNotificationChannelAsync('default', {
+      name: 'default',
+      importance: Notifications.AndroidImportance.MAX,
+      vibrationPattern: [0, 250, 250, 250],
+      lightColor: '#FF231F7C',
+    });
+  }
+
   let token;
   const { status: existingStatus } = await Notifications.getPermissionsAsync();
   let finalStatus = existingStatus;
@@ -52,13 +62,6 @@ async function registerForPushNotificationsAsync() {
   } catch (e) {
     console.error("[Push Token] Eroare la obținerea token-ului:", e);
     return;
-  }
-
-  if (Platform.OS === 'android') {
-    Notifications.setNotificationChannelAsync('default', {
-      name: 'default', importance: Notifications.AndroidImportance.MAX,
-      vibrationPattern: [0, 250, 250, 250], lightColor: '#FF231F7C',
-    });
   }
 
   return token;
@@ -293,13 +296,16 @@ export default function AppTabs() {
     [colors, isDark, insets?.bottom]
   );
 
+  const currentUserId = user?.id || user?.userId || null;
+
   useEffect(() => {
     const setupPushNotifications = async () => {
-      if (user) {
+      if (currentUserId) {
         console.log('[Push Setup] Utilizator logat, se obține token-ul push...');
         const pushToken = await registerForPushNotificationsAsync();
         if (pushToken) {
           try {
+            await AsyncStorage.setItem(EXPO_PUSH_TOKEN_KEY, pushToken).catch(() => {});
             await api.post('/api/profile/push-token', { token: pushToken });
             console.log('[Push Setup] Token trimis la server cu succes.');
           } catch (error) {
@@ -309,7 +315,7 @@ export default function AppTabs() {
       }
     };
     setupPushNotifications();
-  }, [user]);
+  }, [currentUserId]);
 
   return (
     <HeaderHeightContext.Provider value={headerHeight}>

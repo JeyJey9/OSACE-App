@@ -11,8 +11,9 @@ import {
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import api from '../../../../services/api';
+import screenCache from '../../../../services/screenCache';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { TabView, SceneMap, TabBar } from 'react-native-tab-view';
+import { TabView, TabBar } from 'react-native-tab-view';
 import { useAuth } from '../../../Auth/AuthContext';
 
 import { usePermissions } from '../../../Auth/PermissionContext';
@@ -165,6 +166,8 @@ export default function ManageEventsScreen({ navigation }) {
           try {
             await api.delete(`/api/events/${eventId}`);
             setEvents(prev => prev.filter(e => e.id !== eventId));
+            screenCache.invalidate('home_events');
+            screenCache.invalidate('my_events');
           } catch (e) { Alert.alert("Eroare", "Ștergerea a eșuat."); }
       }}
     ]);
@@ -236,6 +239,12 @@ export default function ManageEventsScreen({ navigation }) {
     />
   ), [processedData.pastSections, renderEventItem, renderSectionHeader, styles, refreshing, onRefresh, colors.primary]);
 
+  const renderScene = useCallback(({ route }) => {
+    if (route.key === 'future') return <FutureEventsTab />;
+    if (route.key === 'past') return <PastEventsTab />;
+    return null;
+  }, [FutureEventsTab, PastEventsTab]);
+
   if (loading) return <ScreenContainer loading={true} />;
 
   return (
@@ -288,7 +297,7 @@ export default function ManageEventsScreen({ navigation }) {
       
       <TabView
         navigationState={{ index, routes }}
-        renderScene={SceneMap({ future: FutureEventsTab, past: PastEventsTab })}
+        renderScene={renderScene}
         onIndexChange={setIndex}
         initialLayout={{ width: layout.width }}
         lazy 

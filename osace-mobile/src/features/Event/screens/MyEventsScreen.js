@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useRef } from 'react';
+import React, { useState, useCallback, useRef, useMemo } from 'react';
 import {
   View,
   Text,
@@ -34,7 +34,7 @@ export default function MyEventsScreen() {
   const hasLoadedOnce = useRef(cached !== null);
 
   const CATEGORY_TAGS = {
-    sedinta: { label: 'Sedință', color: '#3498db' },
+    sedinta: { label: 'Ședință', color: '#3498db' },
     social: { label: 'Social', color: '#27ae60' },
     proiect: { label: 'Proiect', color: '#f39c12' },
     default: { label: 'Activitate', color: colors.textSecondary }
@@ -74,14 +74,16 @@ export default function MyEventsScreen() {
     }, [])
   );
 
-  const styles = createStyles(colors, isDark);
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
 
   const renderMyEventItem = ({ item }) => {
     const isAttended = item.confirmation_status === 'attended';
     const isCheckedIn = item.confirmation_status === 'checked_in';
 
-    const startTime = item.start_time ? new Date(item.start_time.replace(' ', 'T')) : null;
-    const isOngoing = new Date() >= startTime;
+    const startTime = item.start_time ? new Date(String(item.start_time).replace(' ', 'T')) : null;
+    const endTime = item.end_time ? new Date(String(item.end_time).replace(' ', 'T')) : null;
+    const now = new Date();
+    const isOngoing = Boolean(startTime && now >= startTime && (!endTime || now <= endTime));
     const tag = CATEGORY_TAGS[item.category] || CATEGORY_TAGS.default;
 
     return (
@@ -108,7 +110,7 @@ export default function MyEventsScreen() {
                 <Text style={styles.ongoingText}>În desfășurare</Text>
               ) : (
                 <Text style={[styles.eventDetails, { flex: 1 }]} numberOfLines={1} adjustsFontSizeToFit>
-                  {startTime.toLocaleString('ro-RO', { dateStyle: 'medium', timeStyle: 'short' })}
+                  {startTime ? startTime.toLocaleString('ro-RO', { dateStyle: 'medium', timeStyle: 'short' }) : 'N/A'}
                 </Text>
               )}
             </View>
@@ -180,7 +182,7 @@ export default function MyEventsScreen() {
           <EmptyState
             illustration="no_registered"
             title="Nicio activitate înregistrată"
-            subtitle="Nu eşti înscris la nicio activitate. Exporează evenimentele din tab-ul Activităţi!"
+            subtitle="Nu ești înscris la nicio activitate. Explorează evenimentele din tab-ul Activități!"
           />
         )}
       />

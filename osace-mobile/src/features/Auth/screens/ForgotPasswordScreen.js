@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import { 
   View, 
   Text, 
@@ -10,6 +10,7 @@ import {
   KeyboardAvoidingView,
   Platform
 } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import api from '../../../services/api';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Toast from 'react-native-toast-message';
@@ -29,6 +30,12 @@ export default function ForgotPasswordScreen({ navigation }) {
   
   // Generăm stilurile dinamic
   const styles = createStyles(colors, isDark, insets);
+
+  useFocusEffect(
+    useCallback(() => {
+      setIsSent(false);
+    }, [])
+  );
 
   const handleRequestReset = async () => {
     if (!email || email.trim() === '') {

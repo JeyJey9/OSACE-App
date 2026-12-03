@@ -93,11 +93,14 @@ export default function HomeScreen({ navigation }) {
       sedinta: [],
       social: [],
       proiect: [],
+      other: [],
     };
 
     events.forEach(event => {
       if (grouped[event.category]) {
         grouped[event.category].push(event);
+      } else {
+        grouped.other.push(event);
       }
     });
 
@@ -112,11 +115,14 @@ export default function HomeScreen({ navigation }) {
     if (grouped.proiect.length > 0) {
       sectionData.push({ title: SECTION_TITLES.proiect, data: grouped.proiect });
     }
+    if (grouped.other.length > 0) {
+      sectionData.push({ title: 'Altele', data: grouped.other });
+    }
 
     return sectionData;
   }, [events]);
 
-  const styles = createStyles(colors, isDark);
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
 
   const renderEventItem = ({ item }) => {
     const tag = CATEGORY_TAGS[item.category] || CATEGORY_TAGS.default;

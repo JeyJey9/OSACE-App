@@ -8,6 +8,7 @@ const EventItem = memo(({ item, can, navigation, openQrModal, openTeamModal, han
   const deadline = new Date(eventEndTime.getTime() + 48 * 60 * 60 * 1000);
   const isEventOver = new Date() > deadline;
 
+  const canCreate = can(PERMISSIONS.CREATE_EVENTS);
   const canScanQR = can(PERMISSIONS.SCAN_QR, item);
   const canManageTeam = can(PERMISSIONS.MANAGE_TEAMS, item);
   const canManageParticipants = can(PERMISSIONS.MANAGE_PARTICIPANTS, item);
@@ -108,7 +109,7 @@ const EventItem = memo(({ item, can, navigation, openQrModal, openTeamModal, han
           </TouchableOpacity>
         )}
 
-        {(canEdit || canScanQR) && (
+        {canCreate && (
           <TouchableOpacity 
             style={[styles.button, { backgroundColor: '#16a085' }]} 
             onPress={() => navigation.navigate('EventForm', { eventToDuplicate: item })}

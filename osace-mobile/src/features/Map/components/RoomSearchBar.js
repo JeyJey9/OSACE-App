@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   View,
   Text,
@@ -26,6 +26,13 @@ const RoomSearchBar = ({ currentFloor, onSelectRoom, style }) => {
   const [query, setQuery] = useState('');
   const [isFocused, setIsFocused] = useState(false);
   const inputRef = useRef(null);
+  const blurTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+    };
+  }, []);
 
   // Căutare inteligentă cu tag-uri: afișează max 8 sugestii relevante
   const suggestions = useMemo(() => {
@@ -70,8 +77,14 @@ const RoomSearchBar = ({ currentFloor, onSelectRoom, style }) => {
           placeholderTextColor={isDark ? '#64748b' : '#94a3b8'}
           value={query}
           onChangeText={setQuery}
-          onFocus={() => setIsFocused(true)}
-          onBlur={() => setTimeout(() => setIsFocused(false), 250)}
+          onFocus={() => {
+            if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+            setIsFocused(true);
+          }}
+          onBlur={() => {
+            if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
+            blurTimerRef.current = setTimeout(() => setIsFocused(false), 250);
+          }}
           autoCapitalize="none"
           autoCorrect={false}
           returnKeyType="search"
@@ -108,7 +121,7 @@ const RoomSearchBar = ({ currentFloor, onSelectRoom, style }) => {
                   key={tag.id}
                   style={[
                     styles.quickTagChip,
-                    query.toLowerCase().includes(tag.id) && {
+                    query.toLowerCase().trim() === tag.query.toLowerCase() && {
                       backgroundColor: isDark ? 'rgba(14, 165, 233, 0.2)' : 'rgba(14, 165, 233, 0.12)',
                       borderColor: tag.color,
                     },

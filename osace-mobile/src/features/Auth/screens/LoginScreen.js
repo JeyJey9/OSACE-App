@@ -64,7 +64,7 @@ export default function LoginScreen() {
     setLoading(true);
     setError(null);
     try {
-      const response = await api.post('/api/auth/login', { email, password });
+      const response = await api.post('/api/auth/login', { email: email.trim(), password });
       const { token } = response.data;
       await login(token);
     } catch (err) {

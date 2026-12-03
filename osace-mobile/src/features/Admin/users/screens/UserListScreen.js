@@ -177,7 +177,7 @@ export default function UserListScreen() {
   );
 
   const renderUserItem = ({ item }) => {
-    const isSelf = item.id === loggedInAdmin.userId;
+    const isSelf = String(item.id) === String(loggedInAdmin?.id || loggedInAdmin?.userId);
     const roleColor = item.role === 'admin' ? '#e74c3c' : item.role === 'coordonator' ? '#f39c12' : '#3498db';
 
     const displayName = item.display_name ? item.display_name.trim() : '';

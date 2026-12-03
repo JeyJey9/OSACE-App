@@ -63,9 +63,26 @@ export default function AssignHoursScreen() {
     setSelectedUserIds(newSelection);
   };
 
+  const filteredUsers = useMemo(() => {
+    if (!searchQuery) return users;
+    const query = searchQuery.toLowerCase();
+    return users.filter(user => 
+      (user.first_name?.toLowerCase().includes(query) || 
+       user.last_name?.toLowerCase().includes(query) || 
+       user.display_name?.toLowerCase().includes(query))
+    );
+  }, [users, searchQuery]);
+
+  const allFilteredSelected = filteredUsers.length > 0 && filteredUsers.every(u => selectedUserIds.has(u.id));
+
   const selectAll = () => {
-    if (selectedUserIds.size === filteredUsers.length) setSelectedUserIds(new Set());
-    else setSelectedUserIds(new Set(filteredUsers.map(u => u.id)));
+    const next = new Set(selectedUserIds);
+    if (allFilteredSelected) {
+      filteredUsers.forEach(u => next.delete(u.id));
+    } else {
+      filteredUsers.forEach(u => next.add(u.id));
+    }
+    setSelectedUserIds(next);
   };
 
   const handleBulkSubmit = async () => {
@@ -95,17 +112,7 @@ export default function AssignHoursScreen() {
     }
   };
 
-  const filteredUsers = useMemo(() => {
-    if (!searchQuery) return users;
-    const query = searchQuery.toLowerCase();
-    return users.filter(user => 
-      (user.first_name?.toLowerCase().includes(query) || 
-       user.last_name?.toLowerCase().includes(query) || 
-       user.display_name?.toLowerCase().includes(query))
-    );
-  }, [users, searchQuery]);
-
-  const styles = createStyles(colors, isDark);
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
 
   const renderUserItem = ({ item }) => {
     const isSelected = selectedUserIds.has(item.id);
@@ -135,7 +142,7 @@ export default function AssignHoursScreen() {
         <Text style={styles.listHeader}>Selectează Voluntarii</Text>
         <TouchableOpacity onPress={selectAll}>
           <Text style={styles.selectAllText}>
-            {selectedUserIds.size === filteredUsers.length && filteredUsers.length > 0 ? "Deselectează Tot" : "Selectează Tot"}
+            {allFilteredSelected ? "Deselectează Tot" : "Selectează Tot"}
           </Text>
         </TouchableOpacity>
       </View>
@@ -172,7 +179,12 @@ export default function AssignHoursScreen() {
         </View>
       )}
 
-      <Modal visible={modalVisible} transparent animationType="fade">
+      <Modal
+        visible={modalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => !submitLoading && setModalVisible(false)}
+      >
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <Text style={styles.modalTitle}>Creează Cereri Manuale</Text>
@@ -208,10 +220,18 @@ export default function AssignHoursScreen() {
             />
 
             <View style={styles.modalButtons}>
-              <TouchableOpacity style={[styles.modalBtn, { backgroundColor: colors.border }]} onPress={() => setModalVisible(false)}>
+              <TouchableOpacity
+                style={[styles.modalBtn, { backgroundColor: colors.border }]}
+                onPress={() => setModalVisible(false)}
+                disabled={submitLoading}
+              >
                 <Text style={{color: colors.textPrimary, fontWeight: 'bold'}}>Anulează</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={[styles.modalBtn, { backgroundColor: colors.primary }]} onPress={handleBulkSubmit}>
+              <TouchableOpacity
+                style={[styles.modalBtn, { backgroundColor: colors.primary, opacity: submitLoading ? 0.7 : 1 }]}
+                onPress={handleBulkSubmit}
+                disabled={submitLoading}
+              >
                 {submitLoading ? <ActivityIndicator color="white" /> : <Text style={{color: 'white', fontWeight: 'bold'}}>Trimite Cererile</Text>}
               </TouchableOpacity>
             </View>

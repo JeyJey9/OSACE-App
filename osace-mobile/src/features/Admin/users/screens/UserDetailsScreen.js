@@ -136,7 +136,7 @@ export default function UserDetailsScreen() {
 
   const submitHours = async () => {
     if (!selectedEvent) { Alert.alert('Eroare', 'Selectează un eveniment.'); return; }
-    const h = parseFloat(hoursInput);
+    const h = parseFloat(String(hoursInput).trim().replace(',', '.'));
     if (!hoursInput || isNaN(h) || h <= 0) { Alert.alert('Eroare', 'Introduceți un număr valid de ore.'); return; }
     setSubmittingHours(true);
     try {
@@ -210,7 +210,7 @@ export default function UserDetailsScreen() {
   if (loading || !details?.user_info) return <ScreenContainer loading={true} />;
 
   const { user_info, total_hours, total_attended_events, recent_events } = details;
-  const isSelf = user_info.id === loggedInAdmin.userId;
+  const isSelf = String(user_info.id) === String(loggedInAdmin?.id || loggedInAdmin?.userId);
 
   const CATEGORY_META = {
     sedinta:     { label: 'Ședință',     color: '#1C748C' },
@@ -225,7 +225,7 @@ export default function UserDetailsScreen() {
     const meta = CATEGORY_META[item.category] || CATEGORY_META.default;
     const hours = parseFloat(item.awarded_hours || 0);
     const dateStr = item.start_time
-      ? new Date(item.start_time).toLocaleDateString('ro-RO', { day: '2-digit', month: 'short', year: 'numeric' })
+      ? new Date(typeof item.start_time === 'string' ? item.start_time.replace(' ', 'T') : item.start_time).toLocaleDateString('ro-RO', { day: '2-digit', month: 'short', year: 'numeric' })
       : null;
 
     return (
@@ -303,14 +303,14 @@ export default function UserDetailsScreen() {
                 <View style={[localStyles.infoChip, { backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#f3f4f6', borderColor: colors.border }]}>
                   <Ionicons name="time-outline" size={13} color={colors.textSecondary} />
                   <Text style={[localStyles.infoChipText, { color: colors.textSecondary }]}>
-                    Activ: {new Date(user_info.last_seen_at).toLocaleDateString('ro-RO', { day: '2-digit', month: 'short', year: 'numeric' })}
+                    Activ: {new Date(typeof user_info.last_seen_at === 'string' ? user_info.last_seen_at.replace(' ', 'T') : user_info.last_seen_at).toLocaleDateString('ro-RO', { day: '2-digit', month: 'short', year: 'numeric' })}
                   </Text>
                 </View>
               )}
               {!user_info.last_seen_at && (
                 <View style={[localStyles.infoChip, { backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#f3f4f6', borderColor: colors.border }]}>
                   <Ionicons name="time-outline" size={13} color={colors.textSecondary} />
-                  <Text style={[localStyles.infoChipText, { color: colors.textSecondary }]}>Niciodătă logat</Text>
+                  <Text style={[localStyles.infoChipText, { color: colors.textSecondary }]}>Niciodată logat</Text>
                 </View>
               )}
             </View>

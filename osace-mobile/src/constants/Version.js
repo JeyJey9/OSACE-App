@@ -1,9 +1,19 @@
 // src/constants/Version.js
 // Centrul de stocare al versiunii aplicației mobile OSACE și istoricul de Patch Notes.
 
-export const APP_VERSION = '3.0.9';
+export const APP_VERSION = '3.1.0';
 
 export const PATCH_NOTES = [
+  {
+    version: '3.1.0',
+    items: [
+      'Legitimație Digitală O.S.A.C.E. în stil Google/Apple Wallet direct din Profil, cu cod QR scanabil către profilul public și adaptare automată la orice ecran.',
+      'Export Adeverință PDF cu selecție pe an universitar (sau „Toată perioada”) și nume al președintelui configurabil din panoul Admin.',
+      'Clasament îmbunătățit: „Voluntarul Lunii” afișează automat câștigătorul ultimei luni încheiate din anul universitar selectat.',
+      'Sincronizare în timp real a rolurilor și permisiunilor fără relogare, sesiune stabilă offline și navigare directă din notificările push.',
+      'Suport complet Dark Mode pentru alerte și mesaje, plus remedieri pe Hartă, Feed, Istoric, Participanți și securitate extinsă.',
+    ],
+  },
   {
     version: '3.0.9',
     items: [
@@ -20,6 +30,10 @@ export const PATCH_NOTES = [
       'Corecții de stabilitate și compatibilitate pe iOS și Android.',
     ],
   },
+];
+
+// Versiuni anterioare — afișate în subsolul dark al modalului de Patch Notes (Minecraft Basement).
+export const LEGACY_PATCH_NOTES = [
   {
     version: '3.0.7',
     items: [
@@ -28,10 +42,6 @@ export const PATCH_NOTES = [
       'Afisare imbunatatita pentru salile G116–G119 de pe Etajul 1 si rutare precisa catre fiecare sala.',
     ],
   },
-];
-
-// Versiuni anterioare — afișate în subsolul dark al modalului de Patch Notes (Minecraft Basement).
-export const LEGACY_PATCH_NOTES = [
   {
     version: '3.0.6',
     items: [
