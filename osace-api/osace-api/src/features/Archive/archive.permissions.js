@@ -15,7 +15,7 @@ async function checkGlobalPermission(pool, userId, role, permissionKey) {
 }
 
 /**
- * Verifica daca un utilizator are acces la un folder specific din arhiva
+ * Verifica daca un utilizator are acces la un folder specific din arhiva (cu mostenire ierarhica de restrictii)
  * @param {Object} pool - PG pool
  * @param {number} userId - ID utilizator
  * @param {string} role - Rol utilizator (admin, coordonator, user)
@@ -30,7 +30,7 @@ async function checkFolderAccess(pool, userId, role, folderId, requiredAction = 
   // 2. Daca este folder radacina / general (null)
   if (!folderId) {
     if (requiredAction === 'view') {
-      return true; // Toti membrii autentificati pot vedea radacina
+      return true;
     }
     if (requiredAction === 'upload') {
       return role === 'coordonator' || await checkGlobalPermission(pool, userId, role, ARCHIVE_PERMISSIONS.CAN_UPLOAD_ARCHIVE);
@@ -38,40 +38,54 @@ async function checkFolderAccess(pool, userId, role, folderId, requiredAction = 
     return false;
   }
 
-  // 3. Preluam detaliile folderului
-  const folderRes = await pool.query(
-    'SELECT id, category, department_id, required_permission FROM archive_folders WHERE id = $1',
+  // 3. Preluam folderul si toti stramosii sai pentru a aplica restrictiile ierarhic
+  const ancestorsRes = await pool.query(
+    `WITH RECURSIVE ancestors AS (
+       SELECT id, parent_id, category, required_permission, 0 AS depth
+       FROM archive_folders
+       WHERE id = $1
+       UNION ALL
+       SELECT p.id, p.parent_id, p.category, p.required_permission, a.depth + 1
+       FROM archive_folders p
+       JOIN ancestors a ON a.parent_id = p.id
+       WHERE a.depth < 25
+     )
+     SELECT id, category, required_permission FROM ancestors`,
     [folderId]
   );
 
-  if (folderRes.rows.length === 0) {
+  if (ancestorsRes.rows.length === 0) {
     return false;
   }
 
-  const folder = folderRes.rows[0];
+  const ancestors = ancestorsRes.rows;
+  const ancestorIds = ancestors.map((a) => a.id);
 
-  // 4. Folderul financiar/confidential este protejat special (doar admin sau permisiune explicita)
-  if (folder.category === 'financial') {
-    const permCheck = await pool.query(
-      'SELECT 1 FROM archive_folder_permissions WHERE user_id = $1 AND folder_id = $2 AND permission IN ($3, $4)',
-      [userId, folderId, requiredAction, 'manage']
-    );
-    return permCheck.rowCount > 0;
-  }
-
-  // 5. Daca folderul cere o permisiune globala anume (ex: CAN_MANAGE_ARCHIVE)
-  if (folder.required_permission) {
-    const hasGlobal = await checkGlobalPermission(pool, userId, role, folder.required_permission);
-    if (!hasGlobal) return false;
-  }
-
-  // 6. Verificam permisiunea explicita pe folder in archive_folder_permissions
+  // Verificam permisiunile explicite pe folder sau pe oricare dintre folderele parinte
   const explicitCheck = await pool.query(
-    `SELECT 1 FROM archive_folder_permissions 
-     WHERE user_id = $1 AND folder_id = $2 AND permission IN ($3, 'manage')`,
-    [userId, folderId, requiredAction]
+    `SELECT 1 FROM archive_folder_permissions
+     WHERE user_id = $1 AND folder_id = ANY($2::int[]) AND permission IN ($3, 'manage')
+     LIMIT 1`,
+    [userId, ancestorIds, requiredAction]
   );
-  if (explicitCheck.rowCount > 0) return true;
+  const hasExplicitPerm = explicitCheck.rowCount > 0;
+
+  // 4. Daca folderul sau orice parinte este financiar/confidential, doar admin sau permisiune explicita are acces
+  const hasFinancialAncestor = ancestors.some((a) => a.category === 'financial');
+  if (hasFinancialAncestor) {
+    return hasExplicitPerm;
+  }
+
+  // 5. Daca folderul sau un parinte cere o permisiune globala anume (ex: CAN_MANAGE_ARCHIVE)
+  for (const anc of ancestors) {
+    if (anc.required_permission) {
+      const hasGlobal = await checkGlobalPermission(pool, userId, role, anc.required_permission);
+      if (!hasGlobal) return false;
+    }
+  }
+
+  // 6. Permisiunea explicita pe folder acorda accesul cerut
+  if (hasExplicitPerm) return true;
 
   // 7. Drepturi de vizualizare: oricare membru autentificat are acces view la foldere non-financiare
   if (requiredAction === 'view') {
@@ -85,7 +99,7 @@ async function checkFolderAccess(pool, userId, role, folderId, requiredAction = 
 
   // 9. Drepturi de stergere / management: doar admin, coordonator cu CAN_DELETE sau permisiune explicita
   if (requiredAction === 'delete' || requiredAction === 'manage') {
-    return role === 'admin' || (role === 'coordonator' && await checkGlobalPermission(pool, userId, role, ARCHIVE_PERMISSIONS.CAN_DELETE_ARCHIVE));
+    return role === 'coordonator' && await checkGlobalPermission(pool, userId, role, ARCHIVE_PERMISSIONS.CAN_DELETE_ARCHIVE);
   }
 
   return false;

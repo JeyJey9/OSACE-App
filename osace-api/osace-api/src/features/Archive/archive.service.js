@@ -8,6 +8,10 @@ const { FolderNotFoundError, DocumentNotFoundError, ArchivePermissionDeniedError
 const path = require('path');
 const crypto = require('crypto');
 
+function escapeLikePattern(str) {
+  return String(str ?? '').replace(/[\\%_]/g, '\\$&');
+}
+
 /**
  * Logheaza o actiune in archive_access_log
  */
@@ -271,9 +275,15 @@ async function updateFolder(pool, userId, role, folderId, { name, category, depa
 
   // Verificam permisiunea
   if (role !== 'admin') {
+    if (folder.is_system_folder) {
+      throw new ArchivePermissionDeniedError('modificarea folderelor de sistem');
+    }
     const canManage = await checkFolderAccess(pool, userId, role, folderId, 'manage');
-    if (!canManage && folder.created_by !== userId) {
+    if (!canManage && (folder.category === 'financial' || folder.created_by !== userId)) {
       throw new ArchivePermissionDeniedError('modificarea acestui folder');
+    }
+    if (category && category !== folder.category && (category === 'financial' || folder.category === 'financial')) {
+      throw new ArchivePermissionDeniedError('modificarea categoriei financiare');
     }
   }
 
@@ -310,13 +320,13 @@ async function updateFolder(pool, userId, role, folderId, { name, category, depa
     [newName, newPath, newCategory, newDepartment, folderId]
   );
 
-  // Daca s-a schimbat calea logica, actualizam si toti descendentii
+  // Daca s-a schimbat calea logica, actualizam si toti descendentii (cu LIKE escapat!)
   if (oldPath && oldPath !== newPath) {
     await pool.query(
       `UPDATE archive_folders
        SET logical_path = $1 || COALESCE(SUBSTR(logical_path, LENGTH($2) + 1), '')
-       WHERE logical_path LIKE $2 || '/%'`,
-      [newPath, oldPath]
+       WHERE logical_path LIKE $3 ESCAPE '\\'`,
+      [newPath, oldPath, `${escapeLikePattern(oldPath)}/%`]
     );
   }
 
@@ -363,10 +373,10 @@ async function deleteFolder(pool, userId, role, folderId) {
   await pool.query('DELETE FROM archive_folders WHERE id = $1', [folderId]);
 
   await logArchiveAccess(pool, {
-    folderId,
+    folderId: null,
     userId,
     action: ARCHIVE_ACTIONS.FOLDER_DELETE,
-    details: { name: folder.name, driveFolderId: folder.drive_folder_id },
+    details: { deletedFolderId: folderId, name: folder.name, driveFolderId: folder.drive_folder_id },
   });
 
   return { message: 'Folderul a fost sters cu succes.' };
@@ -378,11 +388,16 @@ async function deleteFolder(pool, userId, role, folderId) {
 async function uploadDocument(pool, userId, role, file, metadata = {}) {
   const { folderId, name, category, departmentId, eventId, academicYear, description, tags } = metadata;
 
-  // 1. Verificam permisiunea pe folder
+  // 1. Verificam permisiunea pe folder sau radacina
   if (folderId) {
     const canUpload = await checkFolderAccess(pool, userId, role, folderId, 'upload');
     if (!canUpload) {
       throw new ArchivePermissionDeniedError('incarcarea de documente in acest folder');
+    }
+  } else if (role !== 'admin') {
+    const canUploadRoot = await checkFolderAccess(pool, userId, role, null, 'upload');
+    if (!canUploadRoot || category === 'financial') {
+      throw new ArchivePermissionDeniedError('incarcarea acestui document');
     }
   }
 
@@ -398,6 +413,9 @@ async function uploadDocument(pool, userId, role, file, metadata = {}) {
     }
     folderRecord = folderRes.rows[0];
     targetDriveFolderId = folderRecord.drive_folder_id;
+    if (role !== 'admin' && category === 'financial' && folderRecord.category !== 'financial') {
+      throw new ArchivePermissionDeniedError('etichetarea ca document financiar in afara unui folder financiar autorizat');
+    }
   }
 
   const originalName = file.originalname;
@@ -490,6 +508,23 @@ async function uploadDocument(pool, userId, role, file, metadata = {}) {
   }
 }
 
+async function checkDocumentAccess(pool, userId, role, doc, requiredAction = 'view') {
+  if (role === 'admin') return true;
+  if (doc.folder_id) {
+    return checkFolderAccess(pool, userId, role, doc.folder_id, requiredAction);
+  }
+  if (doc.category === 'financial') {
+    return false;
+  }
+  if (requiredAction === 'view') {
+    return role === 'coordonator' || doc.uploaded_by === userId;
+  }
+  if (requiredAction === 'upload') {
+    return role === 'coordonator' || doc.uploaded_by === userId;
+  }
+  return false;
+}
+
 /**
  * Descarca un document din Google Drive via backend proxy stream
  */
@@ -507,11 +542,9 @@ async function downloadDocument(pool, userId, role, documentId, ip = null) {
   }
 
   const doc = docRes.rows[0];
-  if (doc.folder_id) {
-    const canView = await checkFolderAccess(pool, userId, role, doc.folder_id, 'view');
-    if (!canView) {
-      throw new ArchivePermissionDeniedError('descarcarea acestui document');
-    }
+  const canView = await checkDocumentAccess(pool, userId, role, doc, 'view');
+  if (!canView) {
+    throw new ArchivePermissionDeniedError('descarcarea acestui document');
   }
 
   const stream = await googleDriveService.downloadFileStream(doc.drive_file_id);
@@ -593,8 +626,12 @@ async function searchDocuments(pool, userId, role, { query, category, department
   const params = [];
 
   if (query && query.trim()) {
-    params.push(`%${query.trim()}%`);
-    sql += ` AND (d.name ILIKE $${params.length} OR d.description ILIKE $${params.length} OR $${params.length} = ANY(d.tags))`;
+    const cleanQuery = query.trim();
+    params.push(`%${escapeLikePattern(cleanQuery)}%`);
+    const likeIdx = params.length;
+    params.push(cleanQuery);
+    const exactIdx = params.length;
+    sql += ` AND (d.name ILIKE $${likeIdx} ESCAPE '\\' OR d.description ILIKE $${likeIdx} ESCAPE '\\' OR EXISTS (SELECT 1 FROM unnest(d.tags) AS t WHERE LOWER(t) = LOWER($${exactIdx})))`;
   }
 
   if (category) {
@@ -619,11 +656,7 @@ async function searchDocuments(pool, userId, role, { query, category, department
   const accessibleResults = [];
 
   for (const doc of res.rows) {
-    if (!doc.folder_id) {
-      accessibleResults.push(doc);
-      continue;
-    }
-    const hasAccess = await checkFolderAccess(pool, userId, role, doc.folder_id, 'view');
+    const hasAccess = await checkDocumentAccess(pool, userId, role, doc, 'view');
     if (hasAccess) {
       accessibleResults.push(doc);
     }
@@ -649,11 +682,9 @@ async function previewDocument(pool, userId, role, documentId, ip = null) {
   }
 
   const doc = docRes.rows[0];
-  if (doc.folder_id) {
-    const canView = await checkFolderAccess(pool, userId, role, doc.folder_id, 'view');
-    if (!canView) {
-      throw new ArchivePermissionDeniedError('previzualizarea acestui document');
-    }
+  const canView = await checkDocumentAccess(pool, userId, role, doc, 'view');
+  if (!canView) {
+    throw new ArchivePermissionDeniedError('previzualizarea acestui document');
   }
 
   const stream = await googleDriveService.downloadFileStream(doc.drive_file_id);
@@ -683,7 +714,7 @@ async function getTrashDocuments(pool, userId, role) {
 
   const res = await pool.query(
     `SELECT d.id, d.name, d.original_name, d.mime_type, d.file_extension, d.size_bytes, 
-            d.category, d.department_id, d.academic_year, d.status, d.created_at, d.updated_at,
+            d.category, d.department_id, d.academic_year, d.status, d.uploaded_by, d.created_at, d.updated_at,
             f.name as folder_name, f.id as folder_id,
             u.display_name as uploaded_by_name
      FROM archive_documents d
@@ -693,7 +724,19 @@ async function getTrashDocuments(pool, userId, role) {
      ORDER BY d.updated_at DESC`
   );
 
-  return res.rows;
+  if (role === 'admin') {
+    return res.rows;
+  }
+
+  const visible = [];
+  for (const doc of res.rows) {
+    if (doc.category === 'financial') continue;
+    const canView = await checkDocumentAccess(pool, userId, role, doc, 'view');
+    if (canView) {
+      visible.push(doc);
+    }
+  }
+  return visible;
 }
 
 /**
@@ -706,8 +749,14 @@ async function restoreDocument(pool, userId, role, documentId) {
   }
 
   const doc = docRes.rows[0];
-  if (role !== 'admin' && role !== 'coordonator' && doc.uploaded_by !== userId) {
-    throw new ArchivePermissionDeniedError('restaurarea acestui document');
+  if (role !== 'admin') {
+    const canRestore = doc.category !== 'financial' && (await checkDocumentAccess(pool, userId, role, doc, 'upload'));
+    if (!canRestore && doc.uploaded_by !== userId) {
+      throw new ArchivePermissionDeniedError('restaurarea acestui document');
+    }
+    if (doc.category === 'financial' && !(doc.folder_id && await checkFolderAccess(pool, userId, role, doc.folder_id, 'upload'))) {
+      throw new ArchivePermissionDeniedError('restaurarea acestui document');
+    }
   }
 
   // Restaureaza din trash pe Google Drive
@@ -759,11 +808,11 @@ async function permanentDeleteDocument(pool, userId, role, documentId) {
   await pool.query('DELETE FROM archive_documents WHERE id = $1', [documentId]);
 
   await logArchiveAccess(pool, {
-    documentId: doc.id,
+    documentId: null,
     folderId: doc.folder_id,
     userId,
     action: ARCHIVE_ACTIONS.DOCUMENT_PERMANENT_DELETE,
-    details: { name: doc.name, driveFileId: doc.drive_file_id },
+    details: { deletedDocumentId: doc.id, name: doc.name, driveFileId: doc.drive_file_id },
   });
 
   return { message: 'Documentul a fost sters definitiv.' };
@@ -829,7 +878,10 @@ async function grantFolderPermission(pool, userId, role, folderId, targetUserId,
 
   const validPerms = ['view', 'upload', 'edit', 'delete', 'manage'];
   if (!validPerms.includes(permission)) {
-    throw new Error(`Permisiune invalida. Permise: ${validPerms.join(', ')}`);
+    const err = new Error(`Permisiune invalida. Permise: ${validPerms.join(', ')}`);
+    err.statusCode = 400;
+    err.code = 'INVALID_PERMISSION';
+    throw err;
   }
 
   const insertRes = await pool.query(
@@ -876,19 +928,23 @@ async function revokeFolderPermission(pool, userId, role, folderId, targetUserId
 /**
  * Statistici generale despre stocarea arhivei
  */
-async function getArchiveStats(pool) {
+async function getArchiveStats(pool, role = 'admin') {
+  const isAdmin = role === 'admin';
+  const docFinancialFilter = isAdmin ? '' : "AND category != 'financial'";
+  const folderFinancialFilter = isAdmin ? '' : "WHERE category != 'financial'";
+
   const [docStats, folderStats, catStats] = await Promise.all([
     pool.query(`
       SELECT COUNT(*)::int as total_documents,
              COALESCE(SUM(size_bytes), 0)::bigint as total_size_bytes
       FROM archive_documents
-      WHERE status = 'active'
+      WHERE status = 'active' ${docFinancialFilter}
     `),
-    pool.query(`SELECT COUNT(*)::int as total_folders FROM archive_folders`),
+    pool.query(`SELECT COUNT(*)::int as total_folders FROM archive_folders ${folderFinancialFilter}`),
     pool.query(`
       SELECT category, COUNT(*)::int as count, COALESCE(SUM(size_bytes), 0)::bigint as size_bytes
       FROM archive_documents
-      WHERE status = 'active'
+      WHERE status = 'active' ${docFinancialFilter}
       GROUP BY category
       ORDER BY count DESC
     `),

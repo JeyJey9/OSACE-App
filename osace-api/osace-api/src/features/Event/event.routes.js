@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
-const axios = require('axios');
 const { eventActionLimiter } = require('../../middleware/rateLimiter');
+const { sendExpoPush } = require('../../utils/expoPush');
 const { authenticator } = require('otplib');
 // Configurare TOTP: Pas de 15 secunde (pentru ecran proiector și cod QR dinamic)
 authenticator.options = { step: 15, window: 1 };
@@ -48,9 +48,9 @@ module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
     const creatorCheck = await pool.query('SELECT 1 FROM events WHERE id = $1 AND created_by = $2', [eventId, userId]);
     if (creatorCheck.rowCount > 0) return true;
 
-    // 3. Este în echipa evenimentului? 
-    // (Cei din echipă pot edita și scana, dar NU le dăm voie să șteargă evenimentul cu totul)
-    if (requiredPermission !== 'CAN_DELETE_EVENTS') {
+    // 3. Este în echipa evenimentului?
+    // (Cei din echipă pot edita, gestiona participanți și scana, dar NU pot șterge evenimentul și NU pot modifica echipa)
+    if (requiredPermission !== 'CAN_DELETE_EVENTS' && requiredPermission !== 'CAN_MANAGE_EVENT_TEAMS') {
       const teamCheck = await pool.query(
         "SELECT 1 FROM event_teams WHERE event_id = $1 AND user_id = $2 AND access_level = 'editor'",
         [eventId, userId]
@@ -67,11 +67,9 @@ module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
   router.get('/my-access', verifyToken, async (req, res) => {
     const userId = req.user.userId;
     try {
-      // 1. Tragem permisiunile globale ale userului
       const permResult = await pool.query('SELECT permission_key FROM user_permissions WHERE user_id = $1', [userId]);
       const globalPermissions = permResult.rows.map(r => r.permission_key);
 
-      // 2. Tragem ID-urile evenimentelor unde userul este în Echipă
       const teamResult = await pool.query('SELECT event_id FROM event_teams WHERE user_id = $1', [userId]);
       const teamEvents = teamResult.rows.map(r => r.event_id);
 
@@ -82,9 +80,20 @@ module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
     }
   });
 
-  // PRELUARE COORDONATORI DISPONIBILI
+  // PRELUARE COORDONATORI DISPONIBILI (Doar Admin, Coordonator, CAN_MANAGE_EVENT_TEAMS sau creatori de evenimente)
   router.get('/available-coordinators', verifyToken, async (req, res) => {
+    const { userId, role } = req.user;
     try {
+      const canManageTeams =
+        role === 'admin' ||
+        role === 'coordonator' ||
+        await checkGlobalPermission(userId, role, 'CAN_MANAGE_EVENT_TEAMS') ||
+        (await pool.query('SELECT 1 FROM events WHERE created_by = $1 LIMIT 1', [userId])).rowCount > 0;
+
+      if (!canManageTeams) {
+        return res.status(403).json({ error: 'Acces interzis.' });
+      }
+
       const result = await pool.query(
         `SELECT id, display_name, first_name, last_name, email, role, avatar_url,
                 CONCAT(first_name, ' ', last_name) AS full_name
@@ -170,14 +179,12 @@ module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
           const notificationTitle = 'Un nou eveniment disponibil!';
           const notificationBody = `Evenimentul "${title}" a fost publicat. Intră în aplicație pentru a te înscrie.`;
 
-          // 1. Salvăm notificarea în baza de date
           const notificationResult = await pool.query(
             'INSERT INTO notifications (title, body) VALUES ($1, $2) RETURNING id',
             [notificationTitle, notificationBody]
           );
           const newNotificationId = notificationResult.rows[0].id;
 
-          // 2. Căutăm voluntarii și coordonatorii (excluzând adminii)
           const usersQuery = `
             SELECT u.id, pt.token,
                    COALESCE((u.notification_preferences->>'event_announcements')::boolean, true) AS allow_event_push
@@ -188,46 +195,27 @@ module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
           const usersResult = await pool.query(usersQuery);
 
           if (usersResult.rows.length > 0) {
-            // 3. Asociem notificarea cu utilizatorii (pentru istoricul lor in-app)
             const userIds = [...new Set(usersResult.rows.map(user => user.id))];
-            // Parameterized batch insert to prevent SQL injection
             const placeholders = userIds.map((_, i) => `($${i * 2 + 1}, $${i * 2 + 2})`).join(', ');
             const flatParams = userIds.flatMap(id => [id, newNotificationId]);
             await pool.query(`INSERT INTO user_notifications (user_id, notification_id) VALUES ${placeholders} ON CONFLICT DO NOTHING`, flatParams);
 
-            // 4. Trimitere via Expo Push API (doar utilizatorilor cu event_announcements activat, în loturi de max 100)
             const pushTokens = [...new Set(
               usersResult.rows
                 .filter(user => user.token && user.allow_event_push !== false)
                 .map(user => user.token)
             )];
             if (pushTokens.length > 0) {
-              const CHUNK_SIZE = 100;
-              for (let i = 0; i < pushTokens.length; i += CHUNK_SIZE) {
-                const tokenBatch = pushTokens.slice(i, i + CHUNK_SIZE);
-                const expoMessage = {
-                  to: tokenBatch,
-                  sound: 'default',
-                  title: notificationTitle,
-                  body: notificationBody,
-                  data: { _displayInForeground: true, eventId: newEvent.rows[0].id }
-                };
-
-                await axios.post('https://api.expo.dev/v2/push/send', expoMessage, {
-                  headers: {
-                    'Accept': 'application/json',
-                    'Accept-encoding': 'gzip, deflate',
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${process.env.EXPO_ACCESS_TOKEN}`
-                  }
-                });
-              }
+              await sendExpoPush(pushTokens, {
+                title: notificationTitle,
+                body: notificationBody,
+                data: { _displayInForeground: true, eventId: newEvent.rows[0].id },
+              });
               console.log(`[Push Notify] Notificare event nou trimisă către ${pushTokens.length} tokenuri.`);
             }
           }
         } catch (notifyError) {
           console.error('[Eroare Notificare Event Nou]', notifyError.message);
-          // Nu dăm fail la request dacă doar notificarea pică
         }
       }
 
@@ -245,7 +233,6 @@ module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
     const { id } = req.params;
     const { userId, role } = req.user;
     try {
-      // Întrebăm "Paznicul" nostru inteligent dacă are permisiunea specifică
       const hasAccess = await checkEventAccess(id, userId, role, 'CAN_MANAGE_PARTICIPANTS');
       if (!hasAccess) {
         return res.status(403).json({ error: 'Evenimentul nu a fost găsit sau nu aveți permisiunea.' });
@@ -292,7 +279,6 @@ module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
         return res.status(400).json({ error: 'Status invalid.' });
       }
 
-      // Validare și securitate pentru Ore Acordate
       let parsedHours = null;
       if (awarded_hours !== undefined && awarded_hours !== null && awarded_hours !== '') {
         parsedHours = parseFloat(awarded_hours);
@@ -404,17 +390,26 @@ module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
     }
   });
 
-  // GET /:id/team (Vezi cine e în echipa evenimentului)
+  // GET /:id/team (Vezi cine e în echipa evenimentului — protejat)
   router.get('/:id/team', verifyToken, async (req, res) => {
+    const { userId, role } = req.user;
     try {
-      // Opțional: Aici am putea adăuga o verificare `checkEventAccess` dacă vrei ca doar membrii echipei să vadă echipa, 
-      // momentan lăsăm deschis pentru toți managerii prin rutele din frontend.
+      const hasAccess =
+        role === 'admin' ||
+        role === 'coordonator' ||
+        await checkEventAccess(req.params.id, userId, role, 'CAN_MANAGE_EVENT_TEAMS') ||
+        await checkEventAccess(req.params.id, userId, role, 'CAN_EDIT_EVENTS');
+
+      if (!hasAccess) {
+        return res.status(403).json({ error: 'Nu ai permisiunea de a vizualiza echipa acestui eveniment.' });
+      }
+
       const result = await pool.query(
         `SELECT u.id, u.display_name, u.first_name, u.last_name, u.email, u.role, u.avatar_url,
                 CONCAT(u.first_name, ' ', u.last_name) AS full_name, et.access_level 
-      FROM event_teams et 
-      JOIN users u ON et.user_id = u.id 
-       WHERE et.event_id = $1`,
+         FROM event_teams et 
+         JOIN users u ON et.user_id = u.id 
+         WHERE et.event_id = $1`,
         [req.params.id]
       );
       res.json(result.rows);
@@ -445,14 +440,13 @@ module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
 
   // --- ACŢIUNI PE EVENIMENT ---
 
-  // POST /:id/attend (Întscriere)
+  // POST /:id/attend (Înscriere)
   router.post('/:id/attend', verifyToken, eventActionLimiter, async (req, res) => {
     try {
       const eventId = req.params.id;
       const userId = req.user.userId;
       const role = req.user.role;
 
-      // Only volunteers (role === 'user') must be verified
       if (role === 'user') {
         const verifResult = await pool.query(
           'SELECT student_verification_status FROM users WHERE id = $1',
@@ -540,26 +534,50 @@ module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
   });
 
   // POST /:id/confirm-presence (Scanare QR)
-  router.post('/:id/confirm-presence', verifyToken, async (req, res) => {
+  router.post('/:id/confirm-presence', verifyToken, eventActionLimiter, async (req, res) => {
     const eventId = req.params.id;
-    const userId = req.user.userId;
-    const { code } = req.body;
+    const { userId, role } = req.user;
+    const { code } = req.body || {};
 
-    if (!code) return res.status(400).json({ error: 'Codul de confirmare lipsă.' });
+    if (!code || (typeof code !== 'string' && typeof code !== 'number')) {
+      return res.status(400).json({ error: 'Codul de confirmare lipsă.' });
+    }
+    const cleanCode = String(code).trim();
+    if (!cleanCode) {
+      return res.status(400).json({ error: 'Codul de confirmare lipsă.' });
+    }
 
     try {
+      if (role === 'user') {
+        const verifResult = await pool.query(
+          'SELECT student_verification_status FROM users WHERE id = $1',
+          [userId]
+        );
+        const verifStatus = verifResult.rows[0]?.student_verification_status;
+        if (verifStatus !== 'verified') {
+          return res.status(403).json({
+            error: 'student_not_verified',
+            message: 'Trebuie să îți verifici legitimația de student înainte de a confirma prezența la activități.',
+            verif_status: verifStatus,
+          });
+        }
+      }
+
       // 1. Preluăm datele evenimentului
       const eventResult = await pool.query('SELECT * FROM events WHERE id = $1', [eventId]);
       if (eventResult.rows.length === 0) return res.status(404).json({ error: 'Eveniment negăsit.' });
       const event = eventResult.rows[0];
+      if (!event.totp_secret) {
+        return res.status(400).json({ error: 'Acest eveniment nu suportă scanare QR dinamică.' });
+      }
 
-      console.log(`[QR SCAN ATTEMPT] eventId=${eventId}, userId=${userId}, code=${code}`);
+      console.log(`[QR SCAN ATTEMPT] eventId=${eventId}, userId=${userId}`);
 
       // 2. Verificăm codul QR (TOTP) cu toleranță de fereastră (±15s, pas de 15s)
       authenticator.options = { step: 15, window: 1 };
-      const isValid = authenticator.check(code, event.totp_secret);
+      const isValid = authenticator.check(cleanCode, event.totp_secret);
       if (!isValid) {
-        console.warn(`[QR SCAN REJECTED] Cod invalid sau expirat. eventId=${eventId}, userId=${userId}, code=${code}`);
+        console.warn(`[QR SCAN REJECTED] Cod invalid sau expirat. eventId=${eventId}, userId=${userId}`);
         return res.status(400).json({ error: 'Cod invalid sau expirat.' });
       }
 
@@ -595,22 +613,18 @@ module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
       let feedbackMessage = '';
 
       if (minutesLate <= 15) {
-        // Sosire la timp (în primele 15 minute sau mai devreme): 100% ore
         awardedHours = fullDuration;
         punctualityStatus = 'on_time';
         feedbackMessage = `Prezenta confirmata. Ai primit ${awardedHours} ore.`;
       } else {
-        // Sosire după primele 15 minute
         const remainingMs = Math.max(0, eventEnd.getTime() - checkInTime.getTime());
         const remainingHours = remainingMs / (1000 * 60 * 60);
 
         if (remainingHours <= 0.5) {
-          // Sosire spre final (30 minute sau mai puțin rămase din eveniment)
           punctualityStatus = 'late_critical';
           awardedHours = 0;
           feedbackMessage = 'Prezenta a fost notata (sosire spre finalul activitatii, 0 ore alocate).';
         } else {
-          // Calcul proporțional rotunjit la sferturi de oră (0.25h)
           punctualityStatus = 'late';
           awardedHours = Math.min(fullDuration, Math.max(0.25, Math.round(remainingHours * 4) / 4));
           feedbackMessage = `Prezenta inregistrata (intarziere ${minutesLate} min). Ai primit ${awardedHours} ore proportional.`;
@@ -632,7 +646,7 @@ module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
       // 7. Verificare badge-uri automate si colectare badge-uri proaspat deblocate
       const [quickBadges, confirmBadges] = await Promise.all([
         checkQuickRegisterBadge(userId, eventId, pool),
-        checkBadgesOnConfirmation(userId, eventId, pool),
+        checkBadgesOnConfirmation(userId, eventId, pool, { viaQrScan: true }),
       ]);
       const seenKeys = new Set();
       const unlockedBadges = [...(quickBadges || []), ...(confirmBadges || [])].filter((b) => {
@@ -708,7 +722,10 @@ module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
         `UPDATE events SET title = $1, description = $2, start_time = $3, end_time = $4, location = $5, duration_hours = $6, category = $7 WHERE id = $8 RETURNING *`,
         [title, description, start_time, end_time, location, duration_hours, category, id]
       );
-      await logAction(pool, userId, 'EVENT_UPDATE', 'event', parseInt(id), { title, category });
+      if (updatedEvent.rowCount === 0) {
+        return res.status(404).json({ error: 'Evenimentul nu a fost găsit.' });
+      }
+      await logAction(pool, userId, 'EVENT_UPDATE', 'event', parseInt(id, 10), { title, category });
       res.json(updatedEvent.rows[0]);
     } catch (error) {
       res.status(500).json({ error: 'Eroare server la editare.' });
@@ -724,8 +741,11 @@ module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
       const hasAccess = await checkEventAccess(id, userId, role, 'CAN_DELETE_EVENTS');
       if (!hasAccess) return res.status(403).json({ error: 'Nu ai permisiunea de a șterge acest eveniment.' });
 
-      await pool.query('DELETE FROM events WHERE id = $1', [id]);
-      await logAction(pool, userId, 'EVENT_DELETE', 'event', parseInt(id), {});
+      const deleteResult = await pool.query('DELETE FROM events WHERE id = $1 RETURNING id', [id]);
+      if (deleteResult.rowCount === 0) {
+        return res.status(404).json({ error: 'Evenimentul nu a fost găsit.' });
+      }
+      await logAction(pool, userId, 'EVENT_DELETE', 'event', parseInt(id, 10), {});
       return res.status(200).json({ message: 'Eveniment șters cu succes.' });
     } catch (error) {
       res.status(500).json({ error: 'Eroare server la ștergere.' });
@@ -789,7 +809,6 @@ module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
             punctualityStatus = 'on_time';
             suggestedHours = fullDuration;
           } else {
-            // Sosire după primele 15 minute
             const remainingMs = Math.max(0, eventEnd.getTime() - checkIn.getTime());
             const remainingHours = remainingMs / (1000 * 60 * 60);
 
@@ -829,28 +848,30 @@ module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
   router.post('/:id/bulk-validate', verifyToken, async (req, res) => {
     const { id } = req.params;
     const { userId, role } = req.user;
-    const { attendees } = req.body; // Array de { userId, hours }
+    const { attendees } = req.body || {}; // Array de { userId, hours }
 
     if (!attendees || !Array.isArray(attendees) || attendees.length === 0) {
       return res.status(400).json({ error: 'Lista de participanți pentru validare este goală.' });
     }
 
-    const client = await pool.connect();
+    let client = null;
+    let txOpen = false;
     try {
       const hasAccess = await checkEventAccess(id, userId, role, 'CAN_SCAN_QR_ANYWHERE');
       if (!hasAccess) {
-        client.release();
         return res.status(403).json({ error: 'Nu ai permisiunea de a valida prezențele pentru acest eveniment.' });
       }
 
+      client = await pool.connect();
+
       const eventResult = await client.query('SELECT id, title, start_time, end_time, category FROM events WHERE id = $1', [id]);
       if (eventResult.rows.length === 0) {
-        client.release();
         return res.status(404).json({ error: 'Eveniment negăsit.' });
       }
       const event = eventResult.rows[0];
 
       await client.query('BEGIN');
+      txOpen = true;
 
       const validatedUserIds = [];
 
@@ -875,13 +896,20 @@ module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
       }
 
       await client.query('COMMIT');
+      txOpen = false;
       client.release();
+      client = null;
 
-      // Badge-uri & Audit Log
-      for (const uid of validatedUserIds) {
-        checkBadgesOnConfirmation(uid, id, pool);
+      // Badge-uri (concurrență limitată în loturi de 5) & Audit Log
+      const BADGE_BATCH_SIZE = 5;
+      for (let i = 0; i < validatedUserIds.length; i += BADGE_BATCH_SIZE) {
+        const uidBatch = validatedUserIds.slice(i, i + BADGE_BATCH_SIZE);
+        await Promise.allSettled(
+          uidBatch.map((uid) => checkBadgesOnConfirmation(uid, id, pool))
+        );
       }
-      await logAction(pool, userId, 'EVENT_BULK_ATTENDANCE_VALIDATE', 'event', parseInt(id), {
+
+      await logAction(pool, userId, 'EVENT_BULK_ATTENDANCE_VALIDATE', 'event', parseInt(id, 10), {
         count: validatedUserIds.length,
         eventTitle: event.title
       });
@@ -905,23 +933,16 @@ module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
             flatParams
           );
 
-          // Push tokens dacă sunt disponibile
           const tokensRes = await pool.query(
             'SELECT token FROM push_tokens WHERE user_id = ANY($1::int[]) AND token IS NOT NULL',
             [validatedUserIds]
           );
           const pushTokens = tokensRes.rows.map(r => r.token).filter(Boolean);
-          if (pushTokens.length > 0) {
-            axios.post('https://api.expo.dev/v2/push/send', {
-              to: pushTokens,
-              sound: 'default',
-              title: notifTitle,
-              body: notifBody,
-              data: { eventId: id, _displayInForeground: true }
-            }, {
-              headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' }
-            }).catch(e => console.log('[Push Err in bulk-validate]:', e.message));
-          }
+          await sendExpoPush(pushTokens, {
+            title: notifTitle,
+            body: notifBody,
+            data: { eventId: id, _displayInForeground: true },
+          });
         } catch (notifErr) {
           console.error('Eroare notificare bulk attendance:', notifErr);
         }
@@ -933,10 +954,15 @@ module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
         message: `Au fost validate cu succes prezențele pentru ${validatedUserIds.length} voluntari.`
       });
     } catch (error) {
-      await client.query('ROLLBACK');
-      client.release();
+      if (txOpen && client) {
+        await client.query('ROLLBACK').catch(() => {});
+      }
       console.error('Eroare la bulk-validate:', error);
       res.status(500).json({ error: 'Eroare server la validarea prezențelor.' });
+    } finally {
+      if (client) {
+        client.release();
+      }
     }
   });
 

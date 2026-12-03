@@ -111,6 +111,15 @@ INSERT INTO badges (name, description, icon_name, key) VALUES
  'O serie de 20 de activități consecutive. Pur și simplu de neoprit.',
  'infinite-outline',                                                                                                        'UNSTOPPABLE'),
 
+-- ── ANIVERSARI ───────────────────────────────────────────────
+('Un An în OSACE',
+ 'Ești membru O.S.A.C.E. de cel puțin un an.',
+ 'ribbon-outline',                                                                                                          '1_YEAR_MEMBER'),
+
+('3 Ani în OSACE',
+ 'Ești membru O.S.A.C.E. de cel puțin 3 ani. Legendă!',
+ 'medal',                                                                                                                   '3_YEAR_MEMBER'),
+
 -- ── EASTER EGGS / SECRETS ───────────────────────────────────────
 ('Steve',
  'Minecraft is based 🧍',

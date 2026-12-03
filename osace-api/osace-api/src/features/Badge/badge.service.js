@@ -2,7 +2,18 @@
 // Funcție ajutătoare (neschimbată)
 const { authenticator } = require('otplib');
 
+const MAX_BADGE_CACHE_USERS = 2000;
 const earnedBadgesCache = new Map(); // Map<userId, Set<badgeKey>>
+
+const setUserBadgeCache = (uid, badgeSet) => {
+  if (earnedBadgesCache.has(uid)) {
+    earnedBadgesCache.delete(uid);
+  } else if (earnedBadgesCache.size >= MAX_BADGE_CACHE_USERS) {
+    const oldestKey = earnedBadgesCache.keys().next().value;
+    if (oldestKey !== undefined) earnedBadgesCache.delete(oldestKey);
+  }
+  earnedBadgesCache.set(uid, badgeSet);
+};
 
 const loadUserBadgesToCache = async (userId, pool) => {
   const uid = parseInt(userId, 10);
@@ -15,7 +26,7 @@ const loadUserBadgesToCache = async (userId, pool) => {
       WHERE ub.user_id = $1
     `, [uid]);
     const badgeSet = new Set(res.rows.map(r => r.key));
-    earnedBadgesCache.set(uid, badgeSet);
+    setUserBadgeCache(uid, badgeSet);
     return badgeSet;
   } catch (err) {
     console.error(`[BadgeService] Error loading user badges to cache for user ${uid}:`, err);
@@ -25,6 +36,10 @@ const loadUserBadgesToCache = async (userId, pool) => {
 
 const invalidateUserBadgeCache = (userId) => {
   earnedBadgesCache.delete(parseInt(userId, 10));
+};
+
+const clearBadgeCache = () => {
+  earnedBadgesCache.clear();
 };
 
 const awardBadge = async (userId, badgeKey, pool, periodLabel = null) => {
@@ -340,7 +355,7 @@ const checkAttendanceStatsBadges = async (userId, pool, cachedMetrics = null) =>
   return awardedBadges;
 };
 
-const checkSpecificEventBadges = async (userId, eventId, pool) => {
+const checkSpecificEventBadges = async (userId, eventId, pool, { viaQrScan = false } = {}) => {
   const awardedBadges = [];
   try {
     const eventResult = await pool.query('SELECT * FROM events WHERE id = $1', [eventId]);
@@ -369,7 +384,7 @@ const checkSpecificEventBadges = async (userId, eventId, pool) => {
       }
     }
 
-    if (event.totp_secret) {
+    if (viaQrScan && event.totp_secret) {
       const res = await awardBadge(userId, 'FIRST_SCAN_TOTP', pool);
       if (res.awarded && res.badge) awardedBadges.push(res.badge);
     }
@@ -410,12 +425,12 @@ const checkQuickRegisterBadge = async (userId, eventId, pool) => {
   return awardedBadges;
 };
 
-const checkBadgesOnConfirmation = async (userId, eventId, pool) => {
+const checkBadgesOnConfirmation = async (userId, eventId, pool, { viaQrScan = false } = {}) => {
   try {
     const metrics = await getUserAttendanceMetrics(userId, pool, false);
     const [statsAwarded, specificAwarded] = await Promise.all([
       checkAttendanceStatsBadges(userId, pool, metrics),
-      checkSpecificEventBadges(userId, eventId, pool),
+      checkSpecificEventBadges(userId, eventId, pool, { viaQrScan }),
     ]);
     const combined = [...statsAwarded, ...specificAwarded];
     const seen = new Set();
@@ -511,7 +526,9 @@ const checkBadgesOnUnattend = async (userId, pool) => {
 module.exports = {
   awardBadge,
   invalidateUserBadgeCache,
+  clearBadgeCache,
   getUserBadgeProgressMap,
+  checkAttendanceStatsBadges,
   checkBadgesOnConfirmation,
   checkBadgesOnLike,
   checkBadgesOnComment,

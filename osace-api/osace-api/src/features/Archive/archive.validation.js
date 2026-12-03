@@ -22,7 +22,7 @@ function validateUploadFile(file) {
     throw new Error('Niciun fisier nu a fost transmis pentru incarcare.');
   }
 
-  const mime = file.mimetype;
+  const mime = (file.mimetype || '').toLowerCase();
   const config = getDriveConfig();
   const maxBytes = config.maxUploadMb * 1024 * 1024;
 
@@ -30,17 +30,20 @@ function validateUploadFile(file) {
     throw new FileSizeExceededError(file.size, config.maxUploadMb);
   }
 
-  // Verificare lista alba de MIME types sau extensie valida (fallback pentru browsere ce trimit application/octet-stream)
+  // Verificare strictă: extensia trebuie să fie în whitelist ȘI MIME type-ul să fie acceptat (fără bypass text/* sau SVG)
   const ext = path.extname(file.originalname || '').toLowerCase();
   const allowedExtensions = [
     '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx',
     '.txt', '.csv', '.md',
     '.zip', '.rar', '.7z', '.gz',
-    '.jpg', '.jpeg', '.png', '.webp', '.svg'
+    '.jpg', '.jpeg', '.png', '.webp'
   ];
 
-  if (!ALLOWED_ARCHIVE_MIMES.includes(mime) && !mime.startsWith('image/') && !mime.startsWith('text/') && !allowedExtensions.includes(ext)) {
-    throw new InvalidFileTypeError(mime);
+  const isExtensionAllowed = allowedExtensions.includes(ext);
+  const isMimeAllowed = ALLOWED_ARCHIVE_MIMES.includes(mime) || mime === 'application/octet-stream';
+
+  if (!isExtensionAllowed || !isMimeAllowed) {
+    throw new InvalidFileTypeError(mime || ext);
   }
 
   return true;

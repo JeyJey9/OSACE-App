@@ -2,19 +2,41 @@ const express = require('express');
 const router = express.Router();
 const argon2 = require('argon2');
 const jwt = require('jsonwebtoken');
-// ▼▼▼ NOU: Importăm 'crypto' pentru a genera token-uri sigure ▼▼▼
 const crypto = require('crypto');
-const { authLimiter } = require('../../middleware/rateLimiter');
+const { authLimiter, authEmailLimiter } = require('../../middleware/rateLimiter');
 const { validateRegistrationEmail } = require('../../utils/emailValidator');
+const { invalidateUserAuthCache } = require('../../utils/authCache');
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function timingSafeHexEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || !a || a.length !== b.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+}
 
 module.exports = (pool, mailTransporter) => {
 
   // ─────────────────────────────────────────────────────────────────────────────
   // 1. POST /api/auth/register-request (Pasul 1: Inițiere înregistrare & trimitere cod)
   // ─────────────────────────────────────────────────────────────────────────────
-  router.post('/register-request', authLimiter, async (req, res) => {
-    const { display_name, first_name, last_name, email, password } = req.body;
-    if (!display_name || !first_name || !last_name || !email || !password) {
+  router.post('/register-request', authLimiter, authEmailLimiter, async (req, res) => {
+    const { display_name, first_name, last_name, email, password } = req.body || {};
+    if (
+      typeof display_name !== 'string' ||
+      typeof first_name !== 'string' ||
+      typeof last_name !== 'string' ||
+      typeof email !== 'string' ||
+      typeof password !== 'string'
+    ) {
       return res.status(400).json({ error: 'Toate câmpurile sunt obligatorii.' });
     }
 
@@ -23,7 +45,7 @@ module.exports = (pool, mailTransporter) => {
     const trimmedLast = last_name.trim().substring(0, 50);
     const normalizedEmail = email.trim().toLowerCase();
 
-    if (!trimmedName || !trimmedFirst || !trimmedLast) {
+    if (!trimmedName || !trimmedFirst || !trimmedLast || !normalizedEmail) {
       return res.status(400).json({ error: 'Numele nu poate fi gol.' });
     }
     if (trimmedName.length < 3) {
@@ -69,8 +91,8 @@ module.exports = (pool, mailTransporter) => {
       // 4. Hash-uim parola
       const passwordHash = await argon2.hash(password);
 
-      // 5. Generăm codul de 6 cifre și hash-ul său SHA-256
-      const verificationCode = crypto.randomInt(100000, 999999).toString();
+      // 5. Generăm codul de 6 cifre (100000 - 999999 inclusiv) și hash-ul său SHA-256
+      const verificationCode = crypto.randomInt(100000, 1000000).toString();
       const hashedCode = crypto.createHash('sha256').update(verificationCode).digest('hex');
       const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 minute
 
@@ -101,10 +123,10 @@ module.exports = (pool, mailTransporter) => {
             <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 560px; margin: 0 auto; padding: 25px; background-color: #f8fafc; border-radius: 12px; border: 1px solid #e2e8f0;">
               <div style="text-align: center; margin-bottom: 20px;">
                 <h1 style="color: #1566B9; font-size: 24px; margin-bottom: 8px;">Bun venit în O.S.A.C.E.!</h1>
-                <p style="color: #64748b; font-size: 15px; margin: 0;">Organizația Studenților din Administrație și Conducere</p>
+                <p style="color: #64748b; font-size: 15px; margin: 0;">Organizația Studenților din Automatică, Calculatoare și Electronică</p>
               </div>
               <div style="background-color: #ffffff; padding: 24px; border-radius: 10px; box-shadow: 0 2px 4px rgba(0,0,0,0.04);">
-                <p style="font-size: 16px; color: #1e293b; margin-top: 0;">Salut <strong>${trimmedFirst}</strong>,</p>
+                <p style="font-size: 16px; color: #1e293b; margin-top: 0;">Salut <strong>${escapeHtml(trimmedFirst)}</strong>,</p>
                 <p style="font-size: 15px; color: #475569; line-height: 1.5;">
                   Pentru a-ți activa contul și a confirma adresa de email, introdu codul de verificare de mai jos în aplicație:
                 </p>
@@ -124,6 +146,14 @@ module.exports = (pool, mailTransporter) => {
         console.log(`[Register] Cod de verificare trimis către ${normalizedEmail}`);
       } catch (emailError) {
         console.error(`[Register] Eroare la trimiterea email-ului de verificare către ${normalizedEmail}:`, emailError);
+        // Resetăm last_sent_at ca utilizatorul să poată reîncerca imediat fără a aștepta 60s
+        await pool.query(
+          `UPDATE pending_registrations SET last_sent_at = NOW() - INTERVAL '61 seconds' WHERE email = $1`,
+          [normalizedEmail]
+        ).catch(() => {});
+        return res.status(503).json({
+          error: 'Nu am putut trimite email-ul de verificare. Te rugăm să încerci din nou.'
+        });
       }
 
       res.status(200).json({
@@ -140,23 +170,33 @@ module.exports = (pool, mailTransporter) => {
   // ─────────────────────────────────────────────────────────────────────────────
   // 2. POST /api/auth/register-verify (Pasul 2: Verificare cod & creare cont activ)
   // ─────────────────────────────────────────────────────────────────────────────
-  router.post('/register-verify', authLimiter, async (req, res) => {
-    const { email, code } = req.body;
-    if (!email || !code) {
+  router.post('/register-verify', authLimiter, authEmailLimiter, async (req, res) => {
+    const { email, code } = req.body || {};
+    if (typeof email !== 'string' || (typeof code !== 'string' && typeof code !== 'number')) {
       return res.status(400).json({ error: 'Email-ul și codul sunt obligatorii.' });
     }
 
     const normalizedEmail = email.trim().toLowerCase();
-    const cleanCode = code.toString().trim();
+    const cleanCode = String(code).trim();
+    if (!normalizedEmail || !cleanCode) {
+      return res.status(400).json({ error: 'Email-ul și codul sunt obligatorii.' });
+    }
 
+    const client = await pool.connect();
+    let txOpen = false;
     try {
-      // 1. Căutăm cererea în pending_registrations
-      const pendingRes = await pool.query(
-        'SELECT * FROM pending_registrations WHERE email = $1',
+      await client.query('BEGIN');
+      txOpen = true;
+
+      // 1. Căutăm cererea în pending_registrations cu blocare de rând (anti race-condition)
+      const pendingRes = await client.query(
+        'SELECT * FROM pending_registrations WHERE email = $1 FOR UPDATE',
         [normalizedEmail]
       );
 
       if (pendingRes.rows.length === 0) {
+        await client.query('ROLLBACK');
+        txOpen = false;
         return res.status(400).json({
           error: 'Nu a fost găsită nicio cerere de înregistrare activă pentru acest email sau contul a fost deja verificat.'
         });
@@ -166,6 +206,8 @@ module.exports = (pool, mailTransporter) => {
 
       // 2. Verificăm numărul de încercări eșuate (anti brute-force)
       if (pending.attempts >= 5) {
+        await client.query('ROLLBACK');
+        txOpen = false;
         return res.status(400).json({
           error: 'Ai depășit numărul maxim de încercări permise (5). Te rugăm să soliciți un nou cod.'
         });
@@ -173,18 +215,22 @@ module.exports = (pool, mailTransporter) => {
 
       // 3. Verificăm expirarea codului
       if (new Date() > new Date(pending.expires_at)) {
+        await client.query('ROLLBACK');
+        txOpen = false;
         return res.status(400).json({
           error: 'Codul de verificare a expirat. Te rugăm să soliciți altul.'
         });
       }
 
-      // 4. Verificăm hash-ul codului
+      // 4. Verificăm hash-ul codului în timp constant
       const hashedInput = crypto.createHash('sha256').update(cleanCode).digest('hex');
-      if (hashedInput !== pending.code_hash) {
-        await pool.query(
+      if (!timingSafeHexEqual(hashedInput, pending.code_hash)) {
+        await client.query(
           'UPDATE pending_registrations SET attempts = attempts + 1 WHERE email = $1',
           [normalizedEmail]
         );
+        await client.query('COMMIT');
+        txOpen = false;
         const remainingAttempts = 5 - (pending.attempts + 1);
         return res.status(400).json({
           error: `Codul introdus este incorect.${remainingAttempts > 0 ? ` Mai ai ${remainingAttempts} încercări.` : ' Solicită un cod nou.'}`
@@ -192,28 +238,38 @@ module.exports = (pool, mailTransporter) => {
       }
 
       // 5. Verificăm dacă email-ul a fost cumva înregistrat între timp în users
-      const emailCheck = await pool.query('SELECT id FROM users WHERE email = $1', [normalizedEmail]);
+      const emailCheck = await client.query('SELECT id FROM users WHERE email = $1', [normalizedEmail]);
       if (emailCheck.rows.length > 0) {
-        await pool.query('DELETE FROM pending_registrations WHERE email = $1', [normalizedEmail]);
+        await client.query('DELETE FROM pending_registrations WHERE email = $1', [normalizedEmail]);
+        await client.query('COMMIT');
+        txOpen = false;
         return res.status(409).json({ error: 'Acest email este deja înregistrat.' });
       }
 
       // 6. Inserăm utilizatorul definitiv în users
-      const newUser = await pool.query(
+      const newUser = await client.query(
         `INSERT INTO users (
-          display_name, first_name, last_name, email, password_hash, role, student_verification_status
-        ) VALUES ($1, $2, $3, $4, $5, 'user', 'unverified')
-        RETURNING id, display_name, first_name, last_name, email, role, created_at, avatar_url`,
+          display_name, first_name, last_name, email, password_hash, role, student_verification_status, token_version
+        ) VALUES ($1, $2, $3, $4, $5, 'user', 'unverified', 1)
+        RETURNING id, display_name, first_name, last_name, email, role, created_at, avatar_url, token_version`,
         [pending.display_name, pending.first_name, pending.last_name, pending.email, pending.password_hash]
       );
       const user = newUser.rows[0];
 
       // 7. Ștergem cererea temporară din pending_registrations
-      await pool.query('DELETE FROM pending_registrations WHERE email = $1', [normalizedEmail]);
+      await client.query('DELETE FROM pending_registrations WHERE email = $1', [normalizedEmail]);
+
+      await client.query('COMMIT');
+      txOpen = false;
 
       // 8. Generăm JWT token pentru autentificare directă
       const token = jwt.sign(
-        { userId: user.id, role: user.role, displayName: user.display_name },
+        {
+          userId: user.id,
+          role: user.role,
+          displayName: user.display_name,
+          tv: user.token_version || 1,
+        },
         process.env.JWT_SECRET,
         { expiresIn: '30d' }
       );
@@ -223,28 +279,42 @@ module.exports = (pool, mailTransporter) => {
         from: `"O.S.A.C.E." <contact@osace.ro>`,
         to: user.email,
         subject: 'Bun venit în O.S.A.C.E.!',
-        html: `<h1>Salut ${user.first_name},</h1><p>Contul tău a fost creat și verificat cu succes! Bun venit în comunitatea O.S.A.C.E.!</p>`
+        html: `<h1>Salut ${escapeHtml(user.first_name)},</h1><p>Contul tău a fost creat și verificat cu succes! Bun venit în comunitatea O.S.A.C.E.!</p>`
       }).catch(err => console.error('[Register] Eroare email bun venit:', err));
 
       console.log(`[Register] Cont creat și verificat cu succes pentru: ${user.email}`);
       res.status(201).json({
         message: 'Cont creat și verificat cu succes!',
-        user,
+        user: {
+          id: user.id,
+          display_name: user.display_name,
+          first_name: user.first_name,
+          last_name: user.last_name,
+          email: user.email,
+          role: user.role,
+          created_at: user.created_at,
+          avatar_url: user.avatar_url,
+        },
         token
       });
 
     } catch (err) {
+      if (txOpen) {
+        await client.query('ROLLBACK').catch(() => {});
+      }
       console.error('[Register] Eroare la verificarea codului de înregistrare:', err);
       res.status(500).json({ error: 'Eroare server la verificarea codului.' });
+    } finally {
+      client.release();
     }
   });
 
   // ─────────────────────────────────────────────────────────────────────────────
   // 3. POST /api/auth/register-resend (Retrimitere cod nou de verificare)
   // ─────────────────────────────────────────────────────────────────────────────
-  router.post('/register-resend', authLimiter, async (req, res) => {
-    const { email } = req.body;
-    if (!email) {
+  router.post('/register-resend', authLimiter, authEmailLimiter, async (req, res) => {
+    const { email } = req.body || {};
+    if (typeof email !== 'string' || !email.trim()) {
       return res.status(400).json({ error: 'Adresa de email este obligatorie.' });
     }
 
@@ -275,8 +345,8 @@ module.exports = (pool, mailTransporter) => {
         });
       }
 
-      // Generare cod nou
-      const newCode = crypto.randomInt(100000, 999999).toString();
+      // Generare cod nou (100000 - 999999 inclusiv)
+      const newCode = crypto.randomInt(100000, 1000000).toString();
       const hashedCode = crypto.createHash('sha256').update(newCode).digest('hex');
       const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
 
@@ -296,7 +366,7 @@ module.exports = (pool, mailTransporter) => {
           html: `
             <div style="font-family: Arial, sans-serif; max-width: 560px; margin: 0 auto; padding: 25px; background-color: #f8fafc; border-radius: 12px; border: 1px solid #e2e8f0;">
               <h2 style="color: #1566B9; text-align: center;">Noul tău cod de verificare</h2>
-              <p style="font-size: 15px; color: #475569;">Salut <strong>${pending.first_name}</strong>,</p>
+              <p style="font-size: 15px; color: #475569;">Salut <strong>${escapeHtml(pending.first_name)}</strong>,</p>
               <p style="font-size: 15px; color: #475569;">Ai solicitat retrimiterea codului de verificare pentru contul tău OSACE:</p>
               <div style="background: #f0f7ff; border: 2px dashed #1566B9; border-radius: 8px; padding: 18px; text-align: center; margin: 25px 0;">
                 <span style="font-size: 34px; font-weight: 800; letter-spacing: 8px; color: #1566B9;">${newCode}</span>
@@ -308,6 +378,13 @@ module.exports = (pool, mailTransporter) => {
         console.log(`[Register] Noul cod a fost retrimis către ${normalizedEmail}`);
       } catch (mailErr) {
         console.error('[Register] Eroare la retrimiterea codului:', mailErr);
+        await pool.query(
+          `UPDATE pending_registrations SET last_sent_at = NOW() - INTERVAL '61 seconds' WHERE email = $1`,
+          [normalizedEmail]
+        ).catch(() => {});
+        return res.status(503).json({
+          error: 'Nu am putut retrimite email-ul de verificare. Te rugăm să încerci din nou.'
+        });
       }
 
       res.status(200).json({ message: 'Un nou cod de verificare a fost trimis pe email.' });
@@ -327,11 +404,10 @@ module.exports = (pool, mailTransporter) => {
     });
   });
 
-  // --- Ruta de Autentificare (neschimbată) ---
-  router.post('/login', authLimiter, async (req, res) => {
-    // ... (codul tău existent pentru autentificare)
-    const { email, password } = req.body;
-    if (!email || !password) {
+  // --- Ruta de Autentificare ---
+  router.post('/login', authLimiter, authEmailLimiter, async (req, res) => {
+    const { email, password } = req.body || {};
+    if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
       return res.status(400).json({ error: 'Email-ul și parola sunt obligatorii.' });
     }
     try {
@@ -348,7 +424,12 @@ module.exports = (pool, mailTransporter) => {
       pool.query('UPDATE users SET last_seen_at = NOW() WHERE id = $1', [user.id]).catch(() => {});
 
       const token = jwt.sign(
-        { userId: user.id, role: user.role, displayName: user.display_name },
+        {
+          userId: user.id,
+          role: user.role,
+          displayName: user.display_name,
+          tv: user.token_version || 1,
+        },
         process.env.JWT_SECRET,
         { expiresIn: '30d' }
       );
@@ -371,11 +452,10 @@ module.exports = (pool, mailTransporter) => {
     }
   });
 
-
-  // ▼▼▼ NOU: Ruta pentru a cere resetarea parolei (Pasul 1) ▼▼▼
-  router.post('/request-reset', authLimiter, async (req, res) => {
-    const { email } = req.body;
-    if (!email) {
+  // --- Cerere resetare parolă (Pasul 1) ---
+  router.post('/request-reset', authLimiter, authEmailLimiter, async (req, res) => {
+    const { email } = req.body || {};
+    if (typeof email !== 'string' || !email.trim()) {
       return res.status(400).json({ error: 'Email-ul este obligatoriu.' });
     }
 
@@ -383,22 +463,26 @@ module.exports = (pool, mailTransporter) => {
       // 1. Găsim utilizatorul
       const userResult = await pool.query('SELECT * FROM users WHERE email = $1', [email.trim().toLowerCase()]);
       if (userResult.rows.length === 0) {
-        // NU vrem să spunem dacă email-ul există sau nu.
-        // Trimitem un răspuns de succes fals pentru securitate.
         return res.status(200).json({ message: 'Dacă email-ul există, un cod a fost trimis.' });
       }
       const user = userResult.rows[0];
 
-      // 2. Generăm un cod de 6 cifre
-      const resetToken = crypto.randomInt(100000, 999999).toString();
-      // Hash-uim tokenul înainte de stocare (apărăm împotriva dump-urilor de bază de date)
+      // Cooldown 60s fără a divulga existența contului
+      if (user.reset_last_sent_at) {
+        const diffMs = Date.now() - new Date(user.reset_last_sent_at).getTime();
+        if (diffMs < 60 * 1000) {
+          return res.status(200).json({ message: 'Dacă email-ul există, un cod a fost trimis.' });
+        }
+      }
+
+      // 2. Generăm un cod de 6 cifre (100000 - 999999 inclusiv)
+      const resetToken = crypto.randomInt(100000, 1000000).toString();
       const hashedToken = crypto.createHash('sha256').update(resetToken).digest('hex');
-      // Setăm expirarea la 10 minute de acum
       const expires = new Date(Date.now() + 10 * 60 * 1000); // 10 minute
 
-      // 3. Salvăm hash-ul codului și data expirării în baza de date
+      // 3. Salvăm hash-ul codului, expirarea și resetăm încercările
       await pool.query(
-        'UPDATE users SET reset_token = $1, reset_token_expires = $2 WHERE id = $3',
+        'UPDATE users SET reset_token = $1, reset_token_expires = $2, reset_attempts = 0, reset_last_sent_at = NOW() WHERE id = $3',
         [hashedToken, expires, user.id]
       );
 
@@ -409,7 +493,7 @@ module.exports = (pool, mailTransporter) => {
           to: user.email,
           subject: 'Resetarea Parolei OSACE',
           html: `
-            <h1>Salut ${user.first_name},</h1>
+            <h1>Salut ${escapeHtml(user.first_name)},</h1>
             <p>Am primit o cerere de resetare a parolei pentru contul tău.</p>
             <p>Folosește codul de mai jos pentru a-ți seta o parolă nouă. Codul este valabil 10 minute:</p>
             <h2 style="font-size: 28px; letter-spacing: 5px; text-align: center;">
@@ -421,10 +505,9 @@ module.exports = (pool, mailTransporter) => {
         console.log(`Email de resetare trimis către ${user.email}`);
       } catch (emailError) {
         console.error(`Eroare la trimiterea email-ului de resetare către ${user.email}:`, emailError);
-        // Chiar dacă email-ul eșuează, nu informăm utilizatorul (din motive de securitate)
       }
 
-      // 5. Trimitem răspunsul de succes
+      // 5. Trimitem răspunsul de succes generic
       res.status(200).json({ message: 'Dacă email-ul există, un cod a fost trimis.' });
 
     } catch (err) {
@@ -432,53 +515,99 @@ module.exports = (pool, mailTransporter) => {
       res.status(500).json({ error: 'Eroare server.' });
     }
   });
-  // ▲▲▲ SFÂRȘIT BLOC NOU ▲▲▲
 
-  router.post('/perform-reset', authLimiter, async (req, res) => {
-  const { email, token, newPassword } = req.body;
+  // --- Efectuare resetare parolă (Pasul 2) ---
+  router.post('/perform-reset', authLimiter, authEmailLimiter, async (req, res) => {
+    const { email, token, newPassword } = req.body || {};
 
-  if (!email || !token || !newPassword) {
-    return res.status(400).json({ error: 'Toate câmpurile sunt obligatorii.' });
-  }
-  if (newPassword.length < 8) {
-    return res.status(400).json({ error: 'Parola nouă trebuie să aibă cel puțin 8 caractere.' });
-  }
-
-  try {
-    // 1. Găsim utilizatorul DUPĂ email
-    const userResult = await pool.query(
-      'SELECT * FROM users WHERE email = $1', 
-      [email.trim().toLowerCase()]
-    );
-
-    if (userResult.rows.length === 0) {
-      return res.status(400).json({ error: 'Codul sau emailul este invalid.' });
-    }
-    const user = userResult.rows[0];
-
-    // 2. Verificăm dacă hash-ul token-ului este corect ȘI dacă nu a expirat
-    const hashedInputToken = crypto.createHash('sha256').update(token).digest('hex');
-    if (user.reset_token !== hashedInputToken || new Date() > new Date(user.reset_token_expires)) {
-      return res.status(400).json({ error: 'Codul este invalid sau a expirat.' });
+    if (
+      typeof email !== 'string' ||
+      (typeof token !== 'string' && typeof token !== 'number') ||
+      typeof newPassword !== 'string'
+    ) {
+      return res.status(400).json({ error: 'Toate câmpurile sunt obligatorii.' });
     }
 
-    // 3. Totul este valid. Hash-uim noua parolă
-    const newPasswordHash = await argon2.hash(newPassword);
+    const normalizedEmail = email.trim().toLowerCase();
+    const cleanToken = String(token).trim();
+    if (!normalizedEmail || !cleanToken || !newPassword) {
+      return res.status(400).json({ error: 'Toate câmpurile sunt obligatorii.' });
+    }
+    if (newPassword.length < 8) {
+      return res.status(400).json({ error: 'Parola nouă trebuie să aibă cel puțin 8 caractere.' });
+    }
 
-    // 4. Actualizăm parola și ștergem token-ul de resetare (foarte important!)
-    await pool.query(
-      'UPDATE users SET password_hash = $1, reset_token = NULL, reset_token_expires = NULL WHERE id = $2',
-      [newPasswordHash, user.id]
-    );
+    try {
+      // 1. Găsim utilizatorul DUPĂ email
+      const userResult = await pool.query(
+        'SELECT * FROM users WHERE email = $1',
+        [normalizedEmail]
+      );
 
-    // 5. Trimitem un răspuns de succes
-    res.status(200).json({ message: 'Parola a fost resetată cu succes!' });
+      if (userResult.rows.length === 0) {
+        return res.status(400).json({ error: 'Codul sau emailul este invalid.' });
+      }
+      const user = userResult.rows[0];
 
-  } catch (err) {
-    console.error('Eroare la efectuarea resetării parolei:', err);
-    res.status(500).json({ error: 'Eroare server.' });
-  }
-});
+      if (!user.reset_token || !user.reset_token_expires) {
+        return res.status(400).json({ error: 'Codul este invalid sau a expirat.' });
+      }
+
+      if ((user.reset_attempts || 0) >= 5) {
+        await pool.query(
+          'UPDATE users SET reset_token = NULL, reset_token_expires = NULL WHERE id = $1',
+          [user.id]
+        );
+        return res.status(400).json({ error: 'Ai depășit numărul maxim de încercări permise. Solicită un cod nou.' });
+      }
+
+      if (new Date() > new Date(user.reset_token_expires)) {
+        return res.status(400).json({ error: 'Codul este invalid sau a expirat.' });
+      }
+
+      // 2. Verificăm hash-ul token-ului în timp constant
+      const hashedInputToken = crypto.createHash('sha256').update(cleanToken).digest('hex');
+      if (!timingSafeHexEqual(hashedInputToken, user.reset_token)) {
+        const nextAttempts = (user.reset_attempts || 0) + 1;
+        if (nextAttempts >= 5) {
+          await pool.query(
+            'UPDATE users SET reset_attempts = $1, reset_token = NULL, reset_token_expires = NULL WHERE id = $2',
+            [nextAttempts, user.id]
+          );
+          return res.status(400).json({ error: 'Ai depășit numărul maxim de încercări permise. Solicită un cod nou.' });
+        }
+        await pool.query(
+          'UPDATE users SET reset_attempts = $1 WHERE id = $2',
+          [nextAttempts, user.id]
+        );
+        const remaining = 5 - nextAttempts;
+        return res.status(400).json({ error: `Codul este invalid. Mai ai ${remaining} încercări.` });
+      }
+
+      // 3. Totul este valid. Hash-uim noua parolă
+      const newPasswordHash = await argon2.hash(newPassword);
+
+      // 4. Actualizăm parola, ștergem token-ul de resetare și invalidăm toate sesiunile vechi (token_version + 1)
+      await pool.query(
+        `UPDATE users
+         SET password_hash = $1,
+             reset_token = NULL,
+             reset_token_expires = NULL,
+             reset_attempts = 0,
+             token_version = COALESCE(token_version, 1) + 1
+         WHERE id = $2`,
+        [newPasswordHash, user.id]
+      );
+      invalidateUserAuthCache(user.id);
+
+      // 5. Trimitem răspunsul de succes
+      res.status(200).json({ message: 'Parola a fost resetată cu succes!' });
+
+    } catch (err) {
+      console.error('Eroare la efectuarea resetării parolei:', err);
+      res.status(500).json({ error: 'Eroare server.' });
+    }
+  });
 
   return router;
 };

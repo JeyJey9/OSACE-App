@@ -249,7 +249,7 @@ module.exports = (pool, verifyToken) => {
           GROUP BY sc.user_id
         ) sc_agg ON u.id = sc_agg.user_id
         WHERE u.role != 'admin'
-        ORDER BY total_hours DESC
+        ORDER BY total_hours DESC, total_activities DESC
         LIMIT 500;
       `;
 
@@ -294,7 +294,7 @@ module.exports = (pool, verifyToken) => {
       ]);
 
       const finalMonthWinner = badgeMonthWinner || calculatedMonthWinner;
-      const finalMonthLabel = badgeMonthWinner?.period_label || prevMonth.label;
+      const finalMonthLabel = prevMonth.label;
 
       const finalYearWinner = badgeYearWinner || calculatedYearWinner;
       const finalYearLabel = prevAcademicYear.label;

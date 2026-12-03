@@ -1,5 +1,12 @@
 require('dotenv').config();
+process.env.TZ = 'Europe/Bucharest';
 process.env.PGTZ = 'Europe/Bucharest';
+
+if (!process.env.JWT_SECRET || process.env.JWT_SECRET.trim().length < 16) {
+  console.error('[FATAL] JWT_SECRET lipsă sau prea scurt în .env!');
+  process.exit(1);
+}
+
 const axios = require('axios');
 const express = require('express');
 const helmet = require('helmet');
@@ -8,7 +15,8 @@ const jwt = require('jsonwebtoken');
 const cors = require('cors');
 const path = require('path');
 const mailTransporter = require('./src/config/mailer');
-
+const { UPLOAD_DIRECTORY } = require('./src/config/multer');
+const { getUserAuthState } = require('./src/utils/authCache');
 
 // --- 1. Importarea Rutelor ---
 const authRoutes = require('./src/features/Auth/auth.routes');
@@ -27,7 +35,7 @@ const { startBadgeWorker } = require('./src/scripts/badgeWorker');
 const { startInstagramTokenWorker } = require('./src/services/instagramTokenService');
 
 const app = express();
-const port = 3000;
+const port = process.env.PORT || 3000;
 
 // Security headers (X-Content-Type-Options, X-Frame-Options, HSTS, CSP, etc.)
 app.use(helmet());
@@ -42,16 +50,23 @@ const pool = new Pool({
   password: process.env.DB_PASSWORD,
   port: process.env.DB_PORT,
 });
-// --- 3. Configurare CORS (Actualizat) ---
-const allowedOrigins = [
+
+pool.on('error', (err) => {
+  console.error('[DB Pool] Eroare neașteptată pe client inactiv:', err);
+});
+
+// --- 3. Configurare CORS ---
+const prodOrigins = [
   'https://osace.ro',
-  'http://localhost:8081',
-  'http://localhost:5173', // Vite default port (app)
-  'http://localhost:5174', // Vite port (drive)
   'https://api.osace.ro',
   'https://app.osace.ro',
   'https://drive.osace.ro',
-  'http://100.79.43.92:8081'
+];
+const devOrigins = [
+  'http://localhost:8081',
+  'http://localhost:5173', // Vite default port (app)
+  'http://localhost:5174', // Vite port (drive)
+  'http://100.79.43.92:8081',
 ];
 
 const corsOptions = {
@@ -59,9 +74,10 @@ const corsOptions = {
     const isDev = process.env.NODE_ENV !== 'production';
     // !origin permite cererile de pe dispozitive mobile native (Expo/React Native) sau server-to-server
     if (
-      !origin || 
-      allowedOrigins.indexOf(origin) !== -1 ||
+      !origin ||
+      prodOrigins.includes(origin) ||
       (isDev && (
+        devOrigins.includes(origin) ||
         origin === 'null' ||
         /^http:\/\/localhost:\d+$/.test(origin) ||
         /^http:\/\/127\.0\.0\.1:\d+$/.test(origin)
@@ -69,41 +85,72 @@ const corsOptions = {
     ) {
       callback(null, true);
     } else {
-      console.error("CORS blocat pentru origin-ul:", origin);
-      callback(new Error('Not allowed by CORS'));
+      console.error('CORS blocat pentru origin-ul:', origin);
+      const err = new Error('Not allowed by CORS');
+      err.statusCode = 403;
+      callback(err);
     }
   },
-  credentials: true
+  credentials: true,
 };
 
 app.use(cors(corsOptions));
 
-// Servire fișiere uploadate (Servit ÎNAINTE de globalLimiter pentru a preveni blocarea imaginilor statice)
-app.use('/uploads', express.static('/var/www/osace-uploads', {
-  dotfiles: 'deny',         // Nu servi fișiere ascunse (.env, .htaccess etc.)
+// Servire fișiere publice uploadate (DOAR avatars și posts; NU expunem student-ids sau .private!)
+const publicStaticOpts = {
+  dotfiles: 'deny',         // Nu servi fișiere ascunse (.env, .htaccess, .private etc.)
   index: false,             // Dezactivează listarea directorului
   maxAge: '7d',             // Cache-Control: 7 zile pentru imagini statice
-}));
+  setHeaders: (res) => {
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  },
+};
+app.use('/uploads/avatars', express.static(path.join(UPLOAD_DIRECTORY, 'avatars'), publicStaticOpts));
+app.use('/uploads/posts', express.static(path.join(UPLOAD_DIRECTORY, 'posts'), publicStaticOpts));
 
 // --- Rate Limiting Global ---
 app.set('trust proxy', 1); // Trust first proxy (Nginx) for correct IP
 const { globalLimiter } = require('./src/middleware/rateLimiter');
 app.use(globalLimiter);
 
-// --- 4. Middleware-uri (Neschimbat) ---
-function verifyToken(req, res, next) {
+// --- 4. Middleware-uri (Verificare JWT + Rol/Versiune Token în timp real) ---
+async function verifyToken(req, res, next) {
   const authHeader = req.headers['authorization'];
   const token = authHeader && authHeader.split(' ')[1];
   if (token == null) return res.status(401).json({ error: 'Acces refuzat. Token lipsă.' });
 
-  jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] }, (err, userPayload) => {
-    if (err) {
-      console.error('Eroare verificare JWT:', err.message);
+  let userPayload;
+  try {
+    userPayload = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
+  } catch (err) {
+    console.error('Eroare verificare JWT:', err.message);
+    return res.status(401).json({ error: 'Token invalid sau expirat.' });
+  }
+
+  try {
+    const dbUser = await getUserAuthState(pool, userPayload.userId);
+    if (!dbUser) {
       return res.status(401).json({ error: 'Token invalid sau expirat.' });
     }
-    req.user = userPayload;
+
+    const dbVersion = dbUser.token_version || 1;
+    // Compatibilitate retroactivă: JWT-urile emise înainte de migrare nu au `tv` și rămân valide cât timp token_version === 1
+    if (userPayload.tv !== undefined ? userPayload.tv !== dbVersion : dbVersion > 1) {
+      return res.status(401).json({ error: 'Token invalid sau expirat.' });
+    }
+
+    req.user = {
+      ...userPayload,
+      userId: dbUser.id,
+      role: dbUser.role,
+      displayName: dbUser.display_name,
+      tv: dbVersion,
+    };
     next();
-  });
+  } catch (dbErr) {
+    console.error('Eroare verificare stare utilizator:', dbErr.message);
+    return res.status(500).json({ error: 'Eroare server la verificarea sesiunii.' });
+  }
 }
 
 function verifyAdmin(req, res, next) {
@@ -120,7 +167,7 @@ function verifyManager(req, res, next) {
   next();
 }
 
-// --- 5. Folosirea Rutelor (Neschimbat) ---
+// --- 5. Folosirea Rutelor ---
 app.use('/api/auth', authRoutes(pool, mailTransporter));
 app.use('/api/profile', profileRoutes(pool, verifyToken));
 app.use('/api/events', eventRoutes(pool, mailTransporter, verifyToken, verifyManager));
@@ -155,7 +202,6 @@ const handleQrScanRedirect = (req, res) => {
     return res.redirect(302, androidStoreUrl);
   }
 
-  // Fallback pentru desktop sau alte dispozitive
   return res.status(200).send(`<!DOCTYPE html>
 <html lang="ro">
 <head>
@@ -186,39 +232,69 @@ const handleQrScanRedirect = (req, res) => {
 app.get('/scan', handleQrScanRedirect);
 app.get('/api/scan', handleQrScanRedirect);
 
-// --- 6. Pornirea Serverului ---
-app.listen(port, async () => {
-  startCheckoutWorker(pool);
-  startInstagramTokenWorker(pool);
-  // Safe migration: add last_seen_at if it doesn't exist yet
-  try {
-    await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ`);
-    console.log('[DB] Column last_seen_at ensured on users table.');
-  } catch (e) {
-    console.warn('[DB] Could not ensure last_seen_at column:', e.message);
+// --- Global Error Handler (Multer, CORS, JSON invalid etc.) ---
+app.use((err, req, res, next) => {
+  if (!err) return next();
+
+  if (err.name === 'MulterError') {
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      return res.status(413).json({ error: 'Fișierul încărcat depășește dimensiunea maximă permisă.' });
+    }
+    return res.status(400).json({ error: 'Eroare la procesarea fișierului încărcat.' });
   }
 
-  // Safe migration: add period_label on user_badges, clean legacy WEEKLY_CHAMPION, ensure champion badges
+  if (err.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'Format JSON invalid.' });
+  }
+
+  if (err.statusCode && err.statusCode >= 400 && err.statusCode < 500) {
+    return res.status(err.statusCode).json({ error: err.message });
+  }
+
+  console.error('[Express] Eroare neinterceptată:', err);
+  return res.status(500).json({ error: 'Eroare internă de server.' });
+});
+
+// --- 6. Migrații DB sigure înainte de pornirea serverului ---
+async function runStartupMigrations() {
+  try {
+    await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ`);
+    await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 1`);
+    await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_attempts INTEGER NOT NULL DEFAULT 0`);
+    await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_last_sent_at TIMESTAMPTZ`);
+    console.log('[DB] Columns last_seen_at, token_version, reset_attempts, reset_last_sent_at ensured on users table.');
+  } catch (e) {
+    console.warn('[DB] Could not ensure users columns:', e.message);
+  }
+
   try {
     await pool.query(`ALTER TABLE user_badges ADD COLUMN IF NOT EXISTS period_label TEXT`);
-    await pool.query(`DELETE FROM user_badges WHERE badge_id IN (SELECT id FROM badges WHERE key IN ('WEEKLY_CHAMPION', 'LEADERBOARD_TOP_1'))`);
-    await pool.query(`DELETE FROM badges WHERE key IN ('WEEKLY_CHAMPION', 'LEADERBOARD_TOP_1')`);
+
+    const legacyCheck = await pool.query(
+      `SELECT 1 FROM badges WHERE key IN ('WEEKLY_CHAMPION', 'LEADERBOARD_TOP_1') LIMIT 1`
+    );
+    if (legacyCheck.rowCount > 0) {
+      await pool.query(`DELETE FROM user_badges WHERE badge_id IN (SELECT id FROM badges WHERE key IN ('WEEKLY_CHAMPION', 'LEADERBOARD_TOP_1'))`);
+      await pool.query(`DELETE FROM badges WHERE key IN ('WEEKLY_CHAMPION', 'LEADERBOARD_TOP_1')`);
+    }
+
     await pool.query(`
       INSERT INTO badges (name, description, icon_name, key)
       VALUES
         ('Voluntarul Lunii', 'Ai obținut locul 1 în clasamentul unei luni.', 'trophy', 'VOLUNTEER_OF_THE_MONTH'),
-        ('Voluntarul Anului', 'Ai obținut locul 1 în clasamentul unui an universitar.', 'ribbon', 'VOLUNTEER_OF_THE_YEAR')
+        ('Voluntarul Anului', 'Ai obținut locul 1 în clasamentul unui an universitar.', 'ribbon', 'VOLUNTEER_OF_THE_YEAR'),
+        ('Un An în OSACE', 'Ești membru O.S.A.C.E. de cel puțin un an.', 'ribbon-outline', '1_YEAR_MEMBER'),
+        ('3 Ani în OSACE', 'Ești membru O.S.A.C.E. de cel puțin 3 ani. Legendă!', 'medal', '3_YEAR_MEMBER')
       ON CONFLICT (key) DO UPDATE SET
         name = EXCLUDED.name,
         description = EXCLUDED.description,
         icon_name = EXCLUDED.icon_name;
     `);
-    console.log('[DB] Champion badges & user_badges.period_label ensured.');
+    console.log('[DB] Champion & anniversary badges + user_badges.period_label ensured.');
   } catch (e) {
-    console.warn('[DB] Could not ensure champion badges migration:', e.message);
+    console.warn('[DB] Could not ensure champion/anniversary badges migration:', e.message);
   }
 
-  // Safe migration: create app_announcements table
   try {
     await pool.query(`
       CREATE TABLE IF NOT EXISTS app_announcements (
@@ -239,7 +315,31 @@ app.listen(port, async () => {
   } catch (e) {
     console.warn('[DB] Could not ensure app_announcements table:', e.message);
   }
+}
 
-  startBadgeWorker(pool);
-  console.log(`Serverul a pornit la http://localhost:${port}`);
-});
+async function startServer() {
+  await runStartupMigrations();
+
+  const server = app.listen(port, () => {
+    startCheckoutWorker(pool);
+    startInstagramTokenWorker(pool);
+    startBadgeWorker(pool);
+    console.log(`Serverul a pornit la http://localhost:${port}`);
+  });
+
+  const shutdown = (signal) => {
+    console.log(`[Server] Primit semnal ${signal}, se închide grațios...`);
+    server.close(async () => {
+      try {
+        await pool.end();
+      } catch (_) {}
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(1), 10000).unref();
+  };
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
+}
+
+startServer();

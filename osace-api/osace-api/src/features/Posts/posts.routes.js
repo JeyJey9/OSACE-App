@@ -1,10 +1,11 @@
 const express = require('express');
 const router = express.Router();
 const { logAction } = require('../../utils/auditLog');
+const { UPLOAD_DIRECTORY } = require('../../config/multer');
 
 const path = require('path');
 const API_DOMAIN = 'https://api.osace.ro'; // URL-ul API-ului
-const { checkBadgesOnLike, checkBadgesOnComment } = require('../../features/Badge/badge.service'); // S-ar putea să trebuiască să ajustezi calea '../'
+const { checkBadgesOnLike, checkBadgesOnComment } = require('../../features/Badge/badge.service');
 
 const googleDriveService = require('../../services/googleDriveService');
 const {
@@ -13,15 +14,31 @@ const {
   refreshInstagramToken
 } = require('../../services/instagramTokenService');
 
+const MAX_MEDIA_CACHE_ENTRIES = 1000;
+
+function escapeLikePattern(str) {
+  return String(str).replace(/[\\%_]/g, '\\$&');
+}
+
 // --- Exportăm Rutele ---
 module.exports = (pool, verifyToken, verifyManager) => {
   const fs = require('fs/promises'); // Modul necesar pentru ștergerea fișierelor
 
-  // In-memory cache pentru metadata fisierelor Google Drive (evita apeluri repetate)
+  // In-memory bounded cache pentru metadata fisierelor Google Drive (evita apeluri repetate)
   const mediaMetaCache = new Map();
 
+  function setMediaCache(key, value) {
+    if (mediaMetaCache.has(key)) {
+      mediaMetaCache.delete(key);
+    } else if (mediaMetaCache.size >= MAX_MEDIA_CACHE_ENTRIES) {
+      const oldestKey = mediaMetaCache.keys().next().value;
+      if (oldestKey !== undefined) mediaMetaCache.delete(oldestKey);
+    }
+    mediaMetaCache.set(key, value);
+  }
+
   // ======================================================
-  // ## GET /media/:driveFileId (Streaming permanent imagini & video MP4 din Google Drive)
+  // ## GET /media/:driveFileId (Streaming permanent imagini & video MP4 din Google Drive, doar pentru postările OSACE)
   // ======================================================
   router.get('/media/:driveFileId', async (req, res) => {
     const rawId = req.params.driveFileId;
@@ -33,17 +50,36 @@ module.exports = (pool, verifyToken, verifyManager) => {
     const isVideo = /\.mp4$/i.test(rawId);
     const driveFileId = rawId.replace(/\.(mp4|mov|jpg|jpeg|png|webp|m4v)$/i, '');
 
+    if (!/^[a-zA-Z0-9_-]{5,128}$/.test(driveFileId)) {
+      return res.status(400).send('ID media invalid.');
+    }
+
     try {
-      const { getDriveClient } = require('../../config/googleDrive');
-      const drive = getDriveClient();
-
-      if (!drive) {
-        return res.status(503).send('Google Drive neconfigurat.');
-      }
-
-      // 1. Obtinem metadata (size, mimeType) din cache sau Google Drive
+      // 1. Verificăm dacă fișierul există în cache proaspăt sau este asociat unei postări în DB (anti-IDOR)
       let meta = mediaMetaCache.get(driveFileId);
-      if (!meta || (Date.now() - meta.cachedAt > 3600000)) {
+      const isFresh = meta && (Date.now() - meta.cachedAt <= 3600000);
+
+      if (!isFresh) {
+        const escapedId = escapeLikePattern(driveFileId);
+        const ownershipRes = await pool.query(
+          `SELECT 1 FROM post_images
+           WHERE image_url LIKE $1 ESCAPE '\\'
+              OR image_url LIKE $2 ESCAPE '\\'
+           LIMIT 1`,
+          [`%/api/posts/media/${escapedId}`, `%/api/posts/media/${escapedId}.%`]
+        );
+
+        if (ownershipRes.rowCount === 0) {
+          mediaMetaCache.delete(driveFileId);
+          return res.status(404).send('Media negasita.');
+        }
+
+        const { getDriveClient } = require('../../config/googleDrive');
+        const drive = getDriveClient();
+        if (!drive) {
+          return res.status(503).send('Google Drive neconfigurat.');
+        }
+
         const driveMeta = await drive.files.get({
           fileId: driveFileId,
           fields: 'id, size, mimeType',
@@ -54,7 +90,13 @@ module.exports = (pool, verifyToken, verifyManager) => {
           mimeType: isVideo ? 'video/mp4' : (driveMeta.data.mimeType || 'image/jpeg'),
           cachedAt: Date.now(),
         };
-        mediaMetaCache.set(driveFileId, meta);
+        setMediaCache(driveFileId, meta);
+      }
+
+      const { getDriveClient } = require('../../config/googleDrive');
+      const drive = getDriveClient();
+      if (!drive) {
+        return res.status(503).send('Google Drive neconfigurat.');
       }
 
       const totalSize = meta.size;
@@ -73,15 +115,34 @@ module.exports = (pool, verifyToken, verifyManager) => {
 
       // 2. Gestionare HTTP 206 Range Requests (Crucial pentru ExoPlayer / Safari / Chrome video streaming)
       if (range && totalSize > 0) {
-        const parts = range.replace(/bytes=/, '').split('-');
-        const start = parseInt(parts[0], 10);
-        const end = parts[1] ? parseInt(parts[1], 10) : totalSize - 1;
-
-        if (start >= totalSize || end >= totalSize) {
+        const rangeMatch = /^bytes=(\d*)-(\d*)$/.exec(String(range).trim());
+        if (!rangeMatch || (!rangeMatch[1] && !rangeMatch[2])) {
           res.setHeader('Content-Range', `bytes */${totalSize}`);
           return res.status(416).send('Requested range not satisfiable');
         }
 
+        let start;
+        let end;
+        if (!rangeMatch[1] && rangeMatch[2]) {
+          // Suffix-byte-range-spec: bytes=-N
+          const suffixLength = parseInt(rangeMatch[2], 10);
+          if (isNaN(suffixLength) || suffixLength <= 0) {
+            res.setHeader('Content-Range', `bytes */${totalSize}`);
+            return res.status(416).send('Requested range not satisfiable');
+          }
+          start = Math.max(0, totalSize - suffixLength);
+          end = totalSize - 1;
+        } else {
+          start = parseInt(rangeMatch[1], 10);
+          end = rangeMatch[2] ? parseInt(rangeMatch[2], 10) : totalSize - 1;
+        }
+
+        if (isNaN(start) || isNaN(end) || start < 0 || start >= totalSize || end < start) {
+          res.setHeader('Content-Range', `bytes */${totalSize}`);
+          return res.status(416).send('Requested range not satisfiable');
+        }
+
+        end = Math.min(end, totalSize - 1);
         const chunkSize = (end - start) + 1;
 
         const driveResponse = await drive.files.get(
@@ -167,7 +228,10 @@ module.exports = (pool, verifyToken, verifyManager) => {
   router.post('/sync-instagram', [verifyToken, verifyManager], async (req, res) => {
     const creatorId = req.user.userId;
     const dbToken = await getInstagramAccessToken(pool);
-    const token = ((req.body && req.body.accessToken) || dbToken || '').trim();
+    const bodyToken = req.user.role === 'admin' && req.body && typeof req.body.accessToken === 'string'
+      ? req.body.accessToken
+      : '';
+    const token = (bodyToken || dbToken || '').trim();
     const axios = require('axios');
 
     if (!token) {
@@ -237,17 +301,13 @@ module.exports = (pool, verifyToken, verifyManager) => {
       const shortcodeMatch = item.permalink.match(/instagram\.com\/(?:p|reel|tv)\/([a-zA-Z0-9_\-]+)/i);
       const shortcode = shortcodeMatch ? shortcodeMatch[1] : null;
 
-      const checkQuery = shortcode
-        ? `SELECT p.id, 
-             (SELECT pi.image_url FROM post_images pi WHERE pi.post_id = p.id ORDER BY pi.sort_order ASC LIMIT 1) AS first_image,
-             (SELECT COUNT(*) FROM post_images pi WHERE pi.post_id = p.id) AS image_count
-           FROM posts p 
-           WHERE p.description LIKE $1`
-        : `SELECT p.id, 
-             (SELECT pi.image_url FROM post_images pi WHERE pi.post_id = p.id ORDER BY pi.sort_order ASC LIMIT 1) AS first_image,
-             (SELECT COUNT(*) FROM post_images pi WHERE pi.post_id = p.id) AS image_count
-           FROM posts p 
-           WHERE p.description LIKE $1`;
+      const checkQuery = `
+        SELECT p.id,
+               (SELECT pi.image_url FROM post_images pi WHERE pi.post_id = p.id ORDER BY pi.sort_order ASC LIMIT 1) AS first_image,
+               (SELECT COUNT(*) FROM post_images pi WHERE pi.post_id = p.id) AS image_count
+        FROM posts p
+        WHERE p.description LIKE $1
+      `;
 
       const checkParam = shortcode ? [`%/${shortcode}/%`] : [`%${item.permalink}%`];
       const check = await pool.query(checkQuery, checkParam);
@@ -714,6 +774,8 @@ module.exports = (pool, verifyToken, verifyManager) => {
   // ======================================================
   router.get('/', verifyToken, async (req, res) => {
     const currentUserId = req.user.userId;
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 100, 1), 200);
+    const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
 
     try {
       const results = await pool.query(
@@ -733,8 +795,9 @@ module.exports = (pool, verifyToken, verifyManager) => {
            (SELECT COUNT(*) FROM post_comments pc WHERE pc.post_id = p.id) AS comment_count
          FROM posts p
          JOIN users u ON p.creator_id = u.id
-         ORDER BY p.created_at DESC`,
-        [currentUserId]
+         ORDER BY p.created_at DESC
+         LIMIT $2 OFFSET $3`,
+        [currentUserId, limit, offset]
       );
       res.json(results.rows);
     } catch (error) {
@@ -789,10 +852,10 @@ module.exports = (pool, verifyToken, verifyManager) => {
   // ======================================================
   router.delete('/:id', [verifyToken, verifyManager], async (req, res) => {
     const postId = req.params.id;
-    const UPLOADS_DIR = '/var/www/osace-uploads/posts/'; // Directorul de upload (subfolder dedicat)
+    const UPLOADS_DIR = path.join(UPLOAD_DIRECTORY, 'posts');
 
     try {
-      // 1. Preluăm URL-urile imaginilor (pentru a le șterge fizic)
+      // 1. Preluăm URL-urile imaginilor (pentru a le șterge de pe disc și/sau Google Drive)
       const imagesResult = await pool.query('SELECT image_url FROM post_images WHERE post_id = $1', [postId]);
 
       // 2. Ștergem postarea (și imaginile din post_images via CASCADE)
@@ -802,24 +865,34 @@ module.exports = (pool, verifyToken, verifyManager) => {
         return res.status(404).json({ error: 'Postarea nu a fost găsită.' });
       }
 
-      // 3. Ștergem fișierele fizice (ne sincronizăm cu Nginx)
-      const deleteFilePromises = imagesResult.rows.map(row => {
-        // Extragem numele fișierului din URL
-        const filename = row.image_url.split('/').pop();
-        const filePath = path.join(UPLOADS_DIR, filename);
+      // 3. Ștergem fișierele fizice și din Google Drive
+      const deleteFilePromises = imagesResult.rows.map((row) => {
+        const imgUrl = row.image_url || '';
+        const driveMatch = imgUrl.match(/\/api\/posts\/media\/([a-zA-Z0-9_-]+)/);
+        if (driveMatch) {
+          const driveFileId = driveMatch[1];
+          mediaMetaCache.delete(driveFileId);
+          return googleDriveService.deleteFile(driveFileId, false).catch((err) => {
+            console.warn(`[PostDelete] Nu s-a putut muta fișierul Drive ${driveFileId} în trash:`, err.message);
+          });
+        }
 
-        // Folosim fs.unlink pentru ștergere
-        return fs.unlink(filePath).catch(err => {
-          // Dacă fișierul nu există, continuăm (logăm doar eroarea)
-          if (err.code !== 'ENOENT') {
-            console.error(`Eroare la ștergerea fișierului ${filename}:`, err);
-          }
-        });
+        if (imgUrl.includes('/uploads/posts/')) {
+          const filename = path.basename(imgUrl.split('?')[0]);
+          const filePath = path.join(UPLOADS_DIR, filename);
+          return fs.unlink(filePath).catch((err) => {
+            if (err.code !== 'ENOENT') {
+              console.error(`Eroare la ștergerea fișierului ${filename}:`, err);
+            }
+          });
+        }
+
+        return Promise.resolve();
       });
 
       await Promise.all(deleteFilePromises);
 
-      await logAction(pool, req.user.userId, 'POST_DELETE', 'post', parseInt(postId), {});
+      await logAction(pool, req.user.userId, 'POST_DELETE', 'post', parseInt(postId, 10), {});
       res.status(200).json({ message: 'Postarea și imaginile asociate au fost șterse.' });
     } catch (error) {
       console.error('Eroare la ștergerea postării:', error);

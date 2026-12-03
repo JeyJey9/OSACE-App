@@ -3,13 +3,13 @@ const path = require('path');
 const { getAcademicYear, getPreviousMonthBounds } = require('../utils/academicYear');
 const { awardBadge } = require('../features/Badge/badge.service');
 
+let isRunning = false;
+
 // Verifică aniversările de membru (1 an și 3 ani)
 const checkAnniversaryBadges = async (pool) => {
   try {
     const oneYearUsers = await pool.query(
-      `SELECT id FROM users WHERE 
-       created_at <= (NOW() - '1 year'::interval) AND 
-       created_at > (NOW() - '2 years'::interval)`
+      "SELECT id FROM users WHERE created_at <= (NOW() - '1 year'::interval)"
     );
     for (const user of oneYearUsers.rows) {
       await awardBadge(user.id, '1_YEAR_MEMBER', pool);
@@ -27,37 +27,42 @@ const checkAnniversaryBadges = async (pool) => {
 };
 
 // Găsește câștigătorul #1 (non-admin, total_hours > 0) dintr-un interval [start, end)
+// Aceeași logică și tie-breaker (total_hours DESC, total_activities DESC) ca leaderboard.routes.js
 const findPeriodChampion = async (pool, start, end) => {
   const query = `
     SELECT
       u.id,
-      (
-        COALESCE((
-          SELECT SUM(COALESCE(ea.awarded_hours, e.duration_hours, 0))
-          FROM event_attendance ea
-          JOIN events e ON ea.event_id = e.id
-          WHERE ea.user_id = u.id
-            AND ea.confirmation_status = 'attended'
-            AND e.start_time >= $1 AND e.start_time < $2
-        ), 0) +
-        COALESCE((
-          SELECT SUM(sc.awarded_hours)
-          FROM special_contributions sc
-          WHERE sc.user_id = u.id
-            AND sc.status = 'approved'
-            AND sc.created_at >= $1 AND sc.created_at < $2
-        ), 0)
-      ) AS total_hours
+      (COALESCE(att.hours, 0) + COALESCE(sc_agg.hours, 0))::float AS total_hours,
+      (COALESCE(att.cnt, 0) + COALESCE(sc_agg.cnt, 0))::int AS total_activities
     FROM users u
+    LEFT JOIN (
+      SELECT
+        ea.user_id,
+        SUM(COALESCE(ea.awarded_hours, e.duration_hours, 0)) AS hours,
+        COUNT(ea.event_id) AS cnt
+      FROM event_attendance ea
+      JOIN events e ON ea.event_id = e.id
+      WHERE ea.confirmation_status = 'attended'
+        AND e.start_time >= $1 AND e.start_time < $2
+      GROUP BY ea.user_id
+    ) att ON u.id = att.user_id
+    LEFT JOIN (
+      SELECT
+        sc.user_id,
+        SUM(sc.awarded_hours) AS hours,
+        COUNT(sc.id) AS cnt
+      FROM special_contributions sc
+      WHERE sc.status = 'approved'
+        AND sc.created_at >= $1 AND sc.created_at < $2
+      GROUP BY sc.user_id
+    ) sc_agg ON u.id = sc_agg.user_id
     WHERE u.role != 'admin'
-    ORDER BY total_hours DESC
+      AND (COALESCE(att.hours, 0) + COALESCE(sc_agg.hours, 0)) > 0
+    ORDER BY total_hours DESC, total_activities DESC
     LIMIT 1;
   `;
   const result = await pool.query(query, [start, end]);
-  if (result.rows.length === 0) return null;
-  const top = result.rows[0];
-  if (parseFloat(top.total_hours) <= 0) return null;
-  return top;
+  return result.rows[0] || null;
 };
 
 // Acordă automat "Voluntarul Lunii" (luna precedentă) și "Voluntarul Anului" (cel mai recent an universitar încheiat)
@@ -103,12 +108,17 @@ const checkMonthlyAndYearlyChampions = async (pool) => {
 };
 
 const runBadgeWorkerChecks = async (pool) => {
-  await checkAnniversaryBadges(pool);
-  await checkMonthlyAndYearlyChampions(pool);
+  if (isRunning) return;
+  isRunning = true;
+  try {
+    await checkAnniversaryBadges(pool);
+    await checkMonthlyAndYearlyChampions(pool);
+  } finally {
+    isRunning = false;
+  }
 };
 
 const startBadgeWorker = (pool) => {
-  // Mică întârziere ca migrațiile DB din app.listen să se finalizeze înainte
   setTimeout(() => runBadgeWorkerChecks(pool), 5000);
   setInterval(() => runBadgeWorkerChecks(pool), 12 * 60 * 60 * 1000);
 };

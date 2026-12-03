@@ -1,10 +1,11 @@
 const express = require('express');
 const router = express.Router();
 const path = require('path');
-const fs = require('fs');
-const argon2 = require('argon2'); 
-const { uploadAvatar } = require('../../config/multer');
+const jwt = require('jsonwebtoken');
+const argon2 = require('argon2');
+const { uploadAvatar, UPLOAD_DIRECTORY, validateImageMagicBytes, safeUnlink } = require('../../config/multer');
 const { getCurrentAcademicYear, parseYearParam, parsePeriodParams } = require('../../utils/academicYear');
+const { invalidateUserAuthCache } = require('../../utils/authCache');
 
 const { 
   checkBadgesOnProfileView, 
@@ -185,29 +186,33 @@ module.exports = (pool, verifyToken) => {
     }
   });
 
-  // Traseul: /all-past-events — Optional ?year=2025 or ?year=all
+  // Traseul: /all-past-events — Optional ?year=2025 or ?year=all &month=1..12|all
   router.get('/all-past-events', verifyToken, async (req, res) => {
     const userId = req.user.userId;
-    const yearFilter = parseYearParam(req.query.year);
+    const periodFilter = parsePeriodParams(req.query.year ?? 'all', req.query.month);
     try {
       let query, params;
-      if (yearFilter) {
+      if (periodFilter) {
         query = `SELECT e.id, e.title, e.start_time, e.end_time, e.location, e.duration_hours, e.category, 
                 ea.confirmation_status, ea.awarded_hours 
          FROM events e
-         LEFT JOIN event_attendance ea ON e.id = ea.event_id AND ea.user_id = $1
+         LEFT JOIN event_attendance ea
+           ON e.id = ea.event_id
+          AND ea.user_id = $1
+          AND (ea.confirmation_status = 'attended' OR (ea.confirmation_status = 'checked_in' AND ea.check_in_time IS NOT NULL))
          WHERE e.end_time <= NOW()
-           AND (ea.confirmation_status = 'attended' OR (ea.confirmation_status = 'checked_in' AND ea.check_in_time IS NOT NULL))
            AND e.start_time >= $2 AND e.start_time < $3
          ORDER BY e.start_time DESC`;
-        params = [userId, yearFilter.start, yearFilter.end];
+        params = [userId, periodFilter.start, periodFilter.end];
       } else {
         query = `SELECT e.id, e.title, e.start_time, e.end_time, e.location, e.duration_hours, e.category, 
                 ea.confirmation_status, ea.awarded_hours 
          FROM events e
-         LEFT JOIN event_attendance ea ON e.id = ea.event_id AND ea.user_id = $1
+         LEFT JOIN event_attendance ea
+           ON e.id = ea.event_id
+          AND ea.user_id = $1
+          AND (ea.confirmation_status = 'attended' OR (ea.confirmation_status = 'checked_in' AND ea.check_in_time IS NOT NULL))
          WHERE e.end_time <= NOW()
-           AND (ea.confirmation_status = 'attended' OR (ea.confirmation_status = 'checked_in' AND ea.check_in_time IS NOT NULL))
          ORDER BY e.start_time DESC`;
         params = [userId];
       }
@@ -219,7 +224,7 @@ module.exports = (pool, verifyToken) => {
     }
   });
 
-  {/* ▼▼▼ NOU: Ruta pentru a prelua badge-urile câștigate ▼▼▼ */}
+  // Ruta pentru a prelua badge-urile câștigate
   router.get('/my-badges', verifyToken, async (req, res) => {
     const userId = req.user.userId;
     try {
@@ -248,27 +253,34 @@ module.exports = (pool, verifyToken) => {
       res.status(500).json({ error: 'Eroare server la preluarea badge-urilor.' });
     }
   });
-  {/* ▲▲▲ SFÂRȘIT BLOC NOU ▲▲▲ */}
 
 
   // PUT /me (Schimbare nume)
   router.put('/me', verifyToken, async (req, res) => {
-    const { display_name, first_name, last_name } = req.body;
+    const { display_name, first_name, last_name } = req.body || {};
     const userId = req.user.userId;
 
-    if (!display_name || !first_name || !last_name) {
+    if (typeof display_name !== 'string' || typeof first_name !== 'string' || typeof last_name !== 'string') {
+      return res.status(400).json({ error: 'Toate câmpurile numelui sunt obligatorii.' });
+    }
+
+    const cleanDisplay = display_name.trim();
+    const cleanFirst = first_name.trim();
+    const cleanLast = last_name.trim();
+    if (!cleanDisplay || !cleanFirst || !cleanLast) {
       return res.status(400).json({ error: 'Toate câmpurile numelui sunt obligatorii.' });
     }
 
     try {
       const result = await pool.query(
         'UPDATE users SET display_name = $1, first_name = $2, last_name = $3 WHERE id = $4 RETURNING id, display_name, first_name, last_name, email, role, avatar_url',
-        [display_name.trim(), first_name.trim(), last_name.trim(), userId]
+        [cleanDisplay, cleanFirst, cleanLast, userId]
       );
 
       if (result.rows.length === 0) {
         return res.status(404).json({ error: 'Utilizator negăsit.' });
       }
+      invalidateUserAuthCache(userId);
       checkBadgesOnProfileEdit(req.user.userId, pool);
       res.status(200).json({ 
         message: 'Profilul a fost actualizat cu succes!',
@@ -280,12 +292,12 @@ module.exports = (pool, verifyToken) => {
     }
   });
 
-  // PUT /password (Schimbare parolă)
+  // PUT /password (Schimbare parolă + revocare sesiuni vechi)
   router.put('/password', verifyToken, async (req, res) => {
-  	const { oldPassword, newPassword } = req.body;
+  	const { oldPassword, newPassword } = req.body || {};
   	const userId = req.user.userId;
 
-  	if (!oldPassword || !newPassword) {
+  	if (typeof oldPassword !== 'string' || typeof newPassword !== 'string' || !oldPassword || !newPassword) {
   	  return res.status(400).json({ error: 'Parola veche și parola nouă sunt obligatorii.' });
   	}
   	if (newPassword.length < 8) {
@@ -306,12 +318,33 @@ module.exports = (pool, verifyToken) => {
 
   	  const newPasswordHash = await argon2.hash(newPassword);
 
-  	  await pool.query(
-  	  	'UPDATE users SET password_hash = $1 WHERE id = $2',
+  	  const updatedUser = await pool.query(
+  	  	`UPDATE users
+  	  	 SET password_hash = $1,
+  	  	     token_version = COALESCE(token_version, 1) + 1
+  	  	 WHERE id = $2
+  	  	 RETURNING id, role, display_name, token_version`,
   	  	[newPasswordHash, userId]
   	  );
-	  checkBadgesOnProfileEdit(req.user.userId, pool);
-  	  res.status(200).json({ message: 'Parola a fost schimbată cu succes!' });
+  	  invalidateUserAuthCache(userId);
+
+  	  const u = updatedUser.rows[0];
+  	  const newToken = jwt.sign(
+  	  	{
+  	  	  userId: u.id,
+  	  	  role: u.role,
+  	  	  displayName: u.display_name,
+  	  	  tv: u.token_version || 1,
+  	  	},
+  	  	process.env.JWT_SECRET,
+  	  	{ expiresIn: '30d' }
+  	  );
+
+  	  checkBadgesOnProfileEdit(req.user.userId, pool);
+  	  res.status(200).json({
+  	  	message: 'Parola a fost schimbată cu succes!',
+  	  	token: newToken,
+  	  });
 
   	} catch (error) {
   	  console.error('Eroare la schimbarea parolei:', error);
@@ -346,29 +379,34 @@ module.exports = (pool, verifyToken) => {
   	  if (!req.file) {
   	  	return res.status(400).json({ error: 'Niciun fișier încărcat sau format invalid (doar imagini sub 2MB).' });
   	  }
+  	  if (!validateImageMagicBytes(req.file.path)) {
+  	  	return res.status(400).json({ error: 'Fișierul încărcat nu este o imagine validă.' });
+  	  }
+
   	  const userId = req.user.userId;
   	  const avatarUrlPath = `/uploads/avatars/${req.file.filename}`;
   	  try {
   	  	const oldData = await pool.query('SELECT avatar_url FROM users WHERE id = $1', [userId]);
   	  	const oldAvatarPath = oldData.rows[0]?.avatar_url;
-  	  	if (oldAvatarPath) {
-  	  	  const localPath = path.join('/var/www/osace-uploads/', oldAvatarPath.replace('/uploads/', ''));
-  	  	  fs.unlink(localPath, (err) => {
-  	  	  	if (err) console.error(`Eroare la ștergerea avatarului vechi (${localPath}):`, err.message);
-  	  	  	else console.log(`Avatarul vechi (${localPath}) a fost șters.`);
-  	  	  });
-  	  	}
   	  	const result = await pool.query(
   	  	  'UPDATE users SET avatar_url = $1 WHERE id = $2 RETURNING avatar_url',
   	  	  [avatarUrlPath, userId]
   	  	);
+  	  	if (oldAvatarPath && oldAvatarPath.includes('/uploads/avatars/')) {
+  	  	  const oldFilename = path.basename(oldAvatarPath.split('?')[0]);
+  	  	  const localPath = path.join(UPLOAD_DIRECTORY, 'avatars', oldFilename);
+  	  	  if (localPath !== req.file.path) {
+  	  	  	safeUnlink(localPath);
+  	  	  }
+  	  	}
   	  	const newAvatarUrl = result.rows[0].avatar_url;
-		checkBadgesOnAvatarUpload(userId, pool);
+  	  	checkBadgesOnAvatarUpload(userId, pool);
   	  	res.status(200).json({ 
   	  	  message: 'Avatar încărcat cu succes!',
   	  	  avatar_url: newAvatarUrl 
   	  	});
   	  } catch (error) {
+  	  	safeUnlink(req.file.path);
   	  	console.error('Eroare la salvarea avatarului în DB:', error);
   	  	res.status(500).json({ error: 'Eroare server la actualizarea avatarului.' });
   	  }
@@ -384,6 +422,7 @@ module.exports = (pool, verifyToken) => {
   	  if (deleteResult.rowCount === 0) {
   	  	return res.status(404).json({ error: 'Utilizatorul nu a fost găsit.' });
   	  }
+  	  invalidateUserAuthCache(userId);
   	  console.log(`[DELETE SUCCESS] Utilizatorul ${deleteResult.rows[0].email} (ID: ${userId}) a fost șters.`);
   	  res.status(200).json({ message: 'Contul tău a fost șters cu succes.' });
   	} catch (err) {
@@ -485,7 +524,7 @@ router.get('/:id/badges', verifyToken, async (req, res) => {
           [userId]
         ),
         pool.query(
-          `SELECT b.name, b.description, b.icon_name, ub.earned_at
+          `SELECT b.name, b.description, b.icon_name, ub.earned_at, ub.period_label
            FROM user_badges ub
            JOIN badges b ON b.id = ub.badge_id
            WHERE ub.user_id = $1

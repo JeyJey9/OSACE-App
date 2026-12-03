@@ -5,7 +5,10 @@ const fs = require('fs');
 const crypto = require('crypto');
 
 // Definim locația de bază pentru toate upload-urile
-const UPLOAD_DIRECTORY = '/var/www/osace-uploads';
+const UPLOAD_DIRECTORY = process.env.UPLOAD_DIR || '/var/www/osace-uploads';
+const PRIVATE_UPLOAD_DIRECTORY = process.env.PRIVATE_UPLOAD_DIR || path.join(UPLOAD_DIRECTORY, '.private');
+const STUDENT_IDS_DIR = path.join(PRIVATE_UPLOAD_DIRECTORY, 'student-ids');
+const LEGACY_STUDENT_IDS_DIR = path.join(UPLOAD_DIRECTORY, 'student-ids');
 
 // --- Validare strictă tip fișier ---
 // Verificăm ATÂT extensia fișierului CÂT ȘI MIME type-ul declarat.
@@ -26,20 +29,86 @@ const strictImageFilter = (req, file, cb) => {
   if (ALLOWED_IMAGE_EXTENSIONS.includes(ext) && ALLOWED_IMAGE_MIMETYPES.includes(mime)) {
     cb(null, true);
   } else {
-    cb(new Error(`Tip de fișier nepermis (${ext}). Sunt acceptate doar: ${ALLOWED_IMAGE_EXTENSIONS.join(', ')}`), false);
+    const err = new Error(`Tip de fișier nepermis (${ext}). Sunt acceptate doar: ${ALLOWED_IMAGE_EXTENSIONS.join(', ')}`);
+    err.statusCode = 400;
+    cb(err, false);
   }
 };
+
+/**
+ * Șterge un fișier ignorând ENOENT.
+ */
+function safeUnlink(filePath) {
+  if (!filePath) return;
+  try {
+    fs.unlinkSync(filePath);
+  } catch (err) {
+    if (err.code !== 'ENOENT') {
+      console.error(`[Multer] Eroare la ștergerea fișierului (${filePath}):`, err.message);
+    }
+  }
+}
+
+/**
+ * Verifică semnătura binară (magic bytes) a unei imagini salvate pe disc.
+ * Dacă fișierul nu este o imagine validă (JPEG, PNG, GIF, WebP, HEIC/HEIF),
+ * îl șterge de pe disc și returnează false.
+ */
+function validateImageMagicBytes(filePath) {
+  let fd;
+  try {
+    const buffer = Buffer.alloc(12);
+    fd = fs.openSync(filePath, 'r');
+    const bytesRead = fs.readSync(fd, buffer, 0, 12, 0);
+    if (bytesRead < 4) {
+      safeUnlink(filePath);
+      return false;
+    }
+
+    const isJpeg = bytesRead >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+    const isPng =
+      bytesRead >= 8 &&
+      buffer[0] === 0x89 &&
+      buffer[1] === 0x50 &&
+      buffer[2] === 0x4e &&
+      buffer[3] === 0x47 &&
+      buffer[4] === 0x0d &&
+      buffer[5] === 0x0a &&
+      buffer[6] === 0x1a &&
+      buffer[7] === 0x0a;
+    const isGif = bytesRead >= 4 && buffer.toString('ascii', 0, 4) === 'GIF8';
+    const isWebp =
+      bytesRead >= 12 &&
+      buffer.toString('ascii', 0, 4) === 'RIFF' &&
+      buffer.toString('ascii', 8, 12) === 'WEBP';
+    const isHeic = bytesRead >= 8 && buffer.toString('ascii', 4, 8) === 'ftyp';
+
+    if (isJpeg || isPng || isGif || isWebp || isHeic) {
+      return true;
+    }
+
+    safeUnlink(filePath);
+    return false;
+  } catch (err) {
+    safeUnlink(filePath);
+    return false;
+  } finally {
+    if (fd !== undefined) {
+      try {
+        fs.closeSync(fd);
+      } catch (_) {}
+    }
+  }
+}
 
 // --- Configurare 1: Upload Avatar (pentru Profile) ---
 const avatarStorage = multer.diskStorage({
   destination: (req, file, cb) => {
-    // Salvăm avatarele într-un subfolder dedicat
     const uploadPath = path.join(UPLOAD_DIRECTORY, 'avatars');
     fs.mkdirSync(uploadPath, { recursive: true });
     cb(null, uploadPath);
   },
   filename: (req, file, cb) => {
-    // Asigură-te că verifyToken a rulat înainte pentru a avea req.user
     if (!req.user || !req.user.userId) {
       return cb(new Error('Utilizator neautentificat pentru upload avatar'), null);
     }
@@ -49,8 +118,7 @@ const avatarStorage = multer.diskStorage({
   }
 });
 
-// Exportăm un middleware gata configurat pentru AVATAR
-const uploadAvatar = multer({ 
+const uploadAvatar = multer({
   storage: avatarStorage,
   limits: { fileSize: 2 * 1024 * 1024 }, // 2MB
   fileFilter: strictImageFilter
@@ -59,7 +127,6 @@ const uploadAvatar = multer({
 // --- Configurare 2: Upload Imagini Postări (pentru Posts) ---
 const postStorage = multer.diskStorage({
   destination: (req, file, cb) => {
-    // Salvăm postările într-un subfolder dedicat (nu la rădăcina upload-urilor)
     const uploadPath = path.join(UPLOAD_DIRECTORY, 'posts');
     fs.mkdirSync(uploadPath, { recursive: true });
     cb(null, uploadPath);
@@ -71,19 +138,17 @@ const postStorage = multer.diskStorage({
   }
 });
 
-// Exportăm un middleware gata configurat pentru POSTĂRI
-const uploadPostImages = multer({ 
+const uploadPostImages = multer({
   storage: postStorage,
   limits: { fileSize: 10 * 1024 * 1024 }, // 10MB
   fileFilter: strictImageFilter
 });
 
-// --- Configurare 3: Upload Legitimație Student (pentru Verificare) ---
+// --- Configurare 3: Upload Legitimație Student (pentru Verificare, director privat) ---
 const studentIdStorage = multer.diskStorage({
   destination: (req, file, cb) => {
-    const uploadPath = path.join(UPLOAD_DIRECTORY, 'student-ids');
-    fs.mkdirSync(uploadPath, { recursive: true });
-    cb(null, uploadPath);
+    fs.mkdirSync(STUDENT_IDS_DIR, { recursive: true });
+    cb(null, STUDENT_IDS_DIR);
   },
   filename: (req, file, cb) => {
     if (!req.user || !req.user.userId) {
@@ -102,9 +167,14 @@ const uploadStudentId = multer({
   fileFilter: strictImageFilter
 });
 
-// --- Exportăm toate trei ---
 module.exports = {
   uploadAvatar,
   uploadPostImages,
-  uploadStudentId
-};
+  uploadStudentId,
+  UPLOAD_DIRECTORY,
+  PRIVATE_UPLOAD_DIRECTORY,
+  STUDENT_IDS_DIR,
+  LEGACY_STUDENT_IDS_DIR,
+  validateImageMagicBytes,
+  safeUnlink,
+};

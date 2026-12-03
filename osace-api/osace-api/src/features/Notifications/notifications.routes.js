@@ -7,14 +7,17 @@ module.exports = (pool, verifyToken) => {
   // Traseul nou: /
   router.get('/', verifyToken, async (req, res) => {
     const userId = req.user.userId;
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 100, 1), 200);
+    const offset = Math.max(parseInt(req.query.offset, 10) || 0, 0);
     try {
       const result = await pool.query(
         `SELECT n.id, n.title, n.body, n.created_at, un.is_read, un.id as user_notification_id
          FROM notifications n
          JOIN user_notifications un ON n.id = un.notification_id
          WHERE un.user_id = $1
-         ORDER BY n.created_at DESC`,
-        [userId]
+         ORDER BY n.created_at DESC
+         LIMIT $2 OFFSET $3`,
+        [userId, limit, offset]
       );
       res.json(result.rows);
     } catch (error) {

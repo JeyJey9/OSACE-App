@@ -3,7 +3,29 @@ const router = express.Router();
 const { STATS_QUERY, buildStatsQuery, USER_DETAILS_QUERY } = require('./admin.queries');
 const { logAction } = require('../../utils/auditLog');
 const { getCurrentAcademicYear, parsePeriodParams, getPreviousMonthBounds } = require('../../utils/academicYear');
-const { invalidateUserBadgeCache, awardBadge } = require('../Badge/badge.service');
+const { invalidateUserAuthCache } = require('../../utils/authCache');
+const { sendExpoPush } = require('../../utils/expoPush');
+const {
+  invalidateUserBadgeCache,
+  clearBadgeCache,
+  awardBadge,
+  checkBadgesOnConfirmation,
+  checkAttendanceStatsBadges,
+  checkBadgesOnRoleChange,
+} = require('../Badge/badge.service');
+
+const ALLOWED_PERMISSIONS = new Set([
+  'CAN_CREATE_EVENTS',
+  'CAN_EDIT_EVENTS',
+  'CAN_DELETE_EVENTS',
+  'CAN_SCAN_QR_ANYWHERE',
+  'CAN_MANAGE_PARTICIPANTS',
+  'CAN_MANAGE_EVENT_TEAMS',
+  'CAN_VIEW_ARCHIVE',
+  'CAN_UPLOAD_ARCHIVE',
+  'CAN_DELETE_ARCHIVE',
+  'CAN_MANAGE_ARCHIVE',
+]);
 
 // Primește 'pool', 'axios' și middleware-urile
 module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
@@ -15,22 +37,18 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
   // GET /api/admin/pending-counts - Get consolidated counts of pending requests for badges (Admin/Coordinator)
   router.get('/pending-counts', [verifyToken, verifyManager], async (req, res) => {
     const { role } = req.user;
-    
+
     try {
-      // 1. Hour requests (coordinators only count pending_coordinator; admins count both pending_coordinator and pending_admin)
-      const hourRequestQuery = role === 'coordonator' 
-        ? "SELECT COUNT(*)::int FROM hour_requests WHERE status = 'pending_coordinator'" 
+      const hourRequestQuery = role === 'coordonator'
+        ? "SELECT COUNT(*)::int FROM hour_requests WHERE status = 'pending_coordinator'"
         : "SELECT COUNT(*)::int FROM hour_requests WHERE status IN ('pending_coordinator', 'pending_admin')";
-      
-      // 2. Reported comments (visible to both roles)
+
       const reportsQuery = "SELECT COUNT(*)::int FROM comment_reports WHERE status = 'pending'";
-      
-      // 3. Contribution requests (visible to Admins only)
+
       const contribQuery = role === 'admin'
         ? "SELECT COUNT(*)::int FROM special_contributions WHERE status = 'pending'"
         : "SELECT 0::int";
-        
-      // 4. Student verifications (visible to Admins only)
+
       const verifQuery = role === 'admin'
         ? "SELECT COUNT(*)::int FROM student_id_verifications WHERE status = 'pending'"
         : "SELECT 0::int";
@@ -56,14 +74,13 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
 
   // 1. GET /api/admin/hour-requests - Preluăm cererile (Protejat de verifyManager - Admin/Coordonator)
   router.get('/hour-requests', [verifyToken, verifyManager], async (req, res) => {
-    const { userId, role } = req.user;
-    
+    const { role } = req.user;
+
     try {
-      // Coordonatorii văd cererile abia sosite. Adminii văd toate cererile nesoluționate final (și cele ce așteaptă coordonatorii, și cele ce sunt la admini).
-      const statusFilterSQL = role === 'coordonator' 
-        ? "hr.status = 'pending_coordinator'" 
+      const statusFilterSQL = role === 'coordonator'
+        ? "hr.status = 'pending_coordinator'"
         : "hr.status IN ('pending_coordinator', 'pending_admin')";
-      
+
       const query = `
         SELECT 
           hr.id, hr.request_type, hr.requested_hours, hr.status, hr.created_at,
@@ -77,7 +94,7 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
         WHERE ${statusFilterSQL}
         ORDER BY hr.created_at ASC
       `;
-      
+
       const result = await pool.query(query);
       res.json(result.rows);
     } catch (error) {
@@ -90,69 +107,90 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
   router.post('/hour-requests/:id/approve', [verifyToken, verifyManager], async (req, res) => {
     const { id } = req.params;
     const { userId, role } = req.user;
-    const { approved_hours } = req.body; 
+    const { approved_hours } = req.body || {};
 
-    if (approved_hours === undefined || approved_hours < 0) {
+    const parsedHours = parseFloat(approved_hours);
+    if (approved_hours === undefined || approved_hours === null || isNaN(parsedHours) || parsedHours < 0 || parsedHours > 1000) {
       return res.status(400).json({ error: 'Număr de ore invalid.' });
     }
 
+    const client = await pool.connect();
+    let txOpen = false;
     try {
-      const requestCheck = await pool.query('SELECT * FROM hour_requests WHERE id = $1', [id]);
-      if (requestCheck.rowCount === 0) return res.status(404).json({ error: 'Cerere negăsită.' });
-      
+      await client.query('BEGIN');
+      txOpen = true;
+
+      const requestCheck = await client.query('SELECT * FROM hour_requests WHERE id = $1 FOR UPDATE', [id]);
+      if (requestCheck.rowCount === 0) {
+        await client.query('ROLLBACK');
+        txOpen = false;
+        return res.status(404).json({ error: 'Cerere negăsită.' });
+      }
+
       const request = requestCheck.rows[0];
 
       // Dacă este Coordonator -> Împinge cererea către Admin
       if (role === 'coordonator' && request.status === 'pending_coordinator') {
-        await pool.query(
+        await client.query(
           `UPDATE hour_requests 
            SET status = 'pending_admin', approved_hours = $1, coordinator_id = $2, updated_at = NOW() 
            WHERE id = $3`,
-          [approved_hours, userId, id]
+          [parsedHours, userId, id]
         );
-        await logAction(pool, userId, 'HOUR_REQUEST_COORDINATOR_APPROVE', 'hour_request', parseInt(id), { approved_hours, target_user_id: request.user_id, event_id: request.event_id });
+        await client.query('COMMIT');
+        txOpen = false;
+
+        await logAction(pool, userId, 'HOUR_REQUEST_COORDINATOR_APPROVE', 'hour_request', parseInt(id, 10), {
+          approved_hours: parsedHours,
+          target_user_id: request.user_id,
+          event_id: request.event_id,
+        });
         return res.json({ message: 'Aprobat! Trimis către Admin pentru validarea finală.' });
       }
 
-      // Dacă este Admin -> Aprobă final (indiferent dacă e în pending_coordinator sau pending_admin) și adaugă orele în pontaj
+      // Dacă este Admin -> Aprobă final și adaugă orele în pontaj
       if (role === 'admin' && (request.status === 'pending_admin' || request.status === 'pending_coordinator')) {
-        const client = await pool.connect();
-        try {
-          await client.query('BEGIN'); // Deschidem o tranzacție pe același client pentru siguranță
+        await client.query(
+          `UPDATE hour_requests 
+           SET status = 'approved', approved_hours = $1, admin_id = $2, updated_at = NOW() 
+           WHERE id = $3`,
+          [parsedHours, userId, id]
+        );
 
-          await client.query(
-            `UPDATE hour_requests 
-             SET status = 'approved', approved_hours = $1, admin_id = $2, updated_at = NOW() 
-             WHERE id = $3`,
-            [approved_hours, userId, id]
-          );
+        await client.query(
+          `INSERT INTO event_attendance (user_id, event_id, confirmation_status, awarded_hours, confirmed_at)
+           VALUES ($1, $2, 'attended', $3, NOW())
+           ON CONFLICT (user_id, event_id) 
+           DO UPDATE SET 
+             confirmation_status = 'attended', 
+             awarded_hours = COALESCE(event_attendance.awarded_hours, 0) + EXCLUDED.awarded_hours,
+             confirmed_at = NOW()`,
+          [request.user_id, request.event_id, parsedHours]
+        );
 
-          await client.query(
-            `INSERT INTO event_attendance (user_id, event_id, confirmation_status, awarded_hours, confirmed_at)
-             VALUES ($1, $2, 'attended', $3, NOW())
-             ON CONFLICT (user_id, event_id) 
-             DO UPDATE SET 
-               confirmation_status = 'attended', 
-               awarded_hours = event_attendance.awarded_hours + EXCLUDED.awarded_hours,
-               confirmed_at = NOW()`,
-            [request.user_id, request.event_id, approved_hours]
-          );
+        await client.query('COMMIT');
+        txOpen = false;
 
-          await client.query('COMMIT'); // Salvăm tranzacția
-        } catch (txError) {
-          await client.query('ROLLBACK');
-          throw txError;
-        } finally {
-          client.release();
-        }
-        await logAction(pool, userId, 'HOUR_REQUEST_ADMIN_APPROVE', 'hour_request', parseInt(id), { approved_hours, target_user_id: request.user_id, event_id: request.event_id });
+        checkBadgesOnConfirmation(request.user_id, request.event_id, pool).catch(() => {});
+        await logAction(pool, userId, 'HOUR_REQUEST_ADMIN_APPROVE', 'hour_request', parseInt(id, 10), {
+          approved_hours: parsedHours,
+          target_user_id: request.user_id,
+          event_id: request.event_id,
+        });
         return res.json({ message: 'Aprobare finală realizată! Orele au fost adăugate voluntarului.' });
       }
 
-      res.status(400).json({ error: 'Nu poți aproba această cerere din stadiul curent.' });
+      await client.query('ROLLBACK');
+      txOpen = false;
+      return res.status(400).json({ error: 'Nu poți aproba această cerere din stadiul curent.' });
     } catch (error) {
+      if (txOpen) {
+        await client.query('ROLLBACK').catch(() => {});
+      }
       console.error('Eroare la aprobare:', error);
       res.status(500).json({ error: 'Eroare server.' });
+    } finally {
+      client.release();
     }
   });
 
@@ -162,35 +200,50 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
     const { userId, role } = req.user;
 
     try {
-      await pool.query(
+      const allowedStatuses = role === 'coordonator'
+        ? ['pending_coordinator']
+        : ['pending_coordinator', 'pending_admin'];
+
+      const upd = await pool.query(
         `UPDATE hour_requests 
          SET status = 'rejected', updated_at = NOW(),
-         coordinator_id = CASE WHEN $1 = 'coordonator' THEN $2 ELSE coordinator_id END,
-         admin_id = CASE WHEN $1 = 'admin' THEN $2 ELSE admin_id END
-         WHERE id = $3`,
-        [role, userId, id]
+             coordinator_id = CASE WHEN $1 = 'coordonator' THEN $2 ELSE coordinator_id END,
+             admin_id = CASE WHEN $1 = 'admin' THEN $2 ELSE admin_id END
+         WHERE id = $3 AND status = ANY($4::text[])`,
+        [role, userId, id, allowedStatuses]
       );
-      await logAction(pool, userId, 'HOUR_REQUEST_REJECT', 'hour_request', parseInt(id), {});
+      if (upd.rowCount === 0) {
+        return res.status(404).json({ error: 'Cerere negăsită sau deja procesată.' });
+      }
+      await logAction(pool, userId, 'HOUR_REQUEST_REJECT', 'hour_request', parseInt(id, 10), {});
       res.json({ message: 'Cererea a fost respinsă.' });
     } catch (error) {
       console.error('Eroare la respingere:', error);
       res.status(500).json({ error: 'Eroare server.' });
     }
   });
+
   // ==========================================
   // ▼▼▼ RUTE CONTRIBUȚII SPECIALE ▼▼▼
   // ==========================================
-  
+
   router.post('/contributions', [verifyToken, verifyManager], async (req, res) => {
-    const { userIds, title, description, awarded_hours, event_id } = req.body;
+    const { userIds, title, description, awarded_hours, event_id } = req.body || {};
     const { userId } = req.user;
 
-    if (!userIds || !Array.isArray(userIds) || userIds.length === 0 || !title || !description || awarded_hours == null) {
+    if (!userIds || !Array.isArray(userIds) || userIds.length === 0 || typeof title !== 'string' || typeof description !== 'string' || awarded_hours == null) {
       return res.status(400).json({ error: 'Toate câmpurile sunt obligatorii și trebuie selectat cel puțin un voluntar.' });
     }
-    // Sanitizare input
+    const parsedHours = parseFloat(awarded_hours);
+    if (isNaN(parsedHours) || parsedHours <= 0 || parsedHours > 1000) {
+      return res.status(400).json({ error: 'Numărul de ore trebuie să fie între 0 și 1000.' });
+    }
+
     const safeTitle = title.trim().substring(0, 200);
     const safeDesc = description.trim().substring(0, 2000);
+    if (!safeTitle || !safeDesc) {
+      return res.status(400).json({ error: 'Titlul și descrierea nu pot fi goale.' });
+    }
 
     const client = await pool.connect();
     try {
@@ -199,7 +252,7 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
         await client.query(
           `INSERT INTO special_contributions (user_id, coordinator_id, title, description, awarded_hours, event_id, status)
            VALUES ($1, $2, $3, $4, $5, $6, 'pending')`,
-          [uid, userId, safeTitle, safeDesc, awarded_hours, event_id || null]
+          [uid, userId, safeTitle, safeDesc, parsedHours, event_id || null]
         );
       }
       await client.query('COMMIT');
@@ -237,29 +290,48 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
     const { userId } = req.user;
 
     const client = await pool.connect();
+    let txOpen = false;
     try {
       await client.query('BEGIN');
-      
-      const check = await client.query('SELECT status FROM special_contributions WHERE id = $1', [id]);
-      if (check.rowCount === 0) throw new Error('Not found');
-      if (check.rows[0].status !== 'pending') throw new Error('Not pending');
+      txOpen = true;
 
-      const contribData = await client.query('SELECT user_id, title, awarded_hours FROM special_contributions WHERE id = $1', [id]);
+      const check = await client.query(
+        'SELECT id, user_id, title, awarded_hours, status FROM special_contributions WHERE id = $1 FOR UPDATE',
+        [id]
+      );
+      if (check.rowCount === 0) {
+        await client.query('ROLLBACK');
+        txOpen = false;
+        return res.status(404).json({ error: 'Contribuția nu a fost găsită.' });
+      }
+      const c = check.rows[0];
+      if (c.status !== 'pending') {
+        await client.query('ROLLBACK');
+        txOpen = false;
+        return res.status(400).json({ error: 'Contribuția a fost deja procesată.' });
+      }
+
       await client.query(
         `UPDATE special_contributions 
          SET status = 'approved', admin_id = $1, updated_at = NOW() 
          WHERE id = $2`,
         [userId, id]
       );
-      
+
       await client.query('COMMIT');
-      if (contribData.rowCount > 0) {
-        const c = contribData.rows[0];
-        await logAction(pool, userId, 'CONTRIBUTION_APPROVE', 'special_contribution', parseInt(id), { target_user_id: c.user_id, title: c.title, awarded_hours: c.awarded_hours });
-      }
+      txOpen = false;
+
+      checkAttendanceStatsBadges(c.user_id, pool).catch(() => {});
+      await logAction(pool, userId, 'CONTRIBUTION_APPROVE', 'special_contribution', parseInt(id, 10), {
+        target_user_id: c.user_id,
+        title: c.title,
+        awarded_hours: c.awarded_hours,
+      });
       res.json({ message: 'Contribuție aprobată cu succes!' });
     } catch (error) {
-      await client.query('ROLLBACK');
+      if (txOpen) {
+        await client.query('ROLLBACK').catch(() => {});
+      }
       console.error('Eroare la aprobarea contribuției:', error);
       res.status(500).json({ error: 'Eroare server.' });
     } finally {
@@ -272,13 +344,16 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
     const { userId } = req.user;
 
     try {
-      await pool.query(
+      const upd = await pool.query(
         `UPDATE special_contributions 
          SET status = 'rejected', admin_id = $1, updated_at = NOW() 
-         WHERE id = $2`,
+         WHERE id = $2 AND status = 'pending'`,
         [userId, id]
       );
-      await logAction(pool, userId, 'CONTRIBUTION_REJECT', 'special_contribution', parseInt(id), {});
+      if (upd.rowCount === 0) {
+        return res.status(404).json({ error: 'Contribuția nu a fost găsită sau a fost deja procesată.' });
+      }
+      await logAction(pool, userId, 'CONTRIBUTION_REJECT', 'special_contribution', parseInt(id, 10), {});
       res.json({ message: 'Contribuție respinsă.' });
     } catch (error) {
       console.error('Eroare la respingerea contribuției:', error);
@@ -308,10 +383,14 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
 
   router.put('/contributions/:id', [verifyToken, verifyAdmin], async (req, res) => {
     const { id } = req.params;
-    const { title, description, awarded_hours, event_id } = req.body;
+    const { title, description, awarded_hours, event_id } = req.body || {};
 
-    if (!title || !description || awarded_hours == null) {
+    if (typeof title !== 'string' || typeof description !== 'string' || awarded_hours == null) {
       return res.status(400).json({ error: 'Titlul, descrierea și orele sunt obligatorii.' });
+    }
+    const parsedHours = parseFloat(awarded_hours);
+    if (isNaN(parsedHours) || parsedHours < 0 || parsedHours > 1000) {
+      return res.status(400).json({ error: 'Număr de ore invalid (0 - 1000).' });
     }
 
     try {
@@ -319,13 +398,16 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
         `UPDATE special_contributions 
          SET title = $1, description = $2, awarded_hours = $3, event_id = $4, updated_at = NOW() 
          WHERE id = $5 RETURNING *`,
-        [title, description, awarded_hours, event_id || null, id]
+        [title.trim().substring(0, 200), description.trim().substring(0, 2000), parsedHours, event_id || null, id]
       );
 
       if (updated.rowCount === 0) {
         return res.status(404).json({ error: 'Contribuția nu a fost găsită.' });
       }
 
+      await logAction(pool, req.user.userId, 'CONTRIBUTION_UPDATE', 'special_contribution', parseInt(id, 10), {
+        awarded_hours: parsedHours,
+      });
       res.json({ message: 'Contribuția a fost actualizată.', contribution: updated.rows[0] });
     } catch (error) {
       console.error('Eroare la editarea contribuției:', error);
@@ -353,98 +435,97 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
   // ▲▲▲ SFÂRȘIT RUTE CONTRIBUȚII SPECIALE ▲▲▲
   // ==========================================
 
-
   // Traseul: /api/admin/notifications/send-all
   router.post('/notifications/send-all', [verifyToken, verifyAdmin], async (req, res) => {
-  const { title, message, roles } = req.body; 
-  if (!title || !message) {
-    return res.status(400).json({ error: 'Titlul și mesajul sunt obligatorii.' });
-  }
-  // Sanitizare input
-  const safeTitle = title.trim().substring(0, 200);
-  const safeMessage = message.trim().substring(0, 2000);
-  if (!roles || !Array.isArray(roles) || roles.length === 0) {
-    return res.status(400).json({ error: 'Trebuie selectat cel puțin un rol țintă.' });
-  }
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const notificationResult = await client.query('INSERT INTO notifications (title, body) VALUES ($1, $2) RETURNING id', [safeTitle, safeMessage]);
-    const newNotificationId = notificationResult.rows[0].id;
-    const usersQuery = `
-      SELECT u.id, pt.token 
-      FROM users u
-      LEFT JOIN push_tokens pt ON u.id = pt.user_id 
-      WHERE u.role = ANY($1::text[])
-    `;
-    const usersResult = await client.query(usersQuery, [roles]); 
-    if (usersResult.rows.length === 0) {
-      await client.query('COMMIT'); 
-      return res.status(200).json({ message: 'Notificare salvată, dar nu au fost găsiți utilizatori în grupurile selectate.' });
+    const { title, message, roles } = req.body || {};
+    if (typeof title !== 'string' || typeof message !== 'string' || !title.trim() || !message.trim()) {
+      return res.status(400).json({ error: 'Titlul și mesajul sunt obligatorii.' });
     }
-    const userIds = [...new Set(usersResult.rows.map(user => user.id))];
-    // Parameterized batch insert to prevent SQL injection
-    const placeholders = userIds.map((_, i) => `($${i * 2 + 1}, $${i * 2 + 2})`).join(', ');
-    const flatParams = userIds.flatMap(id => [id, newNotificationId]);
-    await client.query(`INSERT INTO user_notifications (user_id, notification_id) VALUES ${placeholders} ON CONFLICT DO NOTHING`, flatParams);
-    const pushTokens = usersResult.rows.filter(user => user.token).map(user => user.token);
-    if (pushTokens.length > 0) {
-      const expoMessage = { to: pushTokens, sound: 'default', title: safeTitle, body: safeMessage, data: { _displayInForeground: true } };
-      try {
-        console.log(`[Push Notify] Se trimit ${pushTokens.length} notificări către rolurile: ${roles.join(', ')}`);
-        console.log(`[Push Notify] Tokenuri:`, JSON.stringify(pushTokens));
-        const expoResponse = await axios.post('https://api.expo.dev/v2/push/send', expoMessage, {
-          headers: { 
-            'Accept': 'application/json', 
-            'Accept-encoding': 'gzip, deflate', 
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${process.env.EXPO_ACCESS_TOKEN}`
-          }
-        });
-        console.log(`[Push Notify] Răspuns Expo API:`, JSON.stringify(expoResponse.data, null, 2));
-      } catch (expoError) {
-        console.error('--- EROARE CRITICĂ EXPO API ---');
-        if (expoError.response) {
-          console.error('Status:', expoError.response.status);
-          console.dir(expoError.response.data, { depth: null }); 
-        } else {
-          console.error('Eroare rețea/Axios:', expoError.message);
-        }
+    const safeTitle = title.trim().substring(0, 200);
+    const safeMessage = message.trim().substring(0, 2000);
+    if (!roles || !Array.isArray(roles) || roles.length === 0) {
+      return res.status(400).json({ error: 'Trebuie selectat cel puțin un rol țintă.' });
+    }
+
+    let newNotificationId = null;
+    let pushTokens = [];
+
+    const client = await pool.connect();
+    let txOpen = false;
+    try {
+      await client.query('BEGIN');
+      txOpen = true;
+
+      const notificationResult = await client.query('INSERT INTO notifications (title, body) VALUES ($1, $2) RETURNING id', [safeTitle, safeMessage]);
+      newNotificationId = notificationResult.rows[0].id;
+      const usersQuery = `
+        SELECT u.id, pt.token 
+        FROM users u
+        LEFT JOIN push_tokens pt ON u.id = pt.user_id 
+        WHERE u.role = ANY($1::text[])
+      `;
+      const usersResult = await client.query(usersQuery, [roles]);
+      if (usersResult.rows.length === 0) {
+        await client.query('COMMIT');
+        txOpen = false;
+        return res.status(200).json({ message: 'Notificare salvată, dar nu au fost găsiți utilizatori în grupurile selectate.' });
       }
+      const userIds = [...new Set(usersResult.rows.map(user => user.id))];
+      const placeholders = userIds.map((_, i) => `($${i * 2 + 1}, $${i * 2 + 2})`).join(', ');
+      const flatParams = userIds.flatMap(id => [id, newNotificationId]);
+      await client.query(`INSERT INTO user_notifications (user_id, notification_id) VALUES ${placeholders} ON CONFLICT DO NOTHING`, flatParams);
+      pushTokens = [...new Set(usersResult.rows.filter(user => user.token).map(user => user.token))];
+
+      await client.query('COMMIT');
+      txOpen = false;
+    } catch (error) {
+      if (txOpen) {
+        await client.query('ROLLBACK').catch(() => {});
+      }
+      console.error('Eroare la trimiterea notificărilor (tranzacție):', error);
+      return res.status(500).json({ error: 'Eroare server la trimiterea notificărilor.' });
+    } finally {
+      client.release();
     }
-    await client.query('COMMIT');
-    await logAction(pool, req.user.userId, 'NOTIFICATION_SEND', 'notification', newNotificationId, { title, roles, recipient_count: pushTokens.length });
-    res.status(200).json({ message: `Notificare salvată și trimisă către ${pushTokens.length} dispozitive.` });
-  } catch (error) {
-    await client.query('ROLLBACK');
-    console.error('Eroare la trimiterea notificărilor (tranzacție):', error);
-    res.status(500).json({ error: 'Eroare server la trimiterea notificărilor.' });
-  } finally {
-    client.release();
-  }
-});
+
+    if (pushTokens.length > 0) {
+      console.log(`[Push Notify] Se trimit ${pushTokens.length} notificări către rolurile: ${roles.join(', ')}`);
+      await sendExpoPush(pushTokens, {
+        title: safeTitle,
+        body: safeMessage,
+        data: { _displayInForeground: true },
+      });
+    }
+
+    await logAction(pool, req.user.userId, 'NOTIFICATION_SEND', 'notification', newNotificationId, {
+      title: safeTitle,
+      roles,
+      recipient_count: pushTokens.length,
+    });
+    return res.status(200).json({ message: `Notificare salvată și trimisă către ${pushTokens.length} dispozitive.` });
+  });
 
   // Traseul: /api/admin/users
   router.get('/users', [verifyToken, verifyAdmin], async (req, res) => {
     try {
       const year = getCurrentAcademicYear();
       const usersResult = await pool.query(
-       `SELECT u.id, u.display_name, u.first_name, u.last_name, u.email, u.role, u.avatar_url, u.created_at, u.student_verification_status,
-               (
-                 (SELECT COALESCE(SUM(ea.awarded_hours), 0) 
-                  FROM event_attendance ea 
-                  JOIN events e ON ea.event_id = e.id
-                  WHERE ea.user_id = u.id AND ea.confirmation_status = 'attended'
-                    AND e.start_time >= $1 AND e.start_time < $2) +
-                 (SELECT COALESCE(SUM(sc.awarded_hours), 0) 
-                  FROM special_contributions sc 
-                  WHERE sc.user_id = u.id AND sc.status = 'approved'
-                    AND sc.created_at >= $1 AND sc.created_at < $2)
-               ) AS total_hours
-        FROM users u
-        ORDER BY u.last_name ASC;`,
+        `SELECT u.id, u.display_name, u.first_name, u.last_name, u.email, u.role, u.avatar_url, u.created_at, u.student_verification_status,
+                (
+                  (SELECT COALESCE(SUM(COALESCE(ea.awarded_hours, e.duration_hours, 0)), 0) 
+                   FROM event_attendance ea 
+                   JOIN events e ON ea.event_id = e.id
+                   WHERE ea.user_id = u.id AND ea.confirmation_status = 'attended'
+                     AND e.start_time >= $1 AND e.start_time < $2) +
+                  (SELECT COALESCE(SUM(sc.awarded_hours), 0) 
+                   FROM special_contributions sc 
+                   WHERE sc.user_id = u.id AND sc.status = 'approved'
+                     AND sc.created_at >= $1 AND sc.created_at < $2)
+                ) AS total_hours
+         FROM users u
+         ORDER BY u.last_name ASC;`,
         [year.start, year.end]
-    );
+      );
       res.json(usersResult.rows);
     } catch (error) {
       console.error('Eroare la preluarea listei de utilizatori:', error);
@@ -457,22 +538,22 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
     try {
       const year = getCurrentAcademicYear();
       const usersResult = await pool.query(
-       `SELECT u.id, u.display_name, u.first_name, u.last_name, u.email, u.role, u.avatar_url, u.created_at, u.student_verification_status,
-               (
-                 (SELECT COALESCE(SUM(ea.awarded_hours), 0) 
-                  FROM event_attendance ea 
-                  JOIN events e ON ea.event_id = e.id
-                  WHERE ea.user_id = u.id AND ea.confirmation_status = 'attended'
-                    AND e.start_time >= $1 AND e.start_time < $2) +
-                 (SELECT COALESCE(SUM(sc.awarded_hours), 0) 
-                  FROM special_contributions sc 
-                  WHERE sc.user_id = u.id AND sc.status = 'approved'
-                    AND sc.created_at >= $1 AND sc.created_at < $2)
-               ) AS total_hours
-        FROM users u
-        ORDER BY u.last_name ASC;`,
+        `SELECT u.id, u.display_name, u.first_name, u.last_name, u.email, u.role, u.avatar_url, u.created_at, u.student_verification_status,
+                (
+                  (SELECT COALESCE(SUM(COALESCE(ea.awarded_hours, e.duration_hours, 0)), 0) 
+                   FROM event_attendance ea 
+                   JOIN events e ON ea.event_id = e.id
+                   WHERE ea.user_id = u.id AND ea.confirmation_status = 'attended'
+                     AND e.start_time >= $1 AND e.start_time < $2) +
+                  (SELECT COALESCE(SUM(sc.awarded_hours), 0) 
+                   FROM special_contributions sc 
+                   WHERE sc.user_id = u.id AND sc.status = 'approved'
+                     AND sc.created_at >= $1 AND sc.created_at < $2)
+                ) AS total_hours
+         FROM users u
+         ORDER BY u.last_name ASC;`,
         [year.start, year.end]
-    );
+      );
       res.json(usersResult.rows);
     } catch (error) {
       console.error('Eroare la preluarea listei de utilizatori (managed):', error);
@@ -497,7 +578,9 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
       if (updateResult.rows.length === 0) {
         return res.status(404).json({ error: 'Utilizatorul nu a fost găsit.' });
       }
-      await logAction(pool, adminId, 'USER_ROLE_CHANGE', 'user', parseInt(id), { new_role: newRole, target_name: updateResult.rows[0].display_name });
+      invalidateUserAuthCache(id);
+      checkBadgesOnRoleChange(parseInt(id, 10), newRole, pool).catch(() => {});
+      await logAction(pool, adminId, 'USER_ROLE_CHANGE', 'user', parseInt(id, 10), { new_role: newRole, target_name: updateResult.rows[0].display_name });
       res.status(200).json({ message: 'Rolul a fost actualizat cu succes.', user: updateResult.rows[0] });
     } catch (error) {
       console.error('Eroare la schimbarea rolului:', error);
@@ -508,16 +591,17 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
   // Traseul: /api/admin/users/:id
   router.delete('/users/:id', [verifyToken, verifyAdmin], async (req, res) => {
     const { id } = req.params;
-    const adminId = req.user.userId; 
+    const adminId = req.user.userId;
     try {
-      if (parseInt(id) === adminId) {
+      if (parseInt(id, 10) === adminId) {
         return res.status(403).json({ error: 'Nu poți șterge propriul cont.' });
       }
       const deleteResult = await pool.query('DELETE FROM users WHERE id = $1 RETURNING *', [id]);
       if (deleteResult.rows.length === 0) {
         return res.status(404).json({ error: 'Utilizatorul nu a fost găsit.' });
       }
-      await logAction(pool, adminId, 'USER_DELETE', 'user', parseInt(id), { deleted_email: deleteResult.rows[0].email, deleted_name: deleteResult.rows[0].display_name });
+      invalidateUserAuthCache(id);
+      await logAction(pool, adminId, 'USER_DELETE', 'user', parseInt(id, 10), { deleted_email: deleteResult.rows[0].email, deleted_name: deleteResult.rows[0].display_name });
       res.status(200).json({ message: 'Utilizatorul a fost șters cu succes.' });
     } catch (error) {
       console.error('Eroare la ștergere utilizator:', error);
@@ -559,7 +643,7 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
     let whereClauses = [];
 
     if (search) {
-      queryParams.push(`%${search}%`); 
+      queryParams.push(`%${search}%`);
       whereClauses.push(`title ILIKE $${queryParams.length}`);
     }
 
@@ -598,7 +682,7 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
 
   // Traseu: GET /api/admin/users/:id/details
   router.get('/users/:id/details', [verifyToken, verifyManager], async (req, res) => {
-    const { id } = req.params; 
+    const { id } = req.params;
     if (isNaN(id)) {
       return res.status(400).json({ error: 'ID utilizator invalid.' });
     }
@@ -617,7 +701,7 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
   });
 
   // --- RUTE CRUD PENTRU ADMIN BADGES ---
-  
+
   router.post('/badges', [verifyToken, verifyAdmin], async (req, res) => {
     const { name, description, icon_name, key, rule_type, rule_value } = req.body;
     if (!name || !description || !icon_name || !key) {
@@ -632,7 +716,7 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
       );
       res.status(201).json(newBadge.rows[0]);
     } catch (err) {
-      if (err.code === '23505') { 
+      if (err.code === '23505') {
         return res.status(409).json({ error: `Cheia (key) '${key}' există deja.` });
       }
       console.error('Eroare la crearea badge-ului:', err);
@@ -652,7 +736,7 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
 
   router.put('/badges/:id', [verifyToken, verifyAdmin], async (req, res) => {
     const { id } = req.params;
-    const { name, description, icon_name, rule_type, rule_value } = req.body; 
+    const { name, description, icon_name, rule_type, rule_value } = req.body;
 
     if (!name || !description || !icon_name) {
       return res.status(400).json({ error: 'Câmpurile (name, description, icon_name) sunt obligatorii.' });
@@ -685,11 +769,12 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
       if (deleteResult.rows.length === 0) {
         return res.status(404).json({ error: 'Badge-ul nu a fost găsit.' });
       }
+      clearBadgeCache();
       res.status(200).json({ message: `Badge-ul '${deleteResult.rows[0].name}' a fost șters.` });
     } catch (err) {
-      if (err.code === '23503') { 
-        return res.status(409).json({ 
-          error: 'Acest badge nu poate fi șters deoarece este deja deținut de utilizatori.' 
+      if (err.code === '23503') {
+        return res.status(409).json({
+          error: 'Acest badge nu poate fi șters deoarece este deja deținut de utilizatori.'
         });
       }
       console.error(`Eroare la ștergerea badge-ului ${id}:`, err);
@@ -702,7 +787,7 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
   router.get('/users/:id/badges', [verifyToken, verifyAdmin], async (req, res) => {
     try {
       const result = await pool.query(`
-        SELECT b.*, ub.earned_at
+        SELECT b.*, ub.earned_at, ub.period_label
         FROM user_badges ub
         JOIN badges b ON ub.badge_id = b.id
         WHERE ub.user_id = $1
@@ -749,7 +834,7 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
         );
       }
       invalidateUserBadgeCache(id);
-      await logAction(pool, req.user.userId, 'BADGE_AWARD_MANUAL', 'user', parseInt(id), { badge_id, period_label: cleanPeriod || null });
+      await logAction(pool, req.user.userId, 'BADGE_AWARD_MANUAL', 'user', parseInt(id, 10), { badge_id, period_label: cleanPeriod || null });
       res.json({ message: 'Badge acordat cu succes.' });
     } catch (error) {
       console.error('Eroare acordare badge manual:', error);
@@ -764,8 +849,8 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
         'DELETE FROM user_badges WHERE user_id = $1 AND badge_id = $2',
         [id, badgeId]
       );
-      invalidateUserBadgeCache(id); // Invalidează cache-ul local pentru acest utilizator
-      await logAction(pool, req.user.userId, 'BADGE_REVOKE_MANUAL', 'user', parseInt(id), { badge_id: badgeId });
+      invalidateUserBadgeCache(id);
+      await logAction(pool, req.user.userId, 'BADGE_REVOKE_MANUAL', 'user', parseInt(id, 10), { badge_id: badgeId });
       res.json({ message: 'Badge revocat cu succes.' });
     } catch (error) {
       console.error('Eroare revocare badge manual:', error);
@@ -788,20 +873,28 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
 
   router.post('/users/:id/permissions/toggle', [verifyToken, verifyAdmin], async (req, res) => {
     const userId = req.params.id;
-    const { permissionKey, isGranted } = req.body;
+    const { permissionKey, isGranted } = req.body || {};
+
+    if (!permissionKey || !ALLOWED_PERMISSIONS.has(permissionKey)) {
+      return res.status(400).json({ error: 'Cheie de permisiune invalidă.' });
+    }
 
     try {
       if (isGranted) {
         await pool.query(
-          'INSERT INTO user_permissions (user_id, permission_key) VALUES ($1, $2) ON CONFLICT DO NOTHING', 
+          'INSERT INTO user_permissions (user_id, permission_key) VALUES ($1, $2) ON CONFLICT DO NOTHING',
           [userId, permissionKey]
         );
       } else {
         await pool.query(
-          'DELETE FROM user_permissions WHERE user_id = $1 AND permission_key = $2', 
+          'DELETE FROM user_permissions WHERE user_id = $1 AND permission_key = $2',
           [userId, permissionKey]
         );
       }
+      await logAction(pool, req.user.userId, 'USER_PERMISSION_TOGGLE', 'user', parseInt(userId, 10), {
+        permission_key: permissionKey,
+        is_granted: !!isGranted,
+      });
       res.json({ message: 'Permisiune actualizată cu succes.' });
     } catch (error) {
       console.error('Eroare actualizare permisiune:', error);
@@ -811,16 +904,17 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
 
   // POST /api/admin/bulk-request-hours (Adăugare manuală ore ca cereri în așteptare)
   router.post('/bulk-request-hours', [verifyToken], async (req, res) => {
-    const { userIds, eventId, hours } = req.body;
+    const { userIds, eventId, hours } = req.body || {};
     const { role } = req.user;
 
-    // Verificăm permisiunile manageriale
     if (role !== 'admin' && role !== 'coordonator') {
       return res.status(403).json({ error: 'Nu ai permisiunea de a crea cereri.' });
     }
 
-    if (!userIds || !Array.isArray(userIds) || userIds.length === 0 || !eventId || !hours) {
-      return res.status(400).json({ error: 'Date incomplete.' });
+    const parsedEventId = parseInt(eventId, 10);
+    const parsedHours = parseFloat(hours);
+    if (!userIds || !Array.isArray(userIds) || userIds.length === 0 || isNaN(parsedEventId) || isNaN(parsedHours) || parsedHours <= 0 || parsedHours > 1000) {
+      return res.status(400).json({ error: 'Date incomplete sau invalide.' });
     }
 
     const client = await pool.connect();
@@ -828,15 +922,18 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
       await client.query('BEGIN');
 
       for (const userId of userIds) {
-        // În loc să acordăm direct, creăm o cerere de tip 'manual' pentru fiecare utilizator selectat
         await client.query(
           `INSERT INTO hour_requests (user_id, event_id, request_type, requested_hours)
            VALUES ($1, $2, 'manual', $3)`,
-          [userId, eventId, hours]
+          [userId, parsedEventId, parsedHours]
         );
       }
 
       await client.query('COMMIT');
+      await logAction(pool, req.user.userId, 'BULK_HOUR_REQUEST_CREATE', 'event', parsedEventId, {
+        count: userIds.length,
+        hours: parsedHours,
+      });
       res.status(200).json({ message: `S-au trimis spre aprobare cererile pentru ${userIds.length} voluntari!` });
     } catch (error) {
       await client.query('ROLLBACK');
@@ -851,7 +948,7 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
   // GET /api/admin/audit-logs (Admin only)
   // ==========================================
   router.get('/audit-logs', [verifyToken, verifyAdmin], async (req, res) => {
-    const page = parseInt(req.query.page) || 1;
+    const page = parseInt(req.query.page, 10) || 1;
     const limit = 50;
     const offset = (page - 1) * limit;
     const { action, actor_id } = req.query;
@@ -868,7 +965,7 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
       whereClauses.push(`al.action IN (${placeholders.join(', ')})`);
     }
     if (actor_id) {
-      params.push(parseInt(actor_id));
+      params.push(parseInt(actor_id, 10));
       whereClauses.push(`al.actor_id = $${params.length}`);
     }
 
@@ -905,9 +1002,9 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
 
       res.json({
         logs: result.rows,
-        total: parseInt(countResult.rows[0].count),
+        total: parseInt(countResult.rows[0].count, 10),
         page,
-        totalPages: Math.ceil(parseInt(countResult.rows[0].count) / limit),
+        totalPages: Math.ceil(parseInt(countResult.rows[0].count, 10) / limit),
       });
     } catch (error) {
       console.error('Eroare la preluarea jurnalelor de audit:', error);
@@ -916,7 +1013,6 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
   });
 
   // --- 11. Gestionare Bannere Informative (Admin Only) ---
-  // GET /api/admin/announcements - listare toate bannerele
   router.get('/announcements', verifyToken, verifyAdmin, async (req, res) => {
     try {
       const result = await pool.query(
@@ -932,7 +1028,6 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
     }
   });
 
-  // PUT /api/admin/announcements/:id - actualizare text și stare banner
   router.put('/announcements/:id', verifyToken, verifyAdmin, async (req, res) => {
     const { id } = req.params;
     const { text, title, isActive } = req.body;
@@ -964,7 +1059,7 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
         [newText, newTitle, newActive, req.user.userId, id]
       );
 
-      console.log(`[ADMIN] User ${req.user.userId} a actualizat bannerul ${id}: active=${newActive}, text="${newText}"`);
+      console.log(`[ADMIN] User ${req.user.userId} a actualizat bannerul ${id}: active=${newActive}`);
       res.json({
         message: 'Banner actualizat cu succes.',
         announcement: updateRes.rows[0],

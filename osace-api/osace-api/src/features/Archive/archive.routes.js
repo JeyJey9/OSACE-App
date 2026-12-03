@@ -20,6 +20,24 @@ const upload = multer({
 
 module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
 
+  // Middleware pre-upload pentru a respinge cererile neautorizate INAINTE de a citi fisierul in RAM
+  const requireArchiveUploadAccess = async (req, res, next) => {
+    try {
+      const { userId, role } = req.user;
+      const canUpload =
+        role === 'admin' ||
+        role === 'coordonator' ||
+        await checkGlobalPermission(pool, userId, role, ARCHIVE_PERMISSIONS.CAN_UPLOAD_ARCHIVE);
+      if (!canUpload) {
+        return res.status(403).json({ error: 'Nu ai permisiunea de a incarca documente in arhiva.' });
+      }
+      next();
+    } catch (err) {
+      console.error('[ArchiveRoute] Error checking upload permission:', err);
+      return res.status(500).json({ error: 'Eroare la verificarea permisiunilor de incarcare.' });
+    }
+  };
+
   // =========================================================================
   // 1. HEALTH & DIAGNOSTICS (Admin & Manager)
   // =========================================================================
@@ -47,17 +65,20 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
         structure,
       });
     } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
       console.error('[ArchiveRoute] Error in /init-structure:', err);
-      return res.status(500).json({ error: err.message || 'Eroare la initializarea structurii de foldere.' });
+      return res.status(500).json({ error: 'Eroare la initializarea structurii de foldere.' });
     }
   });
 
   // =========================================================================
-  // 3. STATISTICI GENERALE ARHIVA (Toti membrii autentificati)
+  // 3. STATISTICI GENERALE ARHIVA (Admin & Manager; datele financiare sunt ascunse pentru non-admin)
   // =========================================================================
-  router.get('/stats', verifyToken, async (req, res) => {
+  router.get('/stats', [verifyToken, verifyManager], async (req, res) => {
     try {
-      const stats = await archiveService.getArchiveStats(pool);
+      const stats = await archiveService.getArchiveStats(pool, req.user.role);
       return res.json(stats);
     } catch (err) {
       console.error('[ArchiveRoute] Error in /stats:', err);
@@ -118,7 +139,7 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
   router.post('/folders', [verifyToken, verifyManager], async (req, res) => {
     try {
       const { userId, role } = req.user;
-      const validation = validateFolderInput(req.body);
+      const validation = validateFolderInput(req.body || {});
       if (!validation.valid) {
         return res.status(400).json({ error: validation.error });
       }
@@ -142,7 +163,7 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
         return res.status(err.statusCode).json({ error: err.message, code: err.code });
       }
       console.error('[ArchiveRoute] Error in POST /folders:', err);
-      return res.status(500).json({ error: err.message || 'Eroare la crearea folderului.' });
+      return res.status(500).json({ error: 'Eroare la crearea folderului.' });
     }
   });
 
@@ -155,13 +176,12 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
     try {
       const { userId, role } = req.user;
       const folderId = parseInt(req.params.id, 10);
-      console.log(`[ArchiveRoute] PUT /folders/${folderId} by user ${userId} (${role}):`, req.body);
 
       if (isNaN(folderId)) {
         return res.status(400).json({ error: 'ID folder invalid.' });
       }
 
-      const { name, category, departmentId } = req.body;
+      const { name, category, departmentId } = req.body || {};
       const updatedFolder = await archiveService.updateFolder(pool, userId, role, folderId, {
         name,
         category,
@@ -177,7 +197,7 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
         return res.status(err.statusCode).json({ error: err.message, code: err.code });
       }
       console.error('[ArchiveRoute] Error in PUT /folders/:id:', err);
-      return res.status(500).json({ error: err.message || 'Eroare la modificarea folderului.' });
+      return res.status(500).json({ error: 'Eroare la modificarea folderului.' });
     }
   });
 
@@ -189,7 +209,6 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
     try {
       const { userId, role } = req.user;
       const folderId = parseInt(req.params.id, 10);
-      console.log(`[ArchiveRoute] DELETE /folders/${folderId} by user ${userId} (${role})`);
 
       if (isNaN(folderId)) {
         return res.status(400).json({ error: 'ID folder invalid.' });
@@ -202,7 +221,7 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
         return res.status(err.statusCode).json({ error: err.message, code: err.code });
       }
       console.error('[ArchiveRoute] Error in DELETE /folders/:id:', err);
-      return res.status(500).json({ error: err.message || 'Eroare la stergerea folderului.' });
+      return res.status(500).json({ error: 'Eroare la stergerea folderului.' });
     }
   });
 
@@ -211,15 +230,9 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
   // POST /api/archive/documents/upload
   // Fields: file, folderId, name, category, departmentId, eventId, academicYear, description, tags
   // =========================================================================
-  router.post('/documents/upload', [verifyToken, upload.single('file')], async (req, res) => {
+  router.post('/documents/upload', [verifyToken, requireArchiveUploadAccess, upload.single('file')], async (req, res) => {
     try {
       const { userId, role } = req.user;
-
-      // Verificam permisiunea generala de upload in arhiva
-      const canUpload = role === 'admin' || role === 'coordonator' || await checkGlobalPermission(pool, userId, role, ARCHIVE_PERMISSIONS.CAN_UPLOAD_ARCHIVE);
-      if (!canUpload) {
-        return res.status(403).json({ error: 'Nu ai permisiunea de a incarca documente in arhiva.' });
-      }
 
       if (!req.file) {
         return res.status(400).json({ error: 'Niciun fisier atasat pentru incarcare.' });
@@ -250,7 +263,7 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
         return res.status(err.statusCode).json({ error: err.message, code: err.code });
       }
       console.error('[ArchiveRoute] Error in POST /documents/upload:', err);
-      return res.status(500).json({ error: err.message || 'Eroare la incarcarea documentului.' });
+      return res.status(500).json({ error: 'Eroare la incarcarea documentului.' });
     }
   });
 
@@ -270,7 +283,6 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
       const clientIp = req.ip || req.connection.remoteAddress;
       const { stream, document } = await archiveService.downloadDocument(pool, userId, role, documentId, clientIp);
 
-      // Setam headere de securitate stricte pentru a preveni atacuri XSS/MIME-sniffing
       const safeFilename = sanitizeFileName(document.name || document.original_name);
       res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(safeFilename)}"`);
       res.setHeader('Content-Type', document.mime_type || 'application/octet-stream');
@@ -298,7 +310,7 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
   });
 
   // =========================================================================
-  // 8B. PREVIZUALIZARE DOCUMENT INLINE
+  // 8B. PREVIZUALIZARE DOCUMENT INLINE (Cu sandbox CSP împotriva scripturilor embedded)
   // GET /api/archive/documents/:id/preview
   // =========================================================================
   router.get('/documents/:id/preview', verifyToken, async (req, res) => {
@@ -320,7 +332,8 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
         res.setHeader('Content-Length', document.size_bytes);
       }
       res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Cache-Control', 'private, max-age=3600');
+      res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline';");
+      res.setHeader('Cache-Control', 'private, no-store, max-age=0');
 
       stream.on('error', (streamErr) => {
         console.error('[ArchiveRoute] Error in preview stream:', streamErr);
@@ -396,7 +409,7 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
         return res.status(err.statusCode).json({ error: err.message, code: err.code });
       }
       console.error(`[ArchiveRoute] Error restoring document ${req.params.id}:`, err);
-      return res.status(500).json({ error: err.message || 'Eroare la restaurarea documentului.' });
+      return res.status(500).json({ error: 'Eroare la restaurarea documentului.' });
     }
   });
 
@@ -416,7 +429,7 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
         return res.status(err.statusCode).json({ error: err.message, code: err.code });
       }
       console.error(`[ArchiveRoute] Error permanent deleting document ${req.params.id}:`, err);
-      return res.status(500).json({ error: err.message || 'Eroare la stergerea definitiva.' });
+      return res.status(500).json({ error: 'Eroare la stergerea definitiva.' });
     }
   });
 
@@ -430,7 +443,7 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
         return res.status(err.statusCode).json({ error: err.message, code: err.code });
       }
       console.error('[ArchiveRoute] Error emptying trash:', err);
-      return res.status(500).json({ error: err.message || 'Eroare la golirea cosului de reciclare.' });
+      return res.status(500).json({ error: 'Eroare la golirea cosului de reciclare.' });
     }
   });
 
@@ -461,7 +474,7 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
     try {
       const { userId, role } = req.user;
       const folderId = parseInt(req.params.id, 10);
-      const { targetUserId, permission } = req.body;
+      const { targetUserId, permission } = req.body || {};
 
       if (isNaN(folderId) || !targetUserId || !permission) {
         return res.status(400).json({ error: 'Date incomplete pentru acordarea permisiunii.' });
@@ -474,7 +487,7 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
         return res.status(err.statusCode).json({ error: err.message, code: err.code });
       }
       console.error('[ArchiveRoute] Error in POST /folders/:id/permissions:', err);
-      return res.status(500).json({ error: err.message || 'Eroare la acordarea permisiunii.' });
+      return res.status(500).json({ error: 'Eroare la acordarea permisiunii.' });
     }
   });
 
@@ -495,7 +508,7 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
         return res.status(err.statusCode).json({ error: err.message, code: err.code });
       }
       console.error('[ArchiveRoute] Error in DELETE /folders/:id/permissions:', err);
-      return res.status(500).json({ error: err.message || 'Eroare la revocarea permisiunii.' });
+      return res.status(500).json({ error: 'Eroare la revocarea permisiunii.' });
     }
   });
 

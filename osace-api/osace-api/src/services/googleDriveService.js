@@ -14,6 +14,10 @@ function ensureDrive() {
   return drive;
 }
 
+function escapeDriveQuery(val) {
+  return String(val ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+}
+
 /**
  * Incarca un fisier mare in Google Drive folosind protocolul Resumable Upload
  * Recomandat si necesar pentru fisiere > 5MB pentru a evita "socket hang up"
@@ -106,9 +110,9 @@ async function findFolder(name, parentFolderId = null) {
   const config = getDriveConfig();
   const targetParent = parentFolderId || config.rootFolderId;
 
-  let query = `mimeType = 'application/vnd.google-apps.folder' and name = '${name.replace(/'/g, "\\'")}' and trashed = false`;
+  let query = `mimeType = 'application/vnd.google-apps.folder' and name = '${escapeDriveQuery(name)}' and trashed = false`;
   if (targetParent) {
-    query += ` and '${targetParent}' in parents`;
+    query += ` and '${escapeDriveQuery(targetParent)}' in parents`;
   }
 
   const response = await drive.files.list({
@@ -330,7 +334,7 @@ async function listFolder(folderId, options = {}) {
   const pageToken = options.pageToken || undefined;
   const orderBy = options.orderBy || 'folder,name';
 
-  const query = `'${targetFolder}' in parents and trashed = false`;
+  const query = `'${escapeDriveQuery(targetFolder)}' in parents and trashed = false`;
 
   const response = await drive.files.list({
     q: query,

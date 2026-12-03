@@ -1,7 +1,5 @@
 // src/services/instagramTokenService.js
 const axios = require('axios');
-const fs = require('fs');
-const path = require('path');
 
 /**
  * Asigură existența tabelei app_settings și sincronizează token-ul inițial din .env dacă este necesar.
@@ -18,6 +16,7 @@ async function initInstagramToken(pool) {
     `);
 
     const envToken = (process.env.INSTAGRAM_ACCESS_TOKEN || '').trim();
+    const forceEnvOverwrite = process.env.INSTAGRAM_FORCE_ENV_TOKEN === 'true';
     const res = await pool.query("SELECT value, updated_at FROM app_settings WHERE key = 'instagram_access_token'");
 
     if (res.rowCount === 0) {
@@ -30,15 +29,15 @@ async function initInstagramToken(pool) {
       }
     } else {
       const dbToken = (res.rows[0].value || '').trim();
-      // Dacă în .env există un token diferit de cel din DB (de ex. adminul a pus manual un token nou în .env), actualizăm DB-ul
-      if (envToken && envToken !== dbToken) {
+      // Suprascriem DB-ul cu .env DOAR dacă administratorul a cerut explicit INSTAGRAM_FORCE_ENV_TOKEN=true;
+      // altfel păstrăm token-ul reînnoit automat din PostgreSQL.
+      if (forceEnvOverwrite && envToken && envToken !== dbToken) {
         await pool.query(
           "UPDATE app_settings SET value = $1, updated_at = NOW() WHERE key = 'instagram_access_token'",
           [envToken]
         );
-        console.log('[IG Token] Token Instagram actualizat în baza de date cu noua valoare din .env.');
+        console.log('[IG Token] Token Instagram actualizat în baza de date cu valoarea forțată din .env.');
       } else if (dbToken) {
-        // Asigurăm că memoria procesului are cel mai recent token
         process.env.INSTAGRAM_ACCESS_TOKEN = dbToken;
       }
     }
@@ -135,8 +134,10 @@ async function refreshInstagramToken(pool, { force = false } = {}) {
     }
 
     const now = Date.now();
-    const updatedTime = updatedAt ? new Date(updatedAt).getTime() : now;
-    const daysSinceRefresh = (now - updatedTime) / (1000 * 60 * 60 * 24);
+    const updatedTime = updatedAt ? new Date(updatedAt).getTime() : null;
+    const daysSinceRefresh = updatedTime !== null
+      ? (now - updatedTime) / (1000 * 60 * 60 * 24)
+      : 999;
 
     // Meta permite reînnoirea doar dacă token-ul este de cel puțin 24 de ore
     if (daysSinceRefresh < 1) {
@@ -177,7 +178,7 @@ async function refreshInstagramToken(pool, { force = false } = {}) {
       const expiresInSec = response.data.expires_in || 5184000;
       const expiresInDays = Math.round(expiresInSec / 86400);
 
-      // 1. Salvăm în baza de date
+      // 1. Salvăm în baza de date (sursa unică de adevăr între restarturi)
       if (pool) {
         await pool.query(
           `INSERT INTO app_settings (key, value, updated_at)
@@ -189,21 +190,6 @@ async function refreshInstagramToken(pool, { force = false } = {}) {
 
       // 2. Actualizăm în memoria procesului curent
       process.env.INSTAGRAM_ACCESS_TOKEN = newToken;
-
-      // 3. Actualizăm fișierul .env de pe disc (dacă este accesibil)
-      try {
-        const envPath = path.resolve(process.cwd(), '.env');
-        if (fs.existsSync(envPath)) {
-          let envContent = fs.readFileSync(envPath, 'utf8');
-          if (envContent.includes('INSTAGRAM_ACCESS_TOKEN=')) {
-            envContent = envContent.replace(/INSTAGRAM_ACCESS_TOKEN=.*/g, `INSTAGRAM_ACCESS_TOKEN=${newToken}`);
-            fs.writeFileSync(envPath, envContent, 'utf8');
-            console.log('[IG Token Refresh] Fișierul .env a fost sincronizat cu noul token.');
-          }
-        }
-      } catch (fsErr) {
-        console.warn('[IG Token Refresh] Fișierul .env nu a putut fi actualizat pe disc:', fsErr.message);
-      }
 
       console.log(`[IG Token Refresh] Succes! Token-ul Instagram a fost prelungit cu încă ~${expiresInDays} zile.`);
       return {

@@ -2,11 +2,120 @@ const express = require('express');
 const router = express.Router();
 const path = require('path');
 const fs = require('fs');
-const axios = require('axios');
-const { uploadStudentId } = require('../../config/multer');
+const crypto = require('crypto');
+const jwt = require('jsonwebtoken');
+const {
+  uploadStudentId,
+  STUDENT_IDS_DIR,
+  LEGACY_STUDENT_IDS_DIR,
+  validateImageMagicBytes,
+  safeUnlink,
+} = require('../../config/multer');
 const { logAction } = require('../../utils/auditLog');
+const { getUserAuthState } = require('../../utils/authCache');
+const { sendExpoPush } = require('../../utils/expoPush');
+
+function getStudentIdSigningSecret() {
+  return `${process.env.JWT_SECRET}:student-id-img`;
+}
+
+function extractSafeFilename(imageUrlOrFilename) {
+  if (!imageUrlOrFilename || typeof imageUrlOrFilename !== 'string') return null;
+  const clean = imageUrlOrFilename.split('?')[0];
+  const base = path.basename(clean);
+  if (!base || !/^[a-zA-Z0-9._-]+$/.test(base)) return null;
+  return base;
+}
+
+function signStudentIdUrl(imageUrlOrFilename, ttlSeconds = 900) {
+  const filename = extractSafeFilename(imageUrlOrFilename);
+  if (!filename) return null;
+  const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
+  const sig = crypto
+    .createHmac('sha256', getStudentIdSigningSecret())
+    .update(`${filename}:${exp}`)
+    .digest('hex');
+  return `/api/verification/image/${encodeURIComponent(filename)}?exp=${exp}&sig=${sig}`;
+}
+
+function verifySignedQuery(filename, exp, sig) {
+  const expNum = parseInt(exp, 10);
+  if (isNaN(expNum) || expNum < Math.floor(Date.now() / 1000)) return false;
+  if (typeof sig !== 'string' || !/^[0-9a-f]{64}$/i.test(sig)) return false;
+
+  const expected = crypto
+    .createHmac('sha256', getStudentIdSigningSecret())
+    .update(`${filename}:${expNum}`)
+    .digest('hex');
+
+  return crypto.timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(sig.toLowerCase(), 'hex'));
+}
+
+function resolveStudentIdPath(filename) {
+  const privatePath = path.join(STUDENT_IDS_DIR, filename);
+  if (fs.existsSync(privatePath)) return privatePath;
+  const legacyPath = path.join(LEGACY_STUDENT_IDS_DIR, filename);
+  if (fs.existsSync(legacyPath)) return legacyPath;
+  return null;
+}
+
+function deleteStudentIdFile(imageUrlOrFilename) {
+  const filename = extractSafeFilename(imageUrlOrFilename);
+  if (!filename) return;
+  safeUnlink(path.join(STUDENT_IDS_DIR, filename));
+  safeUnlink(path.join(LEGACY_STUDENT_IDS_DIR, filename));
+}
 
 module.exports = (pool, verifyToken, verifyAdmin) => {
+
+  // ─────────────────────────────────────────────
+  // GET /api/verification/image/:filename
+  // Servește imaginea legitimației DOAR pentru Admin JWT sau URL semnat temporar HMAC-SHA256
+  // ─────────────────────────────────────────────
+  router.get('/image/:filename', async (req, res) => {
+    const rawParam = req.params.filename || '';
+    const filename = extractSafeFilename(rawParam);
+    if (!filename || filename !== rawParam) {
+      return res.status(400).json({ error: 'Nume fișier invalid.' });
+    }
+
+    let authorized = false;
+
+    if (req.query.exp && req.query.sig) {
+      authorized = verifySignedQuery(filename, req.query.exp, req.query.sig);
+    }
+
+    if (!authorized) {
+      const authHeader = req.headers['authorization'];
+      const token = authHeader && authHeader.split(' ')[1];
+      if (token) {
+        try {
+          const payload = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
+          const dbUser = await getUserAuthState(pool, payload.userId);
+          if (dbUser && dbUser.role === 'admin') {
+            const dbVersion = dbUser.token_version || 1;
+            const versionOk = payload.tv !== undefined ? payload.tv === dbVersion : dbVersion === 1;
+            if (versionOk) authorized = true;
+          }
+        } catch (_) {}
+      }
+    }
+
+    if (!authorized) {
+      return res.status(403).json({ error: 'Acces interzis sau link expirat.' });
+    }
+
+    const filePath = resolveStudentIdPath(filename);
+    if (!filePath) {
+      return res.status(404).json({ error: 'Imagine negăsită.' });
+    }
+
+    res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    return res.sendFile(path.resolve(filePath), { dotfiles: 'allow' });
+  });
 
   // ─────────────────────────────────────────────
   // GET /api/verification/my-status
@@ -20,10 +129,9 @@ module.exports = (pool, verifyToken, verifyAdmin) => {
         [userId]
       );
       if (userResult.rows.length === 0) return res.status(404).json({ error: 'Utilizator negăsit.' });
-      
+
       const status = userResult.rows[0].student_verification_status;
-      
-      // If rejected, find the most recent rejection reason and reviewer info
+
       let rejection_reason = null;
       let reviewed_at = null;
       let rejected_by = null;
@@ -47,7 +155,7 @@ module.exports = (pool, verifyToken, verifyAdmin) => {
           reviewer_avatar_url = row.reviewer_avatar_url || null;
         }
       }
-      
+
       res.json({ status, rejection_reason, reviewed_at, rejected_by, reviewer_avatar_url });
     } catch (error) {
       console.error('[Verification] Eroare la preluarea statusului:', error);
@@ -67,40 +175,68 @@ module.exports = (pool, verifyToken, verifyAdmin) => {
         return res.status(400).json({ error: 'Niciun fișier încărcat sau format invalid (doar imagini sub 10MB).' });
       }
 
-      const userId = req.user.userId;
-      const imageUrlPath = `/uploads/student-ids/${req.file.filename}`;
+      if (!validateImageMagicBytes(req.file.path)) {
+        return res.status(400).json({ error: 'Fișierul încărcat nu este o imagine validă.' });
+      }
 
+      const userId = req.user.userId;
+      const imageUrlPath = `/private/student-ids/${req.file.filename}`;
+
+      const client = await pool.connect();
+      let oldPendingRows = [];
+      let committed = false;
       try {
-        // Remove any prior pending request so only one exists at a time
-        await pool.query(
+        await client.query('BEGIN');
+
+        const oldRes = await client.query(
+          `SELECT image_url FROM student_id_verifications WHERE user_id = $1 AND status = 'pending' FOR UPDATE`,
+          [userId]
+        );
+        oldPendingRows = oldRes.rows;
+
+        await client.query(
           `DELETE FROM student_id_verifications WHERE user_id = $1 AND status = 'pending'`,
           [userId]
         );
 
-        // Insert the new verification request
-        await pool.query(
+        await client.query(
           `INSERT INTO student_id_verifications (user_id, image_url, status)
            VALUES ($1, $2, 'pending')`,
           [userId, imageUrlPath]
         );
 
-        // Update user's overall verification status
-        await pool.query(
+        await client.query(
           `UPDATE users SET student_verification_status = 'pending' WHERE id = $1`,
           [userId]
         );
 
-        res.status(201).json({ message: 'Cererea de verificare a fost trimisă cu succes! Vei fi notificat când este procesată.', status: 'pending' });
+        await client.query('COMMIT');
+        committed = true;
+
+        for (const row of oldPendingRows) {
+          deleteStudentIdFile(row.image_url);
+        }
+
+        res.status(201).json({
+          message: 'Cererea de verificare a fost trimisă cu succes! Vei fi notificat când este procesată.',
+          status: 'pending'
+        });
       } catch (error) {
+        if (!committed) {
+          await client.query('ROLLBACK').catch(() => {});
+          safeUnlink(req.file.path);
+        }
         console.error('[Verification] Eroare la submit:', error);
         res.status(500).json({ error: 'Eroare server la trimiterea cererii.' });
+      } finally {
+        client.release();
       }
     }
   );
 
   // ─────────────────────────────────────────────
   // GET /api/verification/pending  (Admin only)
-  // Returns all pending verification requests with user info
+  // Returns all pending verification requests with short-lived signed image URLs
   // ─────────────────────────────────────────────
   router.get('/pending', [verifyToken, verifyAdmin], async (req, res) => {
     try {
@@ -113,7 +249,11 @@ module.exports = (pool, verifyToken, verifyAdmin) => {
          WHERE siv.status = 'pending'
          ORDER BY siv.created_at ASC`
       );
-      res.json(result.rows);
+      const rows = result.rows.map((row) => ({
+        ...row,
+        image_url: row.image_url ? signStudentIdUrl(row.image_url) : null,
+      }));
+      res.json(rows);
     } catch (error) {
       console.error('[Verification] Eroare la listarea cererilor pending:', error);
       res.status(500).json({ error: 'Eroare server.' });
@@ -128,29 +268,22 @@ module.exports = (pool, verifyToken, verifyAdmin) => {
     const adminId = req.user.userId;
 
     const client = await pool.connect();
+    let txOpen = false;
     try {
       await client.query('BEGIN');
+      txOpen = true;
 
       const check = await client.query(
-        'SELECT * FROM student_id_verifications WHERE id = $1 AND status = $2',
+        'SELECT * FROM student_id_verifications WHERE id = $1 AND status = $2 FOR UPDATE',
         [id, 'pending']
       );
       if (check.rowCount === 0) {
         await client.query('ROLLBACK');
+        txOpen = false;
         return res.status(404).json({ error: 'Cerere negăsită sau deja procesată.' });
       }
 
       const request = check.rows[0];
-
-      // GDPR: Delete the image file from server immediately
-      if (request.image_url) {
-        const UPLOAD_DIRECTORY = '/var/www/osace-uploads';
-        const filename = request.image_url.split('/').pop();
-        const physicalPath = path.join(UPLOAD_DIRECTORY, 'student-ids', filename);
-        if (fs.existsSync(physicalPath)) {
-          try { fs.unlinkSync(physicalPath); } catch(e) { console.error('[Verification] Error deleting image:', e); }
-        }
-      }
 
       // Update verification record (remove image URL)
       await client.query(
@@ -167,8 +300,14 @@ module.exports = (pool, verifyToken, verifyAdmin) => {
       );
 
       await client.query('COMMIT');
+      txOpen = false;
 
-      await logAction(pool, adminId, 'STUDENT_ID_APPROVE', 'student_id_verification', parseInt(id), { target_user_id: request.user_id });
+      // GDPR: Delete the image file from server immediately after DB commit
+      if (request.image_url) {
+        deleteStudentIdFile(request.image_url);
+      }
+
+      await logAction(pool, adminId, 'STUDENT_ID_APPROVE', 'student_id_verification', parseInt(id, 10), { target_user_id: request.user_id });
 
       // Send push notification to the user (if verification_updates preference is enabled)
       try {
@@ -182,28 +321,20 @@ module.exports = (pool, verifyToken, verifyAdmin) => {
           [request.user_id]
         );
         const tokens = tokenResult.rows.map(r => r.token).filter(Boolean);
-        if (tokens.length > 0) {
-          await axios.post('https://api.expo.dev/v2/push/send', {
-            to: tokens,
-            sound: 'default',
-            title: '✅ Cont verificat!',
-            body: 'Legitimația ta de student a fost aprobată. Acum te poți înscrie la activități!',
-            data: { screen: 'NewsFeed' },
-          }, {
-            headers: {
-              'Accept': 'application/json',
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${process.env.EXPO_ACCESS_TOKEN}`
-            }
-          });
-        }
+        await sendExpoPush(tokens, {
+          title: '✅ Cont verificat!',
+          body: 'Legitimația ta de student a fost aprobată. Acum te poți înscrie la activități!',
+          data: { screen: 'NewsFeed' },
+        });
       } catch (pushError) {
         console.error('[Verification] Eroare push notificare aprobare:', pushError.message);
       }
 
       res.json({ message: 'Cont verificat cu succes! Utilizatorul a fost notificat.' });
     } catch (error) {
-      await client.query('ROLLBACK');
+      if (txOpen) {
+        await client.query('ROLLBACK').catch(() => {});
+      }
       console.error('[Verification] Eroare la aprobare:', error);
       res.status(500).json({ error: 'Eroare server la aprobare.' });
     } finally {
@@ -217,43 +348,37 @@ module.exports = (pool, verifyToken, verifyAdmin) => {
   // ─────────────────────────────────────────────
   router.post('/:id/reject', [verifyToken, verifyAdmin], async (req, res) => {
     const { id } = req.params;
-    const { reason } = req.body;
+    const { reason } = req.body || {};
     const adminId = req.user.userId;
 
-    if (!reason || reason.trim().length < 3) {
+    if (typeof reason !== 'string' || reason.trim().length < 3) {
       return res.status(400).json({ error: 'Te rugăm să specifici un motiv de respingere.' });
     }
 
+    const cleanReason = reason.trim();
     const client = await pool.connect();
+    let txOpen = false;
     try {
       await client.query('BEGIN');
+      txOpen = true;
 
       const check = await client.query(
-        'SELECT * FROM student_id_verifications WHERE id = $1 AND status = $2',
+        'SELECT * FROM student_id_verifications WHERE id = $1 AND status = $2 FOR UPDATE',
         [id, 'pending']
       );
       if (check.rowCount === 0) {
         await client.query('ROLLBACK');
+        txOpen = false;
         return res.status(404).json({ error: 'Cerere negăsită sau deja procesată.' });
       }
 
       const request = check.rows[0];
 
-      // GDPR: Delete the image file from server immediately
-      if (request.image_url) {
-        const UPLOAD_DIRECTORY = '/var/www/osace-uploads';
-        const filename = request.image_url.split('/').pop();
-        const physicalPath = path.join(UPLOAD_DIRECTORY, 'student-ids', filename);
-        if (fs.existsSync(physicalPath)) {
-          try { fs.unlinkSync(physicalPath); } catch(e) { console.error('[Verification] Error deleting image:', e); }
-        }
-      }
-
       await client.query(
         `UPDATE student_id_verifications
            SET status = 'rejected', image_url = NULL, rejection_reason = $1, reviewed_by = $2, updated_at = NOW()
          WHERE id = $3`,
-        [reason.trim(), adminId, id]
+        [cleanReason, adminId, id]
       );
 
       // Reset user status to 'unverified' so they can resubmit
@@ -262,17 +387,22 @@ module.exports = (pool, verifyToken, verifyAdmin) => {
         [request.user_id]
       );
 
-      // Also store the rejection reason on the user's latest rejected record for easy retrieval
       await client.query('COMMIT');
+      txOpen = false;
 
-      await logAction(pool, adminId, 'STUDENT_ID_REJECT', 'student_id_verification', parseInt(id), { target_user_id: request.user_id, reason: reason.trim() });
+      // GDPR: Delete the image file from server immediately after DB commit
+      if (request.image_url) {
+        deleteStudentIdFile(request.image_url);
+      }
+
+      await logAction(pool, adminId, 'STUDENT_ID_REJECT', 'student_id_verification', parseInt(id, 10), {
+        target_user_id: request.user_id,
+        reason: cleanReason,
+      });
 
       // Send push notification (if verification_updates preference is enabled)
       try {
-        const adminRes = await pool.query(
-          'SELECT display_name FROM users WHERE id = $1',
-          [adminId]
-        );
+        const adminRes = await pool.query('SELECT display_name FROM users WHERE id = $1', [adminId]);
         const adminRow = adminRes.rows[0];
         const adminName = adminRow?.display_name ? `@${adminRow.display_name}` : null;
 
@@ -286,32 +416,24 @@ module.exports = (pool, verifyToken, verifyAdmin) => {
           [request.user_id]
         );
         const tokens = tokenResult.rows.map(r => r.token).filter(Boolean);
-        if (tokens.length > 0) {
-          const bodyText = adminName
-            ? `Legitimația ta a fost respinsă de ${adminName}: ${reason.trim()}. Te poți re-verifica oricând.`
-            : `Legitimația ta a fost respinsă: ${reason.trim()}. Te poți re-verifica oricând.`;
+        const bodyText = adminName
+          ? `Legitimația ta a fost respinsă de ${adminName}: ${cleanReason}. Te poți re-verifica oricând.`
+          : `Legitimația ta a fost respinsă: ${cleanReason}. Te poți re-verifica oricând.`;
 
-          await axios.post('https://api.expo.dev/v2/push/send', {
-            to: tokens,
-            sound: 'default',
-            title: '⚠️ Verificare respinsă',
-            body: bodyText,
-            data: { screen: 'StudentVerification' },
-          }, {
-            headers: {
-              'Accept': 'application/json',
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${process.env.EXPO_ACCESS_TOKEN}`
-            }
-          });
-        }
+        await sendExpoPush(tokens, {
+          title: '⚠️ Verificare respinsă',
+          body: bodyText,
+          data: { screen: 'StudentVerification' },
+        });
       } catch (pushError) {
         console.error('[Verification] Eroare push notificare respingere:', pushError.message);
       }
 
       res.json({ message: 'Cererea a fost respinsă. Utilizatorul poate re-trimite.' });
     } catch (error) {
-      await client.query('ROLLBACK');
+      if (txOpen) {
+        await client.query('ROLLBACK').catch(() => {});
+      }
       console.error('[Verification] Eroare la respingere:', error);
       res.status(500).json({ error: 'Eroare server la respingere.' });
     } finally {

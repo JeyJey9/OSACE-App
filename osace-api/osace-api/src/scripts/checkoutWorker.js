@@ -1,6 +1,12 @@
 // src/scripts/checkoutWorker.js
+const { checkBadgesOnConfirmation } = require('../features/Badge/badge.service');
+
+let isRunning = false;
 
 const runAutoFinalize = async (pool) => {
+  if (isRunning) return;
+  isRunning = true;
+
   try {
     // Identificăm prezențele cu status 'checked_in' pentru evenimente care s-au încheiat (end_time <= NOW())
     const queryFind = `
@@ -24,7 +30,6 @@ const runAutoFinalize = async (pool) => {
 
       let finalHours = awarded_hours !== null ? parseFloat(awarded_hours) : null;
 
-      // Dacă cumva awarded_hours era null (ex: date mai vechi), calculăm pe baza orei de check-in
       if (finalHours === null) {
         if (check_in_time) {
           const checkIn = new Date(check_in_time);
@@ -48,22 +53,31 @@ const runAutoFinalize = async (pool) => {
         }
       }
 
-      await pool.query(
+      const updateRes = await pool.query(
         `UPDATE event_attendance
          SET confirmation_status = 'attended',
              awarded_hours = $1,
              check_out_time = COALESCE(check_out_time, $2),
              confirmed_at = COALESCE(confirmed_at, $2),
              checkout_method = 'auto_finalize'
-         WHERE user_id = $3 AND event_id = $4`,
+         WHERE user_id = $3
+           AND event_id = $4
+           AND confirmation_status = 'checked_in'
+         RETURNING user_id`,
         [finalHours, end_time, user_id, event_id]
       );
 
-      console.log(`[Event-Finalizer] Finalizat user ${user_id} la event ${event_id}: status 'attended', ${finalHours} ore.`);
+      if (updateRes.rowCount > 0) {
+        console.log(`[Event-Finalizer] Finalizat user ${user_id} la event ${event_id}: status 'attended', ${finalHours} ore.`);
+        await checkBadgesOnConfirmation(user_id, event_id, pool).catch((err) => {
+          console.error(`[Event-Finalizer] Eroare verificare badge-uri user ${user_id}:`, err.message);
+        });
+      }
     }
-
   } catch (err) {
     console.error('[Event-Finalizer] Eroare:', err);
+  } finally {
+    isRunning = false;
   }
 };
 
@@ -73,4 +87,4 @@ const startCheckoutWorker = (pool) => {
   setInterval(() => runAutoFinalize(pool), 5 * 60 * 1000);
 };
 
-module.exports = { startCheckoutWorker };
+module.exports = { startCheckoutWorker, runAutoFinalize };

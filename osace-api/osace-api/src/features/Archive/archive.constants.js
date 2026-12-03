@@ -128,7 +128,6 @@ const ALLOWED_ARCHIVE_MIMES = [
   'image/jpeg',
   'image/png',
   'image/webp',
-  'image/svg+xml',
 ];
 
 module.exports = {
