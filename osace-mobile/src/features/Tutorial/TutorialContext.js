@@ -1,14 +1,17 @@
 // src/features/Tutorial/TutorialContext.js
-import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
-import { TUTORIAL_STEPS } from './tutorialSteps';
+import { useTranslation } from '../../i18n/LanguageContext';
+import { getTutorialSteps } from './tutorialSteps';
 
 const TUTORIAL_STORAGE_KEY = '@app_tour_v1_completed';
 
 const TutorialContext = createContext(null);
 
 export function TutorialProvider({ children }) {
+  const { t } = useTranslation();
+  const steps = useMemo(() => getTutorialSteps(t), [t]);
   const [isActive, setIsActive] = useState(false);
   const [stepIndex, setStepIndex] = useState(0);
   const [hasSeenTutorial, setHasSeenTutorial] = useState(null); // null = se încarcă
@@ -18,6 +21,8 @@ export function TutorialProvider({ children }) {
   const isFirstRun = !isReplay && hasSeenTutorial === false;
 
   // Referințe stabile pentru starea curentă
+  const stepsRef = useRef(steps);
+  stepsRef.current = steps;
   const stepIndexRef = useRef(stepIndex);
   const isActiveRef = useRef(isActive);
   const hasHandledTabSwipeRef = useRef(false);
@@ -208,10 +213,11 @@ export function TutorialProvider({ children }) {
   // Trecere la următorul pas
   const next = useCallback(() => {
     setStepIndex((prevIndex) => {
-      const currentStep = TUTORIAL_STEPS[prevIndex];
+      const activeSteps = stepsRef.current;
+      const currentStep = activeSteps[prevIndex];
       const nextIndex = prevIndex + 1;
 
-      if (nextIndex >= TUTORIAL_STEPS.length) {
+      if (nextIndex >= activeSteps.length) {
         finish();
         return 0;
       }
@@ -242,7 +248,7 @@ export function TutorialProvider({ children }) {
   // Notificare când starea sertarului se schimbă ('open' | 'closed')
   const onDrawerStatusChange = useCallback((status) => {
     if (!isActiveRef.current) return;
-    const currentStep = TUTORIAL_STEPS[stepIndexRef.current];
+    const currentStep = stepsRef.current[stepIndexRef.current];
     if (currentStep?.advanceOn === 'drawerOpen' && status === 'open') {
       if (hasHandledDrawerOpenRef.current) return;
       hasHandledDrawerOpenRef.current = true;
@@ -262,7 +268,7 @@ export function TutorialProvider({ children }) {
   // Notificare când tab-ul curent se schimbă
   const onTabChange = useCallback((tabName) => {
     if (!isActiveRef.current) return;
-    const currentStep = TUTORIAL_STEPS[stepIndexRef.current];
+    const currentStep = stepsRef.current[stepIndexRef.current];
     // Numai dacă pasul cere tabSwipe și tabul este diferit de 'Noutăți'
     if (currentStep?.advanceOn === 'tabSwipe' && tabName && tabName !== 'Noutăți') {
       if (hasHandledTabSwipeRef.current) return;
@@ -281,7 +287,7 @@ export function TutorialProvider({ children }) {
     }
   }, [next]);
 
-  const currentStep = TUTORIAL_STEPS[stepIndex] || null;
+  const currentStep = steps[stepIndex] || null;
 
   return (
     <TutorialContext.Provider
@@ -290,7 +296,7 @@ export function TutorialProvider({ children }) {
         isFirstRun,
         stepIndex,
         currentStep,
-        totalSteps: TUTORIAL_STEPS.length,
+        totalSteps: steps.length,
         hasSeenTutorial,
         start,
         restart,

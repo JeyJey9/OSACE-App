@@ -16,6 +16,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import { Linking } from 'react-native';
+import { useTranslation } from '../../../i18n/LanguageContext';
 
 const FormField = ({ label, icon, isFocused, onFocus, onBlur, colors, STANDARD_BLUE, loading, styles, ...props }) => (
   <View style={styles.fieldWrapper}>
@@ -55,21 +56,22 @@ export default function RegisterScreen({ navigation }) {
   const [termsAccepted, setTermsAccepted] = useState(false);
 
   const { colors, isDark } = useThemeColor();
+  const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const STANDARD_BLUE = isDark ? '#4A90E2' : '#1566B9';
 
-  const validateEmail = (email) => {
+  const validateEmail = (emailVal) => {
     const re = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    return re.test(String(email).toLowerCase());
+    return re.test(String(emailVal).toLowerCase());
   };
 
   const handleRegister = async () => {
     setError(null);
-    if (displayName.trim().length < 3) { setError('Display name trebuie să aibă cel puțin 3 caractere.'); return; }
-    if (lastName.trim().length < 2) { setError('Numele de familie trebuie să aibă cel puțin 2 caractere.'); return; }
-    if (firstName.trim().length < 2) { setError('Prenumele trebuie să aibă cel puțin 2 caractere.'); return; }
-    if (!validateEmail(email)) { setError('Te rog introdu o adresă de email validă.'); return; }
-    if (password.length < 8) { setError('Parola trebuie să aibă cel puțin 8 caractere.'); return; }
+    if (displayName.trim().length < 3) { setError(t('auth.register.errDisplayName')); return; }
+    if (lastName.trim().length < 2) { setError(t('auth.register.errLastName')); return; }
+    if (firstName.trim().length < 2) { setError(t('auth.register.errFirstName')); return; }
+    if (!validateEmail(email)) { setError(t('auth.register.errEmail')); return; }
+    if (password.length < 8) { setError(t('auth.register.errPassword')); return; }
 
     setLoading(true);
     try {
@@ -83,15 +85,15 @@ export default function RegisterScreen({ navigation }) {
 
       Toast.show({
         type: 'info',
-        text1: 'Cod de verificare trimis! ✉️',
-        text2: `Verifică inbox-ul pentru ${email.trim().toLowerCase()}`,
+        text1: t('auth.register.codeSentTitle'),
+        text2: t('auth.register.codeSentSub', { email: email.trim().toLowerCase() }),
         visibilityTime: 4000,
       });
 
       navigation.navigate('ConfirmEmail', { email: email.trim().toLowerCase() });
     } catch (err) {
       console.error('Eroare la inițierea înregistrării:', err.response?.data || err.message);
-      setError(err.response?.data?.error || 'A apărut o eroare la trimiterea cererii de înregistrare.');
+      setError(err.response?.data?.error || t('auth.register.errGeneric'));
     } finally {
       setLoading(false);
     }
@@ -117,14 +119,14 @@ export default function RegisterScreen({ navigation }) {
             <View style={[styles.heroIconBox, { backgroundColor: STANDARD_BLUE + '15', borderColor: STANDARD_BLUE + '30' }]}>
               <Ionicons name="person-add" size={36} color={STANDARD_BLUE} />
             </View>
-            <Text style={styles.heroTitle}>Creează Cont</Text>
-            <Text style={styles.heroSubtitle}>Alătură-te echipei OSACE</Text>
+            <Text style={styles.heroTitle}>{t('auth.register.title')}</Text>
+            <Text style={styles.heroSubtitle}>{t('auth.register.subtitle')}</Text>
           </View>
 
           {/* Glass Card */}
           <View style={styles.card}>
             <FormField
-              label="PRENUME"
+              label={t('auth.register.firstNameLabel')}
               icon="person-outline"
               isFocused={focusedField === 'firstName'}
               onFocus={() => setFocusedField('firstName')}
@@ -133,13 +135,13 @@ export default function RegisterScreen({ navigation }) {
               STANDARD_BLUE={STANDARD_BLUE}
               loading={loading}
               styles={styles}
-              placeholder="Prenumele tău"
+              placeholder={t('auth.register.firstNamePlaceholder')}
               value={firstName}
-              onChangeText={(t) => { setFirstName(t); setError(null); }}
+              onChangeText={(tVal) => { setFirstName(tVal); setError(null); }}
               autoCapitalize="words"
             />
             <FormField
-              label="NUME"
+              label={t('auth.register.lastNameLabel')}
               icon="person-outline"
               isFocused={focusedField === 'lastName'}
               onFocus={() => setFocusedField('lastName')}
@@ -148,13 +150,13 @@ export default function RegisterScreen({ navigation }) {
               STANDARD_BLUE={STANDARD_BLUE}
               loading={loading}
               styles={styles}
-              placeholder="Numele de familie"
+              placeholder={t('auth.register.lastNamePlaceholder')}
               value={lastName}
-              onChangeText={(t) => { setLastName(t); setError(null); }}
+              onChangeText={(tVal) => { setLastName(tVal); setError(null); }}
               autoCapitalize="words"
             />
             <FormField
-              label="PORECLĂ (VIZIBILĂ ÎN APP)"
+              label={t('auth.register.displayNameLabel')}
               icon="at-outline"
               isFocused={focusedField === 'displayName'}
               onFocus={() => setFocusedField('displayName')}
@@ -163,13 +165,13 @@ export default function RegisterScreen({ navigation }) {
               STANDARD_BLUE={STANDARD_BLUE}
               loading={loading}
               styles={styles}
-              placeholder="Cum vrei să fii cunoscut?"
+              placeholder={t('auth.register.displayNamePlaceholder')}
               value={displayName}
-              onChangeText={(t) => { setDisplayName(t); setError(null); }}
+              onChangeText={(tVal) => { setDisplayName(tVal); setError(null); }}
               autoCapitalize="words"
             />
             <FormField
-              label="EMAIL"
+              label={t('auth.register.emailLabel')}
               icon="mail-outline"
               isFocused={focusedField === 'email'}
               onFocus={() => setFocusedField('email')}
@@ -178,16 +180,16 @@ export default function RegisterScreen({ navigation }) {
               STANDARD_BLUE={STANDARD_BLUE}
               loading={loading}
               styles={styles}
-              placeholder="adresa@email.com"
+              placeholder={t('auth.register.emailPlaceholder')}
               value={email}
-              onChangeText={(t) => { setEmail(t); setError(null); }}
+              onChangeText={(tVal) => { setEmail(tVal); setError(null); }}
               keyboardType="email-address"
               autoCapitalize="none"
             />
 
             {/* Password field — manual, needs eye toggle */}
             <View style={styles.fieldWrapper}>
-              <Text style={styles.fieldLabel}>PAROLĂ</Text>
+              <Text style={styles.fieldLabel}>{t('auth.register.passwordLabel')}</Text>
               <View style={[
                 styles.inputContainer,
                 focusedField === 'password' && { borderColor: STANDARD_BLUE, borderWidth: 1.5 },
@@ -200,10 +202,10 @@ export default function RegisterScreen({ navigation }) {
                 />
                 <TextInput
                   style={styles.input}
-                  placeholder="Minim 8 caractere"
+                  placeholder={t('auth.register.passwordPlaceholder')}
                   placeholderTextColor={colors.textSecondary + '80'}
                   value={password}
-                  onChangeText={(t) => { setPassword(t); setError(null); }}
+                  onChangeText={(tVal) => { setPassword(tVal); setError(null); }}
                   secureTextEntry={!showPassword}
                   editable={!loading}
                   onFocus={() => setFocusedField('password')}
@@ -233,11 +235,11 @@ export default function RegisterScreen({ navigation }) {
                 {termsAccepted && <Ionicons name="checkmark" size={13} color="white" />}
               </View>
               <Text style={s.termsText}>
-                Sunt de acord cu{' '}
-                <Text style={[s.termsLink, { color: STANDARD_BLUE }]} onPress={() => Linking.openURL('https://osace.ro/app#terms&conditions')}>Termenii și Condițiile</Text>
-                {' '}și{' '}
-                <Text style={[s.termsLink, { color: STANDARD_BLUE }]} onPress={() => Linking.openURL('https://osace.ro/app#privacy-policy')}>Politica de Confidențialitate</Text>
-                {' '}OSACE.
+                {t('auth.register.termsPrefix')}
+                <Text style={[s.termsLink, { color: STANDARD_BLUE }]} onPress={() => Linking.openURL('https://osace.ro/app#terms&conditions')}>{t('auth.register.termsLink')}</Text>
+                {t('auth.register.termsAnd')}
+                <Text style={[s.termsLink, { color: STANDARD_BLUE }]} onPress={() => Linking.openURL('https://osace.ro/app#privacy-policy')}>{t('auth.register.privacyLink')}</Text>
+                {t('auth.register.termsSuffix')}
               </Text>
             </TouchableOpacity>
 
@@ -252,16 +254,16 @@ export default function RegisterScreen({ navigation }) {
                 onPress={handleRegister}
                 disabled={!termsAccepted}
               >
-                <Text style={styles.primaryBtnText}>Creează Cont</Text>
+                <Text style={styles.primaryBtnText}>{t('auth.register.submitBtn')}</Text>
                 <Ionicons name="checkmark-circle-outline" size={18} color="white" style={{ marginLeft: 8 }} />
               </TouchableOpacity>
             )}
 
             {/* Back to Login */}
             <View style={styles.loginRow}>
-              <Text style={styles.loginLabel}>Ai deja cont? </Text>
+              <Text style={styles.loginLabel}>{t('auth.register.haveAccount')}</Text>
               <TouchableOpacity onPress={() => !loading && navigation.navigate('Login')}>
-                <Text style={[styles.loginLink, { color: STANDARD_BLUE }]}>Autentifică-te</Text>
+                <Text style={[styles.loginLink, { color: STANDARD_BLUE }]}>{t('auth.register.signInLink')}</Text>
               </TouchableOpacity>
             </View>
           </View>

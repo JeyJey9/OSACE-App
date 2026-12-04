@@ -2,16 +2,19 @@ import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Modal, FlatList, SafeAreaView } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useThemeColor } from '../constants/useThemeColor';
+import { useTranslation } from '../i18n/LanguageContext';
 
 export default function DropdownPicker({ 
   options, // Array of { label: string, value: any }
   selectedValue, 
   onValueChange, 
-  placeholder = "Selectează",
+  placeholder,
   style
 }) {
   const [modalVisible, setModalVisible] = useState(false);
   const { colors, isDark } = useThemeColor();
+  const { t } = useTranslation();
+  const resolvedPlaceholder = placeholder || t('common.dropdown.defaultPlaceholder');
   const styles = createStyles(colors, isDark);
 
   const selectedOption = options.find(o => o.value === selectedValue);
@@ -28,7 +31,7 @@ export default function DropdownPicker({
         onPress={() => setModalVisible(true)}
       >
         <Text style={styles.pickerText} numberOfLines={1}>
-          {selectedOption ? selectedOption.label : placeholder}
+          {selectedOption ? selectedOption.label : resolvedPlaceholder}
         </Text>
         <Ionicons name="chevron-down" size={16} color={colors.textSecondary} />
       </TouchableOpacity>
@@ -47,7 +50,7 @@ export default function DropdownPicker({
           />
           <SafeAreaView style={styles.modalContent}>
              <View style={styles.handleBar} />
-             <Text style={styles.modalTitle}>{placeholder}</Text>
+             <Text style={styles.modalTitle}>{resolvedPlaceholder}</Text>
              <FlatList
                 data={options}
                 keyExtractor={(item) => String(item.value)}

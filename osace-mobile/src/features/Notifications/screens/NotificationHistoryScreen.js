@@ -18,8 +18,9 @@ import api from '../../../services/api';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import ScreenContainer from '../../../components/layout/ScreenContainer';
 import EmptyState from '../../../components/EmptyState';
+import { useTranslation } from '../../../i18n/LanguageContext';
 
-const formatTimestamp = (isoString) => {
+const formatTimestamp = (isoString, t, intlLocale) => {
   const date = new Date(isoString.replace(' ', 'T'));
   const now = new Date();
   const diffMs = now - date;
@@ -27,13 +28,13 @@ const formatTimestamp = (isoString) => {
   const diffHours = Math.floor(diffMs / 3600000);
   const diffDays = Math.floor(diffMs / 86400000);
 
-  if (diffMins < 1) return 'Acum';
-  if (diffMins < 60) return `Acum ${diffMins} min`;
-  if (diffHours < 24) return `Acum ${diffHours}h`;
-  if (diffDays === 1) return 'Ieri';
-  if (diffDays < 7) return `Acum ${diffDays} zile`;
+  if (diffMins < 1) return t('profile.notifications.justNow');
+  if (diffMins < 60) return t('profile.notifications.minsAgo', { count: diffMins });
+  if (diffHours < 24) return t('profile.notifications.hoursAgo', { count: diffHours });
+  if (diffDays === 1) return t('profile.notifications.yesterday');
+  if (diffDays < 7) return t('profile.notifications.daysAgo', { count: diffDays });
 
-  return date.toLocaleString('ro-RO', {
+  return date.toLocaleString(intlLocale, {
     day: '2-digit',
     month: 'short',
     hour: '2-digit',
@@ -50,6 +51,7 @@ export default function NotificationHistoryScreen() {
   const [expandedIds, setExpandedIds] = useState({});
 
   const { colors, isDark } = useThemeColor();
+  const { t, intlLocale } = useTranslation();
 
   const STANDARD_BLUE = isDark ? '#4A90E2' : '#1566B9';
 
@@ -60,11 +62,11 @@ export default function NotificationHistoryScreen() {
       setAllNotifications(response.data);
     } catch (error) {
       console.error("Eroare la preluarea notificărilor:", error);
-      if (!silent) Alert.alert("Eroare", "Nu am putut încărca istoricul.");
+      if (!silent) Alert.alert(t('common.error'), t('profile.notifications.loadError'));
     } finally {
       if (!silent) setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useFocusEffect(
     useCallback(() => {
@@ -187,7 +189,7 @@ export default function NotificationHistoryScreen() {
           <Text style={styles.notificationBody} numberOfLines={isExpanded ? undefined : 3}>{item.body}</Text>
           <View style={styles.timeRow}>
             <Ionicons name="time-outline" size={11} color={colors.textSecondary} style={{ marginRight: 3 }} />
-            <Text style={styles.notificationTime} maxFontSizeMultiplier={1}>{formatTimestamp(item.created_at)}</Text>
+            <Text style={styles.notificationTime} maxFontSizeMultiplier={1}>{formatTimestamp(item.created_at, t, intlLocale)}</Text>
           </View>
         </View>
       </TouchableOpacity>
@@ -204,7 +206,7 @@ export default function NotificationHistoryScreen() {
           style={[styles.tabButton, activeTab === 'All' && styles.activeTab]}
           onPress={() => setActiveTab('All')}
         >
-          <Text style={[styles.tabText, activeTab === 'All' && styles.activeTabText]}>Toate</Text>
+          <Text style={[styles.tabText, activeTab === 'All' && styles.activeTabText]}>{t('profile.notifications.tabAll')}</Text>
           <View style={[styles.tabCountBadge, activeTab === 'All' && styles.activeTabCountBadge]}>
             <Text style={[styles.tabCountText, activeTab === 'All' && styles.activeTabCountText]}>{allNotifications.length}</Text>
           </View>
@@ -214,7 +216,7 @@ export default function NotificationHistoryScreen() {
           style={[styles.tabButton, activeTab === 'Unread' && styles.activeTab]}
           onPress={() => setActiveTab('Unread')}
         >
-          <Text style={[styles.tabText, activeTab === 'Unread' && styles.activeTabText]}>Necitite</Text>
+          <Text style={[styles.tabText, activeTab === 'Unread' && styles.activeTabText]}>{t('profile.notifications.tabUnread')}</Text>
           {unreadNotifications.length > 0 && (
             <View style={[styles.tabCountBadge, styles.unreadCountBadge, activeTab === 'Unread' && styles.activeTabCountBadge]}>
               <Text style={[styles.tabCountText, styles.unreadCountText, activeTab === 'Unread' && styles.activeTabCountText]}>{unreadNotifications.length}</Text>
@@ -234,8 +236,8 @@ export default function NotificationHistoryScreen() {
         ListEmptyComponent={
           <EmptyState
             illustration="no_notifications"
-            title="Nicio notificare"
-            subtitle={activeTab === 'Unread' ? 'Toate notificările au fost citite.' : 'Nu ai primit nicio notificare încă.'}
+            title={t('profile.notifications.emptyTitle')}
+            subtitle={activeTab === 'Unread' ? t('profile.notifications.emptyUnread') : t('profile.notifications.emptyAll')}
           />
         }
         contentContainerStyle={[styles.listContent, { flexGrow: 1 }]}

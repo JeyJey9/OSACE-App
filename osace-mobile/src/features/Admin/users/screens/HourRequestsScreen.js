@@ -15,10 +15,10 @@ import api from '../../../../services/api';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Toast from 'react-native-toast-message';
 import { format } from 'date-fns';
-import { ro } from 'date-fns/locale';
 
 import ScreenContainer from '../../../../components/layout/ScreenContainer';
 import { useThemeColor } from '../../../../constants/useThemeColor';
+import { useTranslation } from '../../../../i18n/LanguageContext';
 import * as Haptics from 'expo-haptics';
 import EmptyState from '../../../../components/EmptyState';
 
@@ -31,6 +31,7 @@ export default function HourRequestsScreen() {
 
   const navigation = useNavigation();
   const { colors, isDark } = useThemeColor();
+  const { t, dateLocale } = useTranslation();
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -58,7 +59,7 @@ export default function HourRequestsScreen() {
       setInputValues(initialInputs);
     } catch (error) {
       console.error('Eroare la preluarea cererilor:', error);
-      Toast.show({ type: 'error', text1: 'Eroare', text2: 'Nu s-au putut încărca cererile.' });
+      Toast.show({ type: 'error', text1: t('common.error'), text2: t('admin.users.hourRequests.loadError') });
     } finally {
       setLoading(false);
     }
@@ -82,7 +83,7 @@ export default function HourRequestsScreen() {
     const numericValue = parseFloat(rawValue.replace(',', '.'));
 
     if (isNaN(numericValue) || numericValue < 0) {
-      Alert.alert('Eroare', 'Te rugăm să introduci un număr valid de ore.');
+      Alert.alert(t('common.error'), t('admin.users.hourRequests.invalidHours'));
       return;
     }
 
@@ -93,10 +94,10 @@ export default function HourRequestsScreen() {
       });
 
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      Toast.show({ type: 'success', text1: 'Cerere Aprobată! ✅', text2: response.data.message });
+      Toast.show({ type: 'success', text1: t('admin.users.hourRequests.approvedTitle'), text2: response.data.message });
       fetchRequests();
     } catch (error) {
-      Toast.show({ type: 'error', text1: 'Eroare', text2: error.response?.data?.error || 'Nu s-a putut aproba.' });
+      Toast.show({ type: 'error', text1: t('common.error'), text2: error.response?.data?.error || t('admin.users.hourRequests.approveError') });
     } finally {
       setActionLoading(null);
     }
@@ -104,22 +105,22 @@ export default function HourRequestsScreen() {
 
   const handleReject = (id) => {
     Alert.alert(
-      "Respingere Cerere",
-      "Ești sigur că vrei să respingi aceste ore? Voluntarul nu va primi nimic din această cerere.",
+      t('admin.users.hourRequests.rejectTitle'),
+      t('admin.users.hourRequests.rejectBody'),
       [
-        { text: "Anulează", style: "cancel" },
+        { text: t('common.cancel'), style: "cancel" },
         {
-          text: "Respinge",
+          text: t('admin.users.hourRequests.rejectAction'),
           style: "destructive",
           onPress: async () => {
             try {
               setActionLoading(id);
               Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
               await api.post(`/api/admin/hour-requests/${id}/reject`);
-              Toast.show({ type: 'info', text1: 'Cerere Respinsă ❌', text2: 'Cererea a fost ștearsă din sistem.' });
+              Toast.show({ type: 'info', text1: t('admin.users.hourRequests.rejectedTitle'), text2: t('admin.users.hourRequests.rejectedBody') });
               fetchRequests();
             } catch (error) {
-              Toast.show({ type: 'error', text1: 'Eroare', text2: 'Nu s-a putut respinge.' });
+              Toast.show({ type: 'error', text1: t('common.error'), text2: t('admin.users.hourRequests.rejectError') });
             } finally {
               setActionLoading(null);
             }
@@ -140,17 +141,17 @@ export default function HourRequestsScreen() {
     const isManual = item.request_type === 'manual';
 
     let tagColor = '#e67e22';
-    let tagLabel = 'Check-out Ratat';
-    if (isOvertime) { tagColor = '#9b59b6'; tagLabel = 'Cerere Overtime'; }
-    if (isManual) { tagColor = '#3498db'; tagLabel = 'Cerere Manuală'; }
+    let tagLabel = t('admin.users.hourRequests.tagMissedCheckout');
+    if (isOvertime) { tagColor = '#9b59b6'; tagLabel = t('admin.users.hourRequests.tagOvertime'); }
+    if (isManual) { tagColor = '#3498db'; tagLabel = t('admin.users.hourRequests.tagManual'); }
 
     const formatSafe = (dateString) => {
-      if (!dateString) return 'Necunoscut';
-      return format(new Date(dateString.replace(' ', 'T')), 'dd MMM, HH:mm', { locale: ro });
+      if (!dateString) return t('admin.users.hourRequests.unknownDate');
+      return format(new Date(dateString.replace(' ', 'T')), 'dd MMM, HH:mm', { locale: dateLocale });
     };
     const formatTimeOnly = (dateString) => {
       if (!dateString) return '--:--';
-      return format(new Date(dateString.replace(' ', 'T')), 'HH:mm', { locale: ro });
+      return format(new Date(dateString.replace(' ', 'T')), 'HH:mm', { locale: dateLocale });
     };
 
     const eventStart = formatTimeOnly(item.start_time);
@@ -165,16 +166,16 @@ export default function HourRequestsScreen() {
     let mathExplanation = "";
 
     if (isManual) {
-      mathExplanation = "Cerere introdusă manual din sistem de către un coordonator/admin.";
+      mathExplanation = t('admin.users.hourRequests.manualExplanation');
     } else if (isOvertime && item.check_out_time) {
       const diffHours = (new Date(item.check_out_time.replace(' ', 'T')) - new Date(item.end_time.replace(' ', 'T'))) / (1000 * 60 * 60);
       if (diffHours > 4) {
         isAnomaly = true;
-        anomalyMessage = `⚠️ Atenție: Scanat la ${diffHours.toFixed(1)} ore după eveniment!`;
+        anomalyMessage = t('admin.users.hourRequests.overtimeAnomaly', { hours: diffHours.toFixed(1) });
       }
-      mathExplanation = `Timp real a depășit programul. Diferența de timp a generat cererea de ${item.requested_hours}h.`;
+      mathExplanation = t('admin.users.hourRequests.overtimeExplanation', { hours: item.requested_hours });
     } else {
-      mathExplanation = "Voluntarul a uitat să scaneze la plecare. Cererea este pentru durata fixă a evenimentului.";
+      mathExplanation = t('admin.users.hourRequests.missedCheckoutExplanation');
     }
 
     return (
@@ -183,7 +184,7 @@ export default function HourRequestsScreen() {
           <View style={[styles.tag, { backgroundColor: tagColor + '20' }]}>
             <Text style={[styles.tagText, { color: tagColor }]}>{tagLabel}</Text>
           </View>
-          <Text style={styles.dateText}>Cerută pe: {format(new Date(item.created_at.replace(' ', 'T')), 'dd MMM', { locale: ro })}</Text>
+          <Text style={styles.dateText}>{t('admin.users.hourRequests.requestedOn', { date: format(new Date(item.created_at.replace(' ', 'T')), 'dd MMM', { locale: dateLocale }) })}</Text>
         </View>
 
         <View style={styles.userInfo}>
@@ -200,7 +201,7 @@ export default function HourRequestsScreen() {
           <View style={styles.timelineSection}>
             <Ionicons name="calendar" size={18} color={colors.textSecondary} style={{ marginTop: 2 }} />
             <View style={styles.timelineDetails}>
-              <Text style={styles.timelineLabel}>Program Oficial:</Text>
+              <Text style={styles.timelineLabel}>{t('admin.users.hourRequests.officialSchedule')}</Text>
               <Text style={styles.timelineValue}>{eventStart} - {eventEnd}</Text>
             </View>
           </View>
@@ -209,9 +210,9 @@ export default function HourRequestsScreen() {
             <View style={[styles.timelineSection, { marginTop: 12 }]}>
               <Ionicons name="scan" size={18} color={isAnomaly ? '#e74c3c' : colors.primary} style={{ marginTop: 2 }} />
               <View style={styles.timelineDetails}>
-                <Text style={[styles.timelineLabel, isAnomaly && { color: '#e74c3c' }]}>Pontaj Real (Scanat):</Text>
-                <Text style={[styles.timelineValue, isAnomaly && { color: '#e74c3c' }]}>Check-in: {checkIn}</Text>
-                <Text style={[styles.timelineValue, isAnomaly && { color: '#e74c3c' }]}>Check-out: {checkOutFull}</Text>
+                <Text style={[styles.timelineLabel, isAnomaly && { color: '#e74c3c' }]}>{t('admin.users.hourRequests.actualAttendance')}</Text>
+                <Text style={[styles.timelineValue, isAnomaly && { color: '#e74c3c' }]}>{t('admin.users.hourRequests.checkInLabel', { time: checkIn })}</Text>
+                <Text style={[styles.timelineValue, isAnomaly && { color: '#e74c3c' }]}>{t('admin.users.hourRequests.checkOutLabel', { time: checkOutFull })}</Text>
               </View>
             </View>
           )}
@@ -226,7 +227,7 @@ export default function HourRequestsScreen() {
 
         <View style={styles.actionArea}>
           <View style={styles.inputContainer}>
-            <Text style={styles.inputLabel}>Ore aprobate:</Text>
+            <Text style={styles.inputLabel}>{t('admin.users.hourRequests.approvedHoursLabel')}</Text>
             <TextInput
               style={styles.input}
               keyboardType="numeric"
@@ -256,7 +257,7 @@ export default function HourRequestsScreen() {
               ) : (
                 <>
                   <Ionicons name="checkmark" size={18} color="white" />
-                  <Text style={styles.approveBtnText}>Aprobă</Text>
+                  <Text style={styles.approveBtnText}>{t('admin.users.hourRequests.approveBtn')}</Text>
                 </>
               )}
             </TouchableOpacity>
@@ -270,9 +271,9 @@ export default function HourRequestsScreen() {
     <ScreenContainer scrollable={false}>
       <View style={styles.header}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.title}>Revizuire Ore</Text>
+          <Text style={styles.title}>{t('admin.users.hourRequests.headerTitle')}</Text>
           <Text style={styles.subtitle}>
-            Aprobă cererile automate sau adaugă manual.
+            {t('admin.users.hourRequests.headerSubtitle')}
           </Text>
         </View>
         <TouchableOpacity
@@ -297,8 +298,8 @@ export default function HourRequestsScreen() {
           ListEmptyComponent={
             <EmptyState
               illustration="no_requests"
-              title="Totul e la zi!"
-              subtitle="Nu există cereri de ore în aşteptare."
+              title={t('admin.users.hourRequests.emptyTitle')}
+              subtitle={t('admin.users.hourRequests.emptySubtitle')}
             />
           }
         />

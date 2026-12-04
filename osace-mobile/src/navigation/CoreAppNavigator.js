@@ -13,11 +13,13 @@ import CommentsScreen from '../features/Feed/screens/CommentsScreen';
 import PublicProfileScreen from '../features/Profile/screens/PublicProfileScreen';
 import StudentVerificationScreen from '../features/StudentVerification/screens/StudentVerificationScreen';
 import { useThemeColor } from '../constants/useThemeColor';
+import { useTranslation } from '../i18n/LanguageContext';
 
 const Stack = createNativeStackNavigator();
 
 export default function CoreAppNavigator() {
   const { colors, isDark } = useThemeColor();
+  const { t } = useTranslation();
 
   return (
     <Stack.Navigator
@@ -51,7 +53,7 @@ export default function CoreAppNavigator() {
         name="EventDetail"
         component={EventDetailScreen}
         options={({ route }) => ({ 
-          title: route.params?.eventTitle || 'Detalii',
+          title: route.params?.eventTitle || t('navigation.screens.eventDetails'),
           headerShown: false // Folosim header-ul custom din interiorul ecranului
         })}
       />
@@ -61,7 +63,7 @@ export default function CoreAppNavigator() {
         name="NotificationHistory"
         component={NotificationHistoryScreen}
         options={{ 
-          title: 'Istoric Notificări',
+          title: t('navigation.screens.notificationHistory'),
           headerShown: true 
         }}
       />
@@ -71,7 +73,7 @@ export default function CoreAppNavigator() {
         name="Comments" 
         component={CommentsScreen}
         options={{ 
-          title: 'Comentarii',
+          title: t('navigation.screens.comments'),
           headerShown: true,
         }} 
       />
@@ -81,7 +83,7 @@ export default function CoreAppNavigator() {
         name="PublicProfile" 
         component={PublicProfileScreen}
         options={{ 
-          title: 'Profil Utilizator',
+          title: t('navigation.screens.publicProfile'),
           headerShown: true,
         }} 
       />

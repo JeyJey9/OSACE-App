@@ -2,25 +2,28 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useThemeColor } from '../../../constants/useThemeColor';
+import { useTranslation } from '../../../i18n/LanguageContext';
 
-const CATEGORY_CONFIG = {
-  sedinta: { label: 'Ședință', color: '#3498db', icon: 'briefcase' },
-  social: { label: 'Social', color: '#27ae60', icon: 'people' },
-  proiect: { label: 'Proiect', color: '#f59e0b', icon: 'bulb' },
-  default: { label: 'Activitate', color: '#6366f1', icon: 'calendar' }
+const CATEGORY_STYLE_MAP = {
+  sedinta: { color: '#3498db', icon: 'briefcase' },
+  social: { color: '#27ae60', icon: 'people' },
+  proiect: { color: '#f59e0b', icon: 'bulb' },
+  default: { color: '#6366f1', icon: 'calendar' },
 };
 
-export default function ActivityHistoryList({ events = [], title = "Istoric Activități" }) {
+export default function ActivityHistoryList({ events = [], title }) {
   const { colors, isDark } = useThemeColor();
+  const { t, intlLocale } = useTranslation();
   const styles = createStyles(colors, isDark);
+  const resolvedTitle = title || t('profile.history.sectionTitle');
 
   if (!events || events.length === 0) {
     return (
       <View style={styles.container}>
-        <Text style={styles.sectionTitle}>{title}</Text>
+        <Text style={styles.sectionTitle}>{resolvedTitle}</Text>
         <View style={styles.emptyCard}>
           <Ionicons name="calendar-outline" size={28} color={colors.textSecondary} />
-          <Text style={styles.emptyText}>Nicio activitate înregistrată în această perioadă.</Text>
+          <Text style={styles.emptyText}>{t('profile.history.empty')}</Text>
         </View>
       </View>
     );
@@ -30,10 +33,10 @@ export default function ActivityHistoryList({ events = [], title = "Istoric Acti
     if (!dateStr) return '';
     try {
       const d = new Date(dateStr.replace(' ', 'T'));
-      return d.toLocaleDateString('ro-RO', {
+      return d.toLocaleDateString(intlLocale, {
         day: 'numeric',
         month: 'short',
-        year: 'numeric'
+        year: 'numeric',
       });
     } catch (e) {
       return dateStr;
@@ -42,20 +45,24 @@ export default function ActivityHistoryList({ events = [], title = "Istoric Acti
 
   return (
     <View style={styles.container}>
-      <Text style={styles.sectionTitle}>{title} ({events.length})</Text>
+      <Text style={styles.sectionTitle}>{resolvedTitle} ({events.length})</Text>
 
       {events.map((event, index) => {
-        const catConfig = CATEGORY_CONFIG[event.category] || CATEGORY_CONFIG.default;
+        const catMeta = CATEGORY_STYLE_MAP[event.category] || CATEGORY_STYLE_MAP.default;
+        const catLabel = CATEGORY_STYLE_MAP[event.category]
+          ? t(`common.categories.${event.category}`)
+          : t('profile.history.categoryDefault');
         const hoursNum = parseFloat(event.awarded_hours || event.duration_hours || 0);
-        const hoursFormatted = Number.isInteger(hoursNum) ? `${hoursNum}h` : `${hoursNum.toFixed(1)}h`;
-        const locationText = event.location?.trim() || 'Sediul OSACE';
+        const hoursUnit = t('common.hoursShort');
+        const hoursFormatted = Number.isInteger(hoursNum) ? `${hoursNum}${hoursUnit}` : `${hoursNum.toFixed(1)}${hoursUnit}`;
+        const locationText = event.location?.trim() || t('profile.history.defaultLocation');
 
         return (
           <View key={event.id || index} style={styles.card}>
             {index < events.length - 1 && <View style={styles.timelineLine} />}
 
-            <View style={[styles.iconContainer, { backgroundColor: catConfig.color }]}>
-              <Ionicons name={catConfig.icon} size={16} color="#fff" />
+            <View style={[styles.iconContainer, { backgroundColor: catMeta.color }]}>
+              <Ionicons name={catMeta.icon} size={16} color="#fff" />
             </View>
 
             <View style={styles.content}>
@@ -71,9 +78,9 @@ export default function ActivityHistoryList({ events = [], title = "Istoric Acti
 
               {/* Tag Categorie */}
               <View style={styles.categoryRow}>
-                <View style={[styles.categoryChip, { backgroundColor: `${catConfig.color}20` }]}>
-                  <Text style={[styles.categoryText, { color: catConfig.color }]}>
-                    {catConfig.label}
+                <View style={[styles.categoryChip, { backgroundColor: `${catMeta.color}20` }]}>
+                  <Text style={[styles.categoryText, { color: catMeta.color }]}>
+                    {catLabel}
                   </Text>
                 </View>
               </View>

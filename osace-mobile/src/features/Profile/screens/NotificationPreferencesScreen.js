@@ -9,9 +9,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import api from '../../../services/api';
 import Toast from 'react-native-toast-message';
+import { useTranslation } from '../../../i18n/LanguageContext';
 
 export default function NotificationPreferencesScreen() {
   const { colors, isDark } = useThemeColor();
+  const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const BLUE = isDark ? '#4A90E2' : '#1566B9';
@@ -61,11 +63,11 @@ export default function NotificationPreferencesScreen() {
     setSaving(true);
     try {
       await api.put('/api/profile/notification-preferences', newPrefs);
-      Toast.show({ type: 'success', text1: 'Preferințe salvate', visibilityTime: 1500 });
+      Toast.show({ type: 'success', text1: t('profile.notifPrefs.savedToast'), visibilityTime: 1500 });
     } catch (err) {
       // Revert on failure
       setPrefs(prefs);
-      Alert.alert('Eroare', 'Nu am putut salva preferința. Încearcă din nou.');
+      Alert.alert(t('common.error'), t('profile.notifPrefs.saveError'));
     } finally {
       setSaving(false);
     }
@@ -102,18 +104,18 @@ export default function NotificationPreferencesScreen() {
           <View style={s.infoBanner}>
             <Ionicons name="information-circle-outline" size={20} color={BLUE} />
             <Text style={s.infoBannerText}>
-              Modificările sunt salvate automat. Dezactivarea notificărilor nu afectează funcționalitatea aplicației.
+              {t('profile.notifPrefs.infoBanner')}
             </Text>
           </View>
 
           {/* Preferences card */}
           <View style={s.card}>
-            <Text style={s.cardTitle}>Tipuri de notificări</Text>
+            <Text style={s.cardTitle}>{t('profile.notifPrefs.cardTitle')}</Text>
 
             <PrefRow
               icon="calendar-outline"
-              title="Activități noi"
-              subtitle="Notificări când administratorii publică activități noi"
+              title={t('profile.notifPrefs.newEventsTitle')}
+              subtitle={t('profile.notifPrefs.newEventsSub')}
               prefKey="event_announcements"
             />
 
@@ -121,8 +123,8 @@ export default function NotificationPreferencesScreen() {
 
             <PrefRow
               icon="shield-checkmark-outline"
-              title="Status verificare student"
-              subtitle="Notificări la aprobarea sau respingerea cererii de verificare"
+              title={t('profile.notifPrefs.verificationTitle')}
+              subtitle={t('profile.notifPrefs.verificationSub')}
               prefKey="verification_updates"
             />
           </View>
@@ -131,8 +133,8 @@ export default function NotificationPreferencesScreen() {
           <View style={s.systemNote}>
             <Ionicons name="phone-portrait-outline" size={18} color={colors.textSecondary} />
             <Text style={s.systemNoteText}>
-              Poți dezactiva complet notificările OSACE din Setările sistemului {' → '}
-              <Text style={{ fontWeight: '700' }}>Notificări → OSACE</Text>.
+              {t('profile.notifPrefs.systemNotePrefix')}
+              <Text style={{ fontWeight: '700' }}>{t('profile.notifPrefs.systemNoteBold')}</Text>.
             </Text>
           </View>
         </>

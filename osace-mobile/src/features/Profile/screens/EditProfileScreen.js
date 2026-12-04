@@ -11,11 +11,13 @@ import ScreenContainer from '../../../components/layout/ScreenContainer';
 import FormCard from '../../../components/forms/FormCard';
 import FormInput from '../../../components/forms/FormInput';
 import FormButton from '../../../components/forms/FormButton';
+import { useTranslation } from '../../../i18n/LanguageContext';
 
 export default function EditProfileScreen() {
   const { user, updateUser, updateToken } = useAuth();
   const navigation = useNavigation();
   const { colors } = useThemeColor();
+  const { t } = useTranslation();
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -43,7 +45,7 @@ export default function EditProfileScreen() {
 
   const handleUpdateProfile = async () => {
     if (displayName.trim().length < 3 || firstName.trim().length < 2 || lastName.trim().length < 2) {
-      Alert.alert('Eroare', 'Toate câmpurile numelui trebuie completate corect.');
+      Alert.alert(t('common.error'), t('profile.edit.invalidNameFields'));
       return;
     }
 
@@ -67,12 +69,12 @@ export default function EditProfileScreen() {
 
       Toast.show({
         type: 'success',
-        text1: 'Succes!',
-        text2: 'Profilul a fost actualizat.',
+        text1: t('profile.successExcl'),
+        text2: t('profile.edit.profileUpdated'),
       });
     } catch (error) {
       console.error('Eroare la actualizarea profilului:', error.response?.data);
-      Alert.alert('Eroare', error.response?.data?.error || 'Nu s-a putut actualiza profilul.');
+      Alert.alert(t('common.error'), error.response?.data?.error || t('profile.edit.updateError'));
     } finally {
       setNameLoading(false);
     }
@@ -80,11 +82,11 @@ export default function EditProfileScreen() {
 
   const handleChangePassword = async () => {
     if (!oldPassword || !newPassword) {
-      Alert.alert('Eroare', 'Te rugăm să completezi toate câmpurile pentru parolă.');
+      Alert.alert(t('common.error'), t('profile.edit.fillPasswordFields'));
       return;
     }
     if (newPassword.length < 8) {
-      Alert.alert('Eroare', 'Parola nouă trebuie să aibă cel puțin 8 caractere.');
+      Alert.alert(t('common.error'), t('profile.edit.passwordMinLength'));
       return;
     }
     setPasswordLoading(true);
@@ -100,14 +102,14 @@ export default function EditProfileScreen() {
 
       Toast.show({
         type: 'success',
-        text1: 'Succes!',
-        text2: 'Parola a fost schimbată cu succes.',
+        text1: t('profile.successExcl'),
+        text2: t('profile.edit.passwordUpdated'),
       });
       setOldPassword('');
       setNewPassword('');
     } catch (error) {
       console.error('Eroare la schimbarea parolei:', error.response?.data);
-      Alert.alert('Eroare', error.response?.data?.error || 'Nu s-a putut schimba parola.');
+      Alert.alert(t('common.error'), error.response?.data?.error || t('profile.edit.passwordError'));
     } finally {
       setPasswordLoading(false);
     }
@@ -121,30 +123,30 @@ export default function EditProfileScreen() {
     >
       <ScreenContainer scrollable={true}>
         {/* Card pentru Schimbarea Datelor Publice */}
-        <FormCard title="Informații Personale">
+        <FormCard title={t('profile.edit.personalInfoTitle')}>
           <FormInput
-            label="Display Name (Porecla)"
+            label={t('profile.edit.displayNameLabel')}
             value={displayName}
             onChangeText={setDisplayName}
-            placeholder="Numele vizibil pentru ceilalți"
+            placeholder={t('profile.edit.displayNamePlaceholder')}
             autoCapitalize="words"
           />
           <FormInput
-            label="Nume (de familie)"
+            label={t('profile.edit.lastNameLabel')}
             value={lastName}
             onChangeText={setLastName}
-            placeholder="Ex: Popescu"
+            placeholder={t('profile.edit.lastNamePlaceholder')}
             autoCapitalize="words"
           />
           <FormInput
-            label="Prenume"
+            label={t('profile.edit.firstNameLabel')}
             value={firstName}
             onChangeText={setFirstName}
-            placeholder="Ex: Andrei"
+            placeholder={t('profile.edit.firstNamePlaceholder')}
             autoCapitalize="words"
           />
           <FormButton
-            title="Salvează Modificările"
+            title={t('profile.edit.saveChanges')}
             iconName="save-outline"
             onPress={handleUpdateProfile}
             loading={nameLoading}
@@ -152,23 +154,23 @@ export default function EditProfileScreen() {
         </FormCard>
 
         {/* Card pentru Schimbarea Parolei */}
-        <FormCard title="Securitate">
+        <FormCard title={t('profile.edit.securityTitle')}>
           <FormInput
-            label="Parola veche"
+            label={t('profile.edit.oldPasswordLabel')}
             value={oldPassword}
             onChangeText={setOldPassword}
-            placeholder="Parola ta actuală"
+            placeholder={t('profile.edit.oldPasswordPlaceholder')}
             secureTextEntry
           />
           <FormInput
-            label="Parola nouă"
+            label={t('profile.edit.newPasswordLabel')}
             value={newPassword}
             onChangeText={setNewPassword}
-            placeholder="Minim 8 caractere"
+            placeholder={t('profile.edit.newPasswordPlaceholder')}
             secureTextEntry
           />
           <FormButton
-            title="Schimbă Parola"
+            title={t('profile.edit.changePasswordBtn')}
             iconName="lock-closed-outline"
             onPress={handleChangePassword}
             loading={passwordLoading}

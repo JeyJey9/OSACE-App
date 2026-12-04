@@ -5,27 +5,29 @@ import api from '../../../../services/api';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import ScreenContainer from '../../../../components/layout/ScreenContainer'; 
 import { useThemeColor } from '../../../../constants/useThemeColor';
+import { useTranslation } from '../../../../i18n/LanguageContext';
 import EmptyState from '../../../../components/EmptyState';
 
-const RULE_TYPE_LABELS = {
-  'manual': 'Manual',
-  'total_events': 'Total Evenimente',
-  'total_hours': 'Total Ore',
-  'category_count': 'Evenimente pe Categorie',
-  'category_hours': 'Ore pe Categorie',
-  'monthly_events': 'Evenimente Lunare',
-  'weekly_hours': 'Ore Săptămânale',
-  'perfect_streak': 'Streak (Consecutive)',
-  'evening_events': 'Evenimente de Seară',
-  'diversified': 'Diversificat (Sedinta, Social, Proiect)',
-  'night_owl': 'Night Owl',
-  'early_bird': 'Early Bird',
-  'quick_register': 'Quick Register'
-};
+const RULE_KEYS = new Set([
+  'manual',
+  'total_events',
+  'total_hours',
+  'category_count',
+  'category_hours',
+  'monthly_events',
+  'weekly_hours',
+  'perfect_streak',
+  'evening_events',
+  'diversified',
+  'night_owl',
+  'early_bird',
+  'quick_register',
+]);
 
 export default function ManageBadgesScreen() {
   const navigation = useNavigation();
   const { colors, isDark } = useThemeColor();
+  const { t } = useTranslation();
   const [badges, setBadges] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -35,7 +37,7 @@ export default function ManageBadgesScreen() {
       const response = await api.get('/api/admin/badges'); 
       setBadges(response.data);
     } catch (error) {
-      Alert.alert("Eroare", "Nu am putut încărca lista de badge-uri.");
+      Alert.alert(t('common.error'), t('admin.badges.manage.loadError'));
     } finally {
       setLoading(false);
     }
@@ -78,19 +80,19 @@ export default function ManageBadgesScreen() {
 
   const handleDelete = (id, name) => {
     Alert.alert(
-      "Confirmare",
-      `Sigur dorești să ștergi badge-ul "${name}"?`,
+      t('admin.badges.manage.deleteTitle'),
+      t('admin.badges.manage.deleteBody', { name }),
       [
-        { text: "Anulează", style: "cancel" },
+        { text: t('common.cancel'), style: "cancel" },
         { 
-          text: "Șterge", 
+          text: t('common.delete'), 
           style: 'destructive',
           onPress: async () => {
             try {
               await api.delete(`/api/admin/badges/${id}`);
               fetchBadges();
             } catch (error) {
-              Alert.alert("Eroare", error.response?.data?.error || "Ștergerea a eșuat.");
+              Alert.alert(t('common.error'), error.response?.data?.error || t('admin.badges.manage.deleteError'));
             }
           } 
         }
@@ -100,29 +102,34 @@ export default function ManageBadgesScreen() {
 
   const styles = createStyles(colors, isDark);
 
-  const renderItem = ({ item }) => (
-    <View style={styles.itemContainer}>
-      <Ionicons name={item.icon_name} size={28} color={colors.primary} style={styles.icon} />
-      <View style={styles.textContainer}>
-        <Text style={styles.name}>{item.name} <Text style={styles.keyText}>({item.key})</Text></Text>
-        <Text style={styles.description} numberOfLines={2}>{item.description}</Text>
-        <View style={styles.ruleBadge}>
-          <Text style={styles.ruleText}>
-            ⚙️ {RULE_TYPE_LABELS[item.rule_type] || item.rule_type} 
-            {item.rule_value ? ` : ${item.rule_value}` : ''}
-          </Text>
+  const renderItem = ({ item }) => {
+    const ruleLabel = RULE_KEYS.has(item.rule_type)
+      ? t(`admin.badges.ruleLabels.${item.rule_type}`)
+      : item.rule_type;
+    return (
+      <View style={styles.itemContainer}>
+        <Ionicons name={item.icon_name} size={28} color={colors.primary} style={styles.icon} />
+        <View style={styles.textContainer}>
+          <Text style={styles.name}>{item.name} <Text style={styles.keyText}>({item.key})</Text></Text>
+          <Text style={styles.description} numberOfLines={2}>{item.description}</Text>
+          <View style={styles.ruleBadge}>
+            <Text style={styles.ruleText}>
+              ⚙️ {ruleLabel} 
+              {item.rule_value ? ` : ${item.rule_value}` : ''}
+            </Text>
+          </View>
+        </View>
+        <View style={styles.actions}>
+          <TouchableOpacity onPress={() => navigation.navigate('BadgeForm', { badge: item, onGoBack: fetchBadges })}>
+            <Ionicons name="pencil" size={22} color="#E67E22" style={styles.actionIcon} />
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => handleDelete(item.id, item.name)}>
+            <Ionicons name="trash" size={22} color="#C0392B" style={styles.actionIcon} />
+          </TouchableOpacity>
         </View>
       </View>
-      <View style={styles.actions}>
-        <TouchableOpacity onPress={() => navigation.navigate('BadgeForm', { badge: item, onGoBack: fetchBadges })}>
-          <Ionicons name="pencil" size={22} color="#E67E22" style={styles.actionIcon} />
-        </TouchableOpacity>
-        <TouchableOpacity onPress={() => handleDelete(item.id, item.name)}>
-          <Ionicons name="trash" size={22} color="#C0392B" style={styles.actionIcon} />
-        </TouchableOpacity>
-      </View>
-    </View>
-  );
+    );
+  };
 
   return (
     <ScreenContainer scrollable={false}>
@@ -139,8 +146,8 @@ export default function ManageBadgesScreen() {
           ListEmptyComponent={
             <EmptyState
             illustration="no_badges"
-            title="Niciun badge creat"
-            subtitle="Creează primul badge folosind butonul + din colţul dreapta-sus."
+            title={t('admin.badges.manage.emptyTitle')}
+            subtitle={t('admin.badges.manage.emptySub')}
           />
           }
         />

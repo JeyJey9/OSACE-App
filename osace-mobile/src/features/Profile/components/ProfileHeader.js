@@ -4,9 +4,11 @@ import { View, Text, TouchableOpacity, ActivityIndicator, Image, StyleSheet } fr
 import Ionicons from '@expo/vector-icons/Ionicons';
 import api from '../../../services/api';
 import { useThemeColor } from '../../../constants/useThemeColor';
+import { useTranslation } from '../../../i18n/LanguageContext';
 
 export default function ProfileHeader({ user, roleText, avatarLoading = false, onAvatarPress, email }) {
   const { colors, isDark } = useThemeColor();
+  const { t } = useTranslation();
   const STANDARD_BLUE = colors.primary;
   
   const getRoleColor = (role) => {
@@ -64,7 +66,7 @@ export default function ProfileHeader({ user, roleText, avatarLoading = false, o
       )}
       
       <View style={styles.roleBadge}>
-        <Text style={styles.roleText}>{(roleText || 'Voluntar').toUpperCase()}</Text>
+        <Text style={styles.roleText}>{(roleText || t('common.volunteerFallback')).toUpperCase()}</Text>
       </View>
     </View>
   );

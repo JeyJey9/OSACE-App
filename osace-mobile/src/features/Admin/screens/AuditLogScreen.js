@@ -13,109 +13,120 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { format } from 'date-fns';
 import api from '../../../services/api';
 import { useThemeColor } from '../../../constants/useThemeColor';
+import { useTranslation } from '../../../i18n/LanguageContext';
 import ScreenContainer from '../../../components/layout/ScreenContainer';
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
-const ACTION_META = {
-  EVENT_CREATE:                   { label: 'Creare Eveniment',     color: '#27ae60', icon: 'calendar-outline' },
-  EVENT_UPDATE:                   { label: 'Editare Eveniment',    color: '#f39c12', icon: 'create-outline' },
-  EVENT_DELETE:                   { label: 'Ștergere Eveniment',   color: '#e74c3c', icon: 'trash-outline' },
-  POST_CREATE:                    { label: 'Postare Nouă',         color: '#27ae60', icon: 'image-outline' },
-  POST_DELETE:                    { label: 'Ștergere Postare',     color: '#e74c3c', icon: 'trash-outline' },
-  HOUR_REQUEST_COORDINATOR_APPROVE:{ label: 'Aprobare Ore (Coord)', color: '#f39c12', icon: 'checkmark-circle-outline' },
-  HOUR_REQUEST_ADMIN_APPROVE:     { label: 'Aprobare Ore (Admin)', color: '#27ae60', icon: 'checkmark-done-circle-outline' },
-  HOUR_REQUEST_REJECT:            { label: 'Respingere Ore',       color: '#e74c3c', icon: 'close-circle-outline' },
-  CONTRIBUTION_APPROVE:           { label: 'Aprobare Contribuție', color: '#27ae60', icon: 'ribbon-outline' },
-  CONTRIBUTION_REJECT:            { label: 'Respingere Contribuție', color: '#e74c3c', icon: 'ribbon-outline' },
-  NOTIFICATION_SEND:              { label: 'Notificare Trimisă',   color: '#3498db', icon: 'notifications-outline' },
-  USER_ROLE_CHANGE:               { label: 'Schimbare Rol',        color: '#9b59b6', icon: 'shield-outline' },
-  USER_DELETE:                    { label: 'Ștergere Utilizator',  color: '#e74c3c', icon: 'person-remove-outline' },
-  BADGE_AWARD_MANUAL:             { label: 'Acordare Badge',       color: '#e67e22', icon: 'medal-outline' },
-  BADGE_REVOKE_MANUAL:            { label: 'Revocare Badge',       color: '#c0392b', icon: 'medal-outline' },
-  ORG_SETTINGS_UPDATE:            { label: 'Setări Organizație',   color: '#1566B9', icon: 'business-outline' },
+const ACTION_STYLE = {
+  EVENT_CREATE:                    { color: '#27ae60', icon: 'calendar-outline' },
+  EVENT_UPDATE:                    { color: '#f39c12', icon: 'create-outline' },
+  EVENT_DELETE:                    { color: '#e74c3c', icon: 'trash-outline' },
+  POST_CREATE:                     { color: '#27ae60', icon: 'image-outline' },
+  POST_DELETE:                     { color: '#e74c3c', icon: 'trash-outline' },
+  HOUR_REQUEST_COORDINATOR_APPROVE:{ color: '#f39c12', icon: 'checkmark-circle-outline' },
+  HOUR_REQUEST_ADMIN_APPROVE:      { color: '#27ae60', icon: 'checkmark-done-circle-outline' },
+  HOUR_REQUEST_REJECT:             { color: '#e74c3c', icon: 'close-circle-outline' },
+  CONTRIBUTION_APPROVE:            { color: '#27ae60', icon: 'ribbon-outline' },
+  CONTRIBUTION_REJECT:             { color: '#e74c3c', icon: 'ribbon-outline' },
+  NOTIFICATION_SEND:               { color: '#3498db', icon: 'notifications-outline' },
+  USER_ROLE_CHANGE:                { color: '#9b59b6', icon: 'shield-outline' },
+  USER_DELETE:                     { color: '#e74c3c', icon: 'person-remove-outline' },
+  BADGE_AWARD_MANUAL:              { color: '#e67e22', icon: 'medal-outline' },
+  BADGE_REVOKE_MANUAL:             { color: '#c0392b', icon: 'medal-outline' },
+  ORG_SETTINGS_UPDATE:             { color: '#1566B9', icon: 'business-outline' },
 };
 
-const getActionMeta = (action) =>
-  ACTION_META[action] || { label: action, color: '#95a5a6', icon: 'ellipse-outline' };
+const getActionMeta = (action, t) => {
+  const style = ACTION_STYLE[action];
+  if (!style) return { label: action, color: '#95a5a6', icon: 'ellipse-outline' };
+  return { label: t(`admin.audit.actions.${action}`), ...style };
+};
 
-const getHumanReadableTarget = (item) => {
+const getHumanReadableTarget = (item, t) => {
   const d = item.details || {};
   const userNameStr = item.resolved_target_name ? `(${item.resolved_target_name})` : '';
-  
+
   switch (item.action) {
     case 'CONTRIBUTION_APPROVE':
     case 'CONTRIBUTION_REJECT':
-      return d.title ? `Contribuția: "${d.title}" ${userNameStr}` : `Contribuție Specială ${userNameStr}`;
+      return d.title
+        ? t('admin.audit.targets.contributionWithTitle', { title: d.title, user: userNameStr }).trim()
+        : t('admin.audit.targets.contributionFallback', { user: userNameStr }).trim();
     case 'HOUR_REQUEST_ADMIN_APPROVE':
     case 'HOUR_REQUEST_COORDINATOR_APPROVE':
-      return d.approved_hours ? `Cerere: ${d.approved_hours} ore ${userNameStr}` : `Cerere Ore ${userNameStr}`;
+      return d.approved_hours
+        ? t('admin.audit.targets.hourRequestWithHours', { hours: d.approved_hours, user: userNameStr }).trim()
+        : t('admin.audit.targets.hourRequestFallback', { user: userNameStr }).trim();
     case 'USER_ROLE_CHANGE':
-      return d.target_name ? `${d.target_name} -> ${d.new_role}` : `Utilizator #${item.target_id} ${userNameStr}`;
+      return d.target_name
+        ? `${d.target_name} -> ${d.new_role}`
+        : t('admin.audit.targets.userFallback', { id: item.target_id, user: userNameStr }).trim();
     case 'USER_DELETE':
-      return d.deleted_name ? `Cont șters: ${d.deleted_name}` : `Utilizator #${item.target_id} ${userNameStr}`;
+      return d.deleted_name
+        ? t('admin.audit.targets.userDeleted', { name: d.deleted_name })
+        : t('admin.audit.targets.userFallback', { id: item.target_id, user: userNameStr }).trim();
     case 'NOTIFICATION_SEND':
-      return d.title ? `Subiect: "${d.title}"` : 'Notificare Push';
+      return d.title
+        ? t('admin.audit.targets.notificationWithTitle', { title: d.title })
+        : t('admin.audit.targets.notificationFallback');
     case 'EVENT_CREATE':
     case 'EVENT_UPDATE':
     case 'EVENT_DELETE':
-      return d.event_title ? `Evenimentul: "${d.event_title}"` : `Eveniment #${item.target_id}`;
+      return d.event_title
+        ? t('admin.audit.targets.eventWithTitle', { title: d.event_title })
+        : t('admin.audit.targets.eventFallback', { id: item.target_id });
     case 'BADGE_AWARD_MANUAL':
     case 'BADGE_REVOKE_MANUAL':
-      return `Badge ID #${d.badge_id || '?'} pt. ${item.resolved_target_name || 'Utilizator #' + item.target_id}`;
+      return t('admin.audit.targets.badgeForUser', {
+        badgeId: d.badge_id || '?',
+        user: item.resolved_target_name || t('admin.audit.targets.badgeUserFallback', { id: item.target_id }),
+      });
     case 'ORG_SETTINGS_UPDATE':
-      return d.president_name ? `Președinte PDF: ${d.president_name}` : 'Setări organizație';
+      return d.president_name
+        ? t('admin.audit.targets.orgPresident', { name: d.president_name })
+        : t('admin.audit.targets.orgFallback');
     default:
       if (item.target_type) {
         const type = item.target_type.replace(/_/g, ' ');
-        return `${type.charAt(0).toUpperCase() + type.slice(1)} #${item.target_id} ${userNameStr}`;
+        return `${type.charAt(0).toUpperCase() + type.slice(1)} #${item.target_id} ${userNameStr}`.trim();
       }
       return null;
   }
 };
 
-const formatDetails = (details) => {
+const KNOWN_DETAIL_KEYS = new Set([
+  'approved_hours', 'target_user_id', 'event_id', 'title', 'awarded_hours',
+  'new_role', 'target_name', 'deleted_email', 'deleted_name', 'roles',
+  'recipient_count', 'badge_id', 'president_name',
+]);
+
+const formatDetails = (details, t) => {
   if (!details || Object.keys(details).length === 0) return null;
-  
-  const keyMap = {
-    approved_hours: 'Ore aprobate',
-    target_user_id: 'ID Utilizator',
-    event_id: 'ID Eveniment',
-    title: 'Titlu',
-    awarded_hours: 'Ore acordate',
-    new_role: 'Rol nou',
-    target_name: 'Nume utilizator',
-    deleted_email: 'Email',
-    deleted_name: 'Nume',
-    roles: 'Grupuri',
-    recipient_count: 'Dispozitive',
-    badge_id: 'ID Badge',
-    president_name: 'Președinte',
-  };
 
   return Object.entries(details)
     .filter(([k, v]) => v !== null && v !== undefined && k !== 'title' && k !== 'target_name' && k !== 'deleted_name')
     .map(([k, v]) => {
-      const niceKey = keyMap[k] || k.replace(/_/g, ' ');
+      const niceKey = KNOWN_DETAIL_KEYS.has(k) ? t(`admin.audit.detailKeys.${k}`) : k.replace(/_/g, ' ');
       const niceValue = Array.isArray(v) ? v.join(', ') : v;
       return `${niceKey}: ${niceValue}`;
     })
     .join(' · ');
 };
 
-const getCompactTimeAgo = (dateStr) => {
+const getCompactTimeAgo = (dateStr, t, dateLocale) => {
   if (!dateStr) return '';
   try {
     const date = new Date(dateStr.replace(' ', 'T'));
     const diffMs = Date.now() - date.getTime();
     const diffMins = Math.floor(diffMs / 60000);
-    if (diffMins < 1) return 'acum';
-    if (diffMins < 60) return `acum ${diffMins} min`;
+    if (diffMins < 1) return t('admin.audit.timeNow');
+    if (diffMins < 60) return t('admin.audit.timeMins', { count: diffMins });
     const diffHours = Math.floor(diffMins / 60);
-    if (diffHours < 24) return `acum ${diffHours} h`;
+    if (diffHours < 24) return t('admin.audit.timeHours', { count: diffHours });
     const diffDays = Math.floor(diffHours / 24);
-    if (diffDays < 30) return `acum ${diffDays} zile`;
-    return format(date, 'dd.MM.yyyy');
+    if (diffDays < 30) return t('admin.audit.timeDays', { count: diffDays });
+    return format(date, 'dd.MM.yyyy', { locale: dateLocale });
   } catch (e) {
     return dateStr;
   }
@@ -124,18 +135,19 @@ const getCompactTimeAgo = (dateStr) => {
 // ─── Component ──────────────────────────────────────────────────────────────
 
 const LOG_CATEGORIES = [
-  { id: 'all', label: 'Toate Acțiunile', actions: null },
-  { id: 'events', label: 'Evenimente', actions: 'EVENT_CREATE,EVENT_UPDATE,EVENT_DELETE' },
-  { id: 'hours', label: 'Cereri Ore', actions: 'HOUR_REQUEST_COORDINATOR_APPROVE,HOUR_REQUEST_ADMIN_APPROVE,HOUR_REQUEST_REJECT' },
-  { id: 'contributions', label: 'Contribuții', actions: 'CONTRIBUTION_APPROVE,CONTRIBUTION_REJECT' },
-  { id: 'users', label: 'Utilizatori', actions: 'USER_ROLE_CHANGE,USER_DELETE' },
-  { id: 'badges', label: 'Badge-uri', actions: 'BADGE_AWARD_MANUAL,BADGE_REVOKE_MANUAL' },
-  { id: 'posts', label: 'Postări', actions: 'POST_CREATE,POST_DELETE' },
-  { id: 'notifications', label: 'Notificări', actions: 'NOTIFICATION_SEND' }
+  { id: 'all', actions: null },
+  { id: 'events', actions: 'EVENT_CREATE,EVENT_UPDATE,EVENT_DELETE' },
+  { id: 'hours', actions: 'HOUR_REQUEST_COORDINATOR_APPROVE,HOUR_REQUEST_ADMIN_APPROVE,HOUR_REQUEST_REJECT' },
+  { id: 'contributions', actions: 'CONTRIBUTION_APPROVE,CONTRIBUTION_REJECT' },
+  { id: 'users', actions: 'USER_ROLE_CHANGE,USER_DELETE' },
+  { id: 'badges', actions: 'BADGE_AWARD_MANUAL,BADGE_REVOKE_MANUAL' },
+  { id: 'posts', actions: 'POST_CREATE,POST_DELETE' },
+  { id: 'notifications', actions: 'NOTIFICATION_SEND' },
 ];
 
 export default function AuditLogScreen() {
   const { colors, isDark } = useThemeColor();
+  const { t, dateLocale } = useTranslation();
   const navigation = useNavigation();
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -171,12 +183,12 @@ export default function AuditLogScreen() {
       setTotalPages(tp);
       setPage(pageNum);
     } catch (err) {
-      Alert.alert('Eroare', 'Nu s-au putut încărca jurnalele.');
+      Alert.alert(t('common.error'), t('admin.audit.loadError'));
     } finally {
       setLoading(false);
       setLoadingMore(false);
     }
-  }, [selectedCategory]);
+  }, [selectedCategory, t]);
 
   useFocusEffect(
     useCallback(() => {
@@ -200,10 +212,18 @@ export default function AuditLogScreen() {
   const styles = createStyles(colors, isDark);
 
   const renderItem = ({ item }) => {
-    const meta = getActionMeta(item.action);
-    const details = formatDetails(item.details);
-    const timeAgo = getCompactTimeAgo(item.created_at);
-    const friendlyTarget = getHumanReadableTarget(item);
+    const meta = getActionMeta(item.action, t);
+    const details = formatDetails(item.details, t);
+    const timeAgo = getCompactTimeAgo(item.created_at, t, dateLocale);
+    const friendlyTarget = getHumanReadableTarget(item, t);
+    const roleDisplay =
+      item.actor_role === 'admin'
+        ? t('common.roles.admin')
+        : item.actor_role === 'coordonator'
+          ? t('common.roles.coordonator')
+          : item.actor_role === 'user'
+            ? t('common.roles.voluntar')
+            : item.actor_role;
 
     return (
       <View style={styles.logCard}>
@@ -222,8 +242,8 @@ export default function AuditLogScreen() {
 
           {/* Actor */}
           <Text style={styles.actorText}>
-            <Text style={styles.actorName}>{item.actor_name || 'Necunoscut'}</Text>
-            <Text style={styles.actorRole}> ({item.actor_role})</Text>
+            <Text style={styles.actorName}>{item.actor_name || t('admin.audit.unknownActor')}</Text>
+            <Text style={styles.actorRole}> ({roleDisplay})</Text>
           </Text>
 
           {/* Target */}
@@ -256,7 +276,7 @@ export default function AuditLogScreen() {
                 onPress={() => handleCategorySelect(item)}
               >
                 <Text style={[styles.filterChipText, isSelected && { color: '#fff', fontWeight: 'bold' }]}>
-                  {item.label}
+                  {t(`admin.audit.categories.${item.id}`)}
                 </Text>
               </TouchableOpacity>
             );
@@ -277,7 +297,7 @@ export default function AuditLogScreen() {
           onEndReachedThreshold={0.3}
           ListFooterComponent={loadingMore ? <ActivityIndicator color={colors.primary} style={{ padding: 20 }} /> : null}
           ListEmptyComponent={
-            <Text style={styles.emptyText}>Nu există înregistrări în jurnal.</Text>
+            <Text style={styles.emptyText}>{t('admin.audit.empty')}</Text>
           }
         />
       )}

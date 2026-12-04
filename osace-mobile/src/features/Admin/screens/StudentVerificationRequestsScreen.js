@@ -7,13 +7,14 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useThemeColor } from '../../../constants/useThemeColor';
+import { useTranslation } from '../../../i18n/LanguageContext';
 import api from '../../../services/api';
 import Toast from 'react-native-toast-message';
 import { format } from 'date-fns';
-import { ro } from 'date-fns/locale';
 
 export default function StudentVerificationRequestsScreen() {
   const { colors, isDark } = useThemeColor();
+  const { t, dateLocale } = useTranslation();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const [requests, setRequests] = useState([]);
@@ -44,7 +45,7 @@ export default function StudentVerificationRequestsScreen() {
       const res = await api.get('/api/verification/pending');
       setRequests(res.data);
     } catch (err) {
-      Alert.alert('Eroare', 'Nu s-au putut prelua cererile de verificare.');
+      Alert.alert(t('common.error'), t('admin.verifications.loadError'));
     } finally {
       setLoading(false);
     }
@@ -53,17 +54,17 @@ export default function StudentVerificationRequestsScreen() {
   useFocusEffect(useCallback(() => { fetchRequests(); }, []));
 
   const handleApprove = async (id, name) => {
-    Alert.alert('Aprobare', `Ești sigur că vrei să verifici contul lui ${name}?`, [
-      { text: 'Anulează', style: 'cancel' },
+    Alert.alert(t('admin.verifications.approveTitle'), t('admin.verifications.approveBody', { name }), [
+      { text: t('common.cancel'), style: 'cancel' },
       {
-        text: 'Aprobă', onPress: async () => {
+        text: t('admin.verifications.approveAction'), onPress: async () => {
           setActionLoading(true);
           try {
             await api.post(`/api/verification/${id}/approve`);
-            Toast.show({ type: 'success', text1: 'Cont verificat!', text2: `${name} poate acum participa la activități.` });
+            Toast.show({ type: 'success', text1: t('admin.verifications.approvedToastTitle'), text2: t('admin.verifications.approvedToastBody', { name }) });
             fetchRequests();
           } catch (err) {
-            Alert.alert('Eroare', err.response?.data?.error || 'Eroare la aprobare.');
+            Alert.alert(t('common.error'), err.response?.data?.error || t('admin.verifications.approveError'));
           } finally {
             setActionLoading(false);
           }
@@ -79,17 +80,17 @@ export default function StudentVerificationRequestsScreen() {
 
   const handleReject = async () => {
     if (!rejectReason.trim() || rejectReason.trim().length < 3) {
-      Alert.alert('Motiv necesar', 'Te rugăm să specifici un motiv de respingere.');
+      Alert.alert(t('admin.verifications.reasonRequiredTitle'), t('admin.verifications.reasonRequiredBody'));
       return;
     }
     setActionLoading(true);
     try {
       await api.post(`/api/verification/${rejectModal.id}/reject`, { reason: rejectReason.trim() });
       setRejectModal({ visible: false, id: null });
-      Toast.show({ type: 'info', text1: 'Cerere respinsă', text2: 'Utilizatorul a fost notificat și poate re-trimite.' });
+      Toast.show({ type: 'info', text1: t('admin.verifications.rejectedToastTitle'), text2: t('admin.verifications.rejectedToastBody') });
       fetchRequests();
     } catch (err) {
-      Alert.alert('Eroare', err.response?.data?.error || 'Eroare la respingere.');
+      Alert.alert(t('common.error'), err.response?.data?.error || t('admin.verifications.rejectError'));
     } finally {
       setActionLoading(false);
     }
@@ -98,7 +99,7 @@ export default function StudentVerificationRequestsScreen() {
   const s = createStyles(colors, isDark, insets, BLUE);
 
   const renderItem = ({ item }) => {
-    const submittedAt = format(new Date(item.created_at.replace(' ', 'T')), 'dd MMM yyyy, HH:mm', { locale: ro });
+    const submittedAt = format(new Date(item.created_at.replace(' ', 'T')), 'dd MMM yyyy, HH:mm', { locale: dateLocale });
     const imageUri = `${api.defaults.baseURL}${item.image_url}`;
     const fullName = `${item.first_name} ${item.last_name}`;
 
@@ -118,11 +119,11 @@ export default function StudentVerificationRequestsScreen() {
             <Text style={s.cardEmail}>{item.email}</Text>
           </View>
           <View style={[s.pendingBadge, { backgroundColor: '#f39c1222' }]}>
-            <Text style={[s.pendingBadgeText, { color: '#f39c12' }]}>În așteptare</Text>
+            <Text style={[s.pendingBadgeText, { color: '#f39c12' }]}>{t('admin.verifications.pendingBadge')}</Text>
           </View>
         </View>
 
-        <Text style={s.submittedLabel}>Trimis la {submittedAt}</Text>
+        <Text style={s.submittedLabel}>{t('admin.verifications.submittedAt', { date: submittedAt })}</Text>
 
         {/* ID photo */}
         <Image source={{ uri: imageUri }} style={s.idImage} resizeMode="contain" />
@@ -134,7 +135,7 @@ export default function StudentVerificationRequestsScreen() {
             disabled={actionLoading}
           >
             <Ionicons name="close-circle-outline" size={18} color="#e74c3c" />
-            <Text style={[s.rejectBtnText, { color: '#e74c3c' }]}>Respinge</Text>
+            <Text style={[s.rejectBtnText, { color: '#e74c3c' }]}>{t('admin.verifications.rejectAction')}</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={[s.approveBtn, { backgroundColor: '#27ae60' }]}
@@ -142,7 +143,7 @@ export default function StudentVerificationRequestsScreen() {
             disabled={actionLoading}
           >
             <Ionicons name="checkmark-circle-outline" size={18} color="white" />
-            <Text style={s.approveBtnText}>Aprobă</Text>
+            <Text style={s.approveBtnText}>{t('admin.verifications.approveAction')}</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -156,8 +157,8 @@ export default function StudentVerificationRequestsScreen() {
       ) : requests.length === 0 ? (
         <View style={s.emptyState}>
           <Ionicons name="shield-checkmark-outline" size={64} color={BLUE + '60'} />
-          <Text style={s.emptyTitle}>Nicio cerere în așteptare</Text>
-          <Text style={s.emptySub}>Toate verificările au fost procesate.</Text>
+          <Text style={s.emptyTitle}>{t('admin.verifications.emptyTitle')}</Text>
+          <Text style={s.emptySub}>{t('admin.verifications.emptySubtitle')}</Text>
         </View>
       ) : (
         <FlatList
@@ -173,11 +174,11 @@ export default function StudentVerificationRequestsScreen() {
       <Modal visible={rejectModal.visible} transparent animationType="slide">
         <View style={s.modalOverlay}>
           <View style={s.modalCard}>
-            <Text style={s.modalTitle}>Motiv respingere</Text>
-            <Text style={s.modalSub}>Explică utilizatorului ce trebuie corectat pentru a putea re-trimite:</Text>
+            <Text style={s.modalTitle}>{t('admin.verifications.rejectModalTitle')}</Text>
+            <Text style={s.modalSub}>{t('admin.verifications.rejectModalSub')}</Text>
             <TextInput
               style={s.modalInput}
-              placeholder="Ex: Fotografia este neclară, CNP-ul nu este vizibil..."
+              placeholder={t('admin.verifications.rejectModalPlaceholder')}
               placeholderTextColor={colors.textSecondary + '80'}
               value={rejectReason}
               onChangeText={setRejectReason}
@@ -186,10 +187,10 @@ export default function StudentVerificationRequestsScreen() {
             />
             <View style={s.modalActions}>
               <TouchableOpacity style={s.modalCancelBtn} onPress={() => setRejectModal({ visible: false, id: null })}>
-                <Text style={[s.modalCancelText, { color: colors.textSecondary }]}>Anulează</Text>
+                <Text style={[s.modalCancelText, { color: colors.textSecondary }]}>{t('common.cancel')}</Text>
               </TouchableOpacity>
               <TouchableOpacity style={[s.modalRejectBtn, { backgroundColor: '#e74c3c' }]} onPress={handleReject} disabled={actionLoading}>
-                {actionLoading ? <ActivityIndicator color="white" /> : <Text style={s.modalRejectText}>Respinge</Text>}
+                {actionLoading ? <ActivityIndicator color="white" /> : <Text style={s.modalRejectText}>{t('admin.verifications.rejectAction')}</Text>}
               </TouchableOpacity>
             </View>
           </View>

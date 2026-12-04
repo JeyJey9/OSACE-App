@@ -16,7 +16,6 @@ import { useRoute, useNavigation } from '@react-navigation/native';
 import api from '../../../../services/api';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { format } from 'date-fns';
-import { ro } from 'date-fns/locale';
 import * as Haptics from 'expo-haptics';
 import Toast from 'react-native-toast-message';
 import * as Print from 'expo-print';
@@ -27,6 +26,7 @@ import { getPresidentName, escapeHtml } from '../../../../constants/orgConfig';
 
 import ScreenContainer from '../../../../components/layout/ScreenContainer';
 import { useThemeColor } from '../../../../constants/useThemeColor';
+import { useTranslation } from '../../../../i18n/LanguageContext';
 import { useAuth } from '../../../Auth/AuthContext';
 
 export default function EventParticipantsScreen() {
@@ -34,6 +34,7 @@ export default function EventParticipantsScreen() {
   const navigation = useNavigation();
   const { eventId, eventTitle } = route.params;
   const { colors, isDark } = useThemeColor();
+  const { t, language, dateLocale } = useTranslation();
   const { user: currentUser } = useAuth();
   
   const [participants, setParticipants] = useState([]);
@@ -103,7 +104,7 @@ export default function EventParticipantsScreen() {
       const response = await api.get(`/api/events/${eventId}/participants`);
       setParticipants(response.data);
     } catch (error) {
-      Alert.alert("Eroare", "Nu s-au putut încărca datele participanților.");
+      Alert.alert(t('common.error'), t('admin.events.participants.loadError'));
     } finally { 
       setLoading(false); 
     }
@@ -137,7 +138,7 @@ export default function EventParticipantsScreen() {
     if (hasCustomHours) {
       parsedHours = parseFloat(rawHours.replace(',', '.'));
       if (isNaN(parsedHours) || parsedHours < 0 || parsedHours > 1000) {
-        Alert.alert('Eroare', 'Introdu un număr valid de ore (0 - 1000).');
+        Alert.alert(t('common.error'), t('admin.events.participants.invalidHours'));
         return;
       }
     }
@@ -162,8 +163,8 @@ export default function EventParticipantsScreen() {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       Toast.show({
         type: 'success',
-        text1: 'Actualizare în lot reușită! ✅',
-        text2: `Modificările au fost salvate pentru ${selectedIds.length} voluntari.`,
+        text1: t('admin.events.participants.bulkSuccessTitle'),
+        text2: t('admin.events.participants.bulkSuccessBody', { count: selectedIds.length }),
       });
 
       setSelectedIds([]);
@@ -173,7 +174,7 @@ export default function EventParticipantsScreen() {
     } catch (error) {
       console.error("Eroare actualizare lot:", error);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      Alert.alert("Eroare", "Nu s-au putut actualiza toți participanții selectați.");
+      Alert.alert(t('common.error'), t('admin.events.participants.bulkError'));
     } finally {
       setBulkActionLoading(false);
     }
@@ -205,7 +206,7 @@ export default function EventParticipantsScreen() {
       const normalizedHoursStr = String(editHours ?? '').trim().replace(',', '.');
       const parsed = normalizedHoursStr === '' ? 0 : parseFloat(normalizedHoursStr);
       if (isNaN(parsed) || parsed < 0 || parsed > 1000) {
-        Alert.alert('Eroare', 'Introdu un număr valid de ore (0 - 1000).');
+        Alert.alert(t('common.error'), t('admin.events.participants.invalidHours'));
         return;
       }
       payload.awarded_hours = parsed;
@@ -217,8 +218,8 @@ export default function EventParticipantsScreen() {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       Toast.show({
         type: 'success',
-        text1: 'Actualizat! ✅',
-        text2: `Prezența lui ${selectedParticipant.first_name || selectedParticipant.display_name} a fost actualizată.`,
+        text1: t('admin.events.participants.singleSuccessTitle'),
+        text2: t('admin.events.participants.singleSuccessBody', { name: selectedParticipant.first_name || selectedParticipant.display_name }),
       });
 
       setModalVisible(false);
@@ -226,7 +227,7 @@ export default function EventParticipantsScreen() {
     } catch (error) {
       console.error("Eroare la salvare participant:", error.response?.data);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      Alert.alert("Eroare", error.response?.data?.error || "Nu s-au putut salva modificările.");
+      Alert.alert(t('common.error'), error.response?.data?.error || t('admin.events.participants.singleError'));
     } finally {
       setSaving(false);
     }
@@ -237,7 +238,7 @@ export default function EventParticipantsScreen() {
     setExporting(true);
     try {
       const csvEscape = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-      let csv = `\uFEFFID,Nume,Prenume,Username,Email,Status,Ora Check-In,Ora Check-Out,Ore Acordate\n`;
+      let csv = `\uFEFF${t('admin.events.participants.csvHeaders')}\n`;
       participants.forEach(p => {
         const checkIn = p.check_in_time ? format(new Date(String(p.check_in_time).replace(' ', 'T')), 'HH:mm dd/MM/yyyy') : '—';
         const checkOut = p.check_out_time ? format(new Date(String(p.check_out_time).replace(' ', 'T')), 'HH:mm dd/MM/yyyy') : '—';
@@ -254,14 +255,14 @@ export default function EventParticipantsScreen() {
       if (await Sharing.isAvailableAsync()) {
         await Sharing.shareAsync(filePath, {
           mimeType: 'text/csv',
-          dialogTitle: `Export Prezență CSV - ${eventTitle}`,
+          dialogTitle: t('admin.events.participants.csvShareTitle', { title: eventTitle }),
         });
       } else {
-        Alert.alert('Salvat', `Fișier CSV salvat la: ${filePath}`);
+        Alert.alert(t('common.saved'), t('admin.events.participants.csvSavedAt', { path: filePath }));
       }
     } catch (err) {
       console.error("Eroare export CSV:", err);
-      Alert.alert("Eroare", "Nu s-a putut genera fișierul CSV.");
+      Alert.alert(t('common.error'), t('admin.events.participants.csvError'));
     } finally {
       setExporting(false);
     }
@@ -274,7 +275,7 @@ export default function EventParticipantsScreen() {
       const logoSrc = OSACE_LOGO_SRC;
       const presidentName = await getPresidentName();
 
-      const currentDate = format(new Date(), 'dd.MM.yyyy', { locale: ro });
+      const currentDate = format(new Date(), 'dd.MM.yyyy', { locale: dateLocale });
       const totalHours = participants
         .filter(p => p.confirmation_status === 'attended')
         .reduce((sum, p) => sum + (parseFloat(p.awarded_hours) || 0), 0);
@@ -282,8 +283,12 @@ export default function EventParticipantsScreen() {
       const rowsHTML = participants.map((p, idx) => {
         const checkIn = p.check_in_time ? format(new Date(String(p.check_in_time).replace(' ', 'T')), 'HH:mm') : '—';
         const checkOut = p.check_out_time ? format(new Date(String(p.check_out_time).replace(' ', 'T')), 'HH:mm') : '—';
-        const hours = p.confirmation_status === 'attended' ? `+${parseFloat(p.awarded_hours || 0).toFixed(1)}h` : '0h';
-        const statusLabel = p.confirmation_status === 'attended' ? 'Finalizat' : p.confirmation_status === 'checked_in' ? 'Prezent' : 'Înscris';
+        const hours = p.confirmation_status === 'attended' ? `+${parseFloat(p.awarded_hours || 0).toFixed(1)}${t('common.hoursShort')}` : `0${t('common.hoursShort')}`;
+        const statusLabel = p.confirmation_status === 'attended'
+          ? t('admin.events.participants.statuses.attended')
+          : p.confirmation_status === 'checked_in'
+            ? t('admin.events.participants.statuses.checked_in')
+            : t('admin.events.participants.statuses.registered');
         const safeFullName = escapeHtml(`${p.last_name || ''} ${p.first_name || ''}`.trim());
 
         return `
@@ -301,10 +306,10 @@ export default function EventParticipantsScreen() {
 
       const html = `
 <!DOCTYPE html>
-<html lang="ro">
+<html lang="${language}">
 <head>
   <meta charset="UTF-8"/>
-  <title>Prezență Activitate OSACE</title>
+  <title>${escapeHtml(t('admin.events.participants.pdf.docTitle'))}</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body { font-family: Arial, Helvetica, sans-serif; font-size: 11pt; color: #222; background: #fff; padding: 1.8cm 2cm; }
@@ -383,18 +388,18 @@ export default function EventParticipantsScreen() {
     <div>Craiova, România</div>
   </div>
 
-  <div class="doc-title">FIȘĂ PREZENȚĂ ACTIVITATE</div>
-  <div class="doc-subtitle">Raport Oficial de Participare & Ore de Voluntariat</div>
+  <div class="doc-title">${escapeHtml(t('admin.events.participants.pdf.sheetTitle'))}</div>
+  <div class="doc-subtitle">${escapeHtml(t('admin.events.participants.pdf.sheetSubtitle'))}</div>
 
   <div class="event-info-box">
     <div>
       <div class="title">${escapeHtml(eventTitle)}</div>
-      <div class="sub">Event ID: #${eventId} &nbsp;·&nbsp; Data generării: ${currentDate}</div>
-      <div class="sub">Total Voluntari Înscriși: ${participants.length}</div>
+      <div class="sub">${t('admin.events.participants.pdf.generatedAt', { id: eventId, date: currentDate })}</div>
+      <div class="sub">${escapeHtml(t('admin.events.participants.pdf.totalEnrolled', { count: participants.length }))}</div>
     </div>
     <div class="totals">
       <div class="num">${totalHours.toFixed(1)}</div>
-      <div class="lbl">total ore acordate</div>
+      <div class="lbl">${escapeHtml(t('admin.events.participants.pdf.totalHoursLabel'))}</div>
     </div>
   </div>
 
@@ -402,12 +407,12 @@ export default function EventParticipantsScreen() {
     <thead>
       <tr>
         <th style="width: 30px; text-align:center">#</th>
-        <th>Nume Voluntar</th>
-        <th>Username</th>
-        <th style="text-align:center">Status</th>
-        <th style="text-align:center">In</th>
-        <th style="text-align:center">Out</th>
-        <th style="text-align:center">Ore</th>
+        <th>${escapeHtml(t('admin.events.participants.pdf.colVolunteer'))}</th>
+        <th>${escapeHtml(t('admin.events.participants.pdf.colUsername'))}</th>
+        <th style="text-align:center">${escapeHtml(t('admin.events.participants.pdf.colStatus'))}</th>
+        <th style="text-align:center">${escapeHtml(t('admin.events.participants.pdf.colIn'))}</th>
+        <th style="text-align:center">${escapeHtml(t('admin.events.participants.pdf.colOut'))}</th>
+        <th style="text-align:center">${escapeHtml(t('admin.events.participants.pdf.colHours'))}</th>
       </tr>
     </thead>
     <tbody>
@@ -417,14 +422,14 @@ export default function EventParticipantsScreen() {
 
   <div class="sig-block">
     <div class="sig-inner">
-      <div class="sig-role">Președinte O.S.A.C.E.,</div>
+      <div class="sig-role">${escapeHtml(t('admin.events.participants.pdf.presidentRole'))}</div>
       <div style="font-weight:600; margin-top:2px;">${escapeHtml(presidentName)}</div>
-      <div class="sig-line">Semnătură și Ștampilă</div>
+      <div class="sig-line">${escapeHtml(t('admin.events.participants.pdf.signatureStamp'))}</div>
     </div>
   </div>
 
   <div class="footer">
-    Document generat automat de aplicația OSACE &nbsp;·&nbsp; www.osace.ro<br/>
+    ${escapeHtml(t('admin.events.participants.pdf.footerGenerated'))} &nbsp;·&nbsp; www.osace.ro<br/>
     CUI: 14277339 &nbsp;·&nbsp; B-dul. Decebal Nr. 107, Craiova, Dolj
   </div>
 
@@ -438,15 +443,15 @@ export default function EventParticipantsScreen() {
       if (await Sharing.isAvailableAsync()) {
         await Sharing.shareAsync(uri, {
           mimeType: 'application/pdf',
-          dialogTitle: `Export Prezență PDF - ${eventTitle}`,
+          dialogTitle: t('admin.events.participants.pdfShareTitle', { title: eventTitle }),
           UTI: 'com.adobe.pdf',
         });
       } else {
-        Alert.alert('Salvat', `PDF salvat la: ${uri}`);
+        Alert.alert(t('common.saved'), t('admin.events.participants.pdfSavedAt', { path: uri }));
       }
     } catch (err) {
       console.error("Eroare export PDF:", err);
-      Alert.alert("Eroare", "Nu s-a putut genera PDF-ul.");
+      Alert.alert(t('common.error'), t('admin.events.participants.pdfError'));
     } finally {
       setExporting(false);
     }
@@ -460,29 +465,29 @@ export default function EventParticipantsScreen() {
     
     let iconName = "time-outline";
     let iconColor = colors.textSecondary;
-    let statusText = "Înscris";
+    let statusText = t('admin.events.participants.statuses.registered');
     let tagStyle = styles.statusPending;
     let textColor = "#f39c12";
 
     if (status === 'checked_in') {
       iconName = "scan-circle";
       iconColor = "#3498db";
-      statusText = "Prezent";
+      statusText = t('admin.events.participants.statuses.checked_in');
       tagStyle = styles.statusCheckedIn;
       textColor = "#3498db";
     } else if (status === 'attended') {
       iconName = "checkmark-circle";
       iconColor = "#2ecc71";
-      statusText = "Finalizat";
+      statusText = t('admin.events.participants.statuses.attended');
       tagStyle = styles.statusAttended;
       textColor = "#2ecc71";
     }
 
     const timeText = status === 'attended' && item.awarded_hours 
-      ? `${parseFloat(item.awarded_hours).toFixed(1)} ore primite`
+      ? t('admin.events.participants.hoursReceived', { hours: parseFloat(item.awarded_hours).toFixed(1) })
       : status === 'checked_in' && item.check_in_time 
-        ? `Sosit: ${format(new Date(item.check_in_time.replace(' ', 'T')), 'HH:mm')}`
-        : 'Nu a sosit încă';
+        ? t('admin.events.participants.arrivedAt', { time: format(new Date(item.check_in_time.replace(' ', 'T')), 'HH:mm') })
+        : t('admin.events.participants.notArrived');
 
     return (
       <TouchableOpacity 
@@ -566,16 +571,16 @@ export default function EventParticipantsScreen() {
             <View style={styles.headerTitleRow}>
               <Text style={styles.headerTitle}>{eventTitle}</Text>
               <View style={styles.eventIdBadge}>
-                <Text style={styles.eventIdBadgeText}>Event ID #{eventId}</Text>
+                <Text style={styles.eventIdBadgeText}>{t('admin.events.participants.eventIdBadge', { id: eventId })}</Text>
               </View>
             </View>
             
             <View style={styles.subHeaderRow}>
-              <Text style={styles.headerSubtitle}>Total înscriși: {participants.length}</Text>
+              <Text style={styles.headerSubtitle}>{t('admin.events.participants.totalRegistered', { count: participants.length })}</Text>
               {bulkMode && (
                 <TouchableOpacity onPress={selectAll} style={styles.selectAllBtn}>
                   <Text style={[styles.selectAllText, { color: colors.primary }]}>
-                    {selectedIds.length === participants.length ? 'Deselectează Tot' : 'Selectează Tot'}
+                    {selectedIds.length === participants.length ? t('admin.events.participants.deselectAll') : t('admin.events.participants.selectAll')}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -585,7 +590,7 @@ export default function EventParticipantsScreen() {
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
             <Ionicons name="people-outline" size={60} color={colors.border} />
-            <Text style={styles.emptyText}>Niciun participant înscris la acest eveniment.</Text>
+            <Text style={styles.emptyText}>{t('admin.events.participants.empty')}</Text>
           </View>
         }
         contentContainerStyle={styles.listContent}
@@ -596,7 +601,7 @@ export default function EventParticipantsScreen() {
       {bulkMode && selectedIds.length > 0 && (
         <View style={[styles.bulkBar, { backgroundColor: colors.card, borderColor: colors.border }]}>
           <Text style={[styles.bulkBarText, { color: colors.textPrimary }]}>
-            {selectedIds.length} voluntari selectați
+            {t('admin.events.participants.bulkSelectedCount', { count: selectedIds.length })}
           </Text>
           
           <View style={styles.bulkBtnGroup}>
@@ -608,7 +613,7 @@ export default function EventParticipantsScreen() {
             >
               <Ionicons name="options-outline" size={16} color="#fff" style={{ marginRight: 6 }} />
               <Text style={styles.bulkBtnText}>
-                {isAdmin ? 'Setează Ore / Status' : 'Actualizează Prezența'}
+                {isAdmin ? t('admin.events.participants.bulkBtnAdmin') : t('admin.events.participants.bulkBtnCoord')}
               </Text>
             </TouchableOpacity>
           </View>
@@ -628,7 +633,7 @@ export default function EventParticipantsScreen() {
               <View style={[styles.modalCard, { backgroundColor: colors.card }]}>
                 <View style={styles.modalHeader}>
                   <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>
-                    Editează {selectedIds.length} Voluntari
+                    {t('admin.events.participants.bulkModalTitle', { count: selectedIds.length })}
                   </Text>
                   <TouchableOpacity onPress={() => setBulkModalVisible(false)}>
                     <Ionicons name="close" size={24} color={colors.textSecondary} />
@@ -636,15 +641,15 @@ export default function EventParticipantsScreen() {
                 </View>
 
                 <Text style={[styles.modalUserSub, { color: colors.textSecondary }]}>
-                  Setează statusul și orele pentru toți cei {selectedIds.length} voluntari selectați.
+                  {t('admin.events.participants.bulkModalSub', { count: selectedIds.length })}
                 </Text>
 
-                <Text style={[styles.fieldLabel, { color: colors.textPrimary }]}>Status Prezență:</Text>
+                <Text style={[styles.fieldLabel, { color: colors.textPrimary }]}>{t('admin.events.participants.statusFieldLabel')}</Text>
                 <View style={styles.statusPillsRow}>
                   {[
-                    { key: 'registered', label: 'Înscris' },
-                    { key: 'checked_in', label: 'Prezent' },
-                    { key: 'attended', label: 'Finalizat' },
+                    { key: 'registered', label: t('admin.events.participants.statuses.registered') },
+                    { key: 'checked_in', label: t('admin.events.participants.statuses.checked_in') },
+                    { key: 'attended', label: t('admin.events.participants.statuses.attended') },
                   ].map((st) => {
                     const isSelected = bulkStatus === st.key;
                     return (
@@ -670,10 +675,10 @@ export default function EventParticipantsScreen() {
 
                 <View style={styles.fieldBlock}>
                   <View style={styles.labelWithBadge}>
-                    <Text style={[styles.fieldLabel, { color: colors.textPrimary }]}>Ore Acordate Fiecăruia:</Text>
+                    <Text style={[styles.fieldLabel, { color: colors.textPrimary }]}>{t('admin.events.participants.bulkHoursLabel')}</Text>
                     {!isAdmin && (
                       <View style={styles.adminOnlyTag}>
-                        <Text style={styles.adminOnlyTagText}>Doar Admin</Text>
+                        <Text style={styles.adminOnlyTagText}>{t('admin.events.participants.adminOnlyTag')}</Text>
                       </View>
                     )}
                   </View>
@@ -690,7 +695,7 @@ export default function EventParticipantsScreen() {
                     value={bulkHours}
                     onChangeText={setBulkHours}
                     editable={isAdmin}
-                    placeholder={isAdmin ? 'Necompletat = implicit' : 'Doar pentru Admin'}
+                    placeholder={isAdmin ? t('admin.events.participants.bulkHoursPlaceholderAdmin') : t('admin.events.participants.bulkHoursPlaceholderCoord')}
                     placeholderTextColor={colors.textSecondary}
                   />
                 </View>
@@ -701,7 +706,7 @@ export default function EventParticipantsScreen() {
                     onPress={() => setBulkModalVisible(false)}
                     disabled={bulkActionLoading}
                   >
-                    <Text style={[styles.cancelBtnText, { color: colors.textSecondary }]}>Anulează</Text>
+                    <Text style={[styles.cancelBtnText, { color: colors.textSecondary }]}>{t('common.cancel')}</Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
@@ -712,7 +717,7 @@ export default function EventParticipantsScreen() {
                     {bulkActionLoading ? (
                       <ActivityIndicator size="small" color="#fff" />
                     ) : (
-                      <Text style={styles.saveBtnText}>Aplică pe Lot</Text>
+                      <Text style={styles.saveBtnText}>{t('admin.events.participants.applyBulkBtn')}</Text>
                     )}
                   </TouchableOpacity>
                 </View>
@@ -733,20 +738,20 @@ export default function EventParticipantsScreen() {
           <View style={styles.modalOverlay}>
             <View style={[styles.modalCard, { backgroundColor: colors.card }]}>
               <View style={styles.modalHeader}>
-                <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>Export Prezență</Text>
+                <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>{t('admin.events.participants.exportTitle')}</Text>
                 <TouchableOpacity onPress={() => setExportModalVisible(false)}>
                   <Ionicons name="close" size={24} color={colors.textSecondary} />
                 </TouchableOpacity>
               </View>
 
               <Text style={[styles.modalUserSub, { color: colors.textSecondary }]}>
-                Alege formatul în care dorești să descarci prezența pentru activitatea "{eventTitle}"
+                {t('admin.events.participants.exportSub', { title: eventTitle })}
               </Text>
 
               {exporting ? (
                 <View style={{ paddingVertical: 30, alignItems: 'center' }}>
                   <ActivityIndicator size="large" color={colors.primary} />
-                  <Text style={{ marginTop: 10, color: colors.textSecondary }}>Se generează fișierul...</Text>
+                  <Text style={{ marginTop: 10, color: colors.textSecondary }}>{t('admin.events.participants.exportGenerating')}</Text>
                 </View>
               ) : (
                 <View style={{ gap: 12, marginTop: 10 }}>
@@ -756,8 +761,8 @@ export default function EventParticipantsScreen() {
                   >
                     <Ionicons name="document-text-outline" size={26} color={colors.primary} />
                     <View style={{ flex: 1 }}>
-                      <Text style={[styles.exportOptionTitle, { color: colors.primary }]}>Descarcă PDF (Fișă Prezență)</Text>
-                      <Text style={styles.exportOptionSub}>Document oficial cu antetul OSACE și ștampilă</Text>
+                      <Text style={[styles.exportOptionTitle, { color: colors.primary }]}>{t('admin.events.participants.exportPdfTitle')}</Text>
+                      <Text style={styles.exportOptionSub}>{t('admin.events.participants.exportPdfSub')}</Text>
                     </View>
                   </TouchableOpacity>
 
@@ -767,8 +772,8 @@ export default function EventParticipantsScreen() {
                   >
                     <Ionicons name="stats-chart-outline" size={26} color="#27ae60" />
                     <View style={{ flex: 1 }}>
-                      <Text style={[styles.exportOptionTitle, { color: colors.textPrimary }]}>Exportă CSV (Excel)</Text>
-                      <Text style={styles.exportOptionSub}>Tabel brut pentru Google Sheets / Excel</Text>
+                      <Text style={[styles.exportOptionTitle, { color: colors.textPrimary }]}>{t('admin.events.participants.exportCsvTitle')}</Text>
+                      <Text style={styles.exportOptionSub}>{t('admin.events.participants.exportCsvSub')}</Text>
                     </View>
                   </TouchableOpacity>
                 </View>
@@ -790,7 +795,7 @@ export default function EventParticipantsScreen() {
             <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
               <View style={[styles.modalCard, { backgroundColor: colors.card }]}>
                 <View style={styles.modalHeader}>
-                  <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>Editează Prezența</Text>
+                  <Text style={[styles.modalTitle, { color: colors.textPrimary }]}>{t('admin.events.participants.editModalTitle')}</Text>
                   <TouchableOpacity onPress={() => setModalVisible(false)}>
                     <Ionicons name="close" size={24} color={colors.textSecondary} />
                   </TouchableOpacity>
@@ -802,12 +807,12 @@ export default function EventParticipantsScreen() {
                   </Text>
                 )}
 
-                <Text style={[styles.fieldLabel, { color: colors.textPrimary }]}>Status Prezență:</Text>
+                <Text style={[styles.fieldLabel, { color: colors.textPrimary }]}>{t('admin.events.participants.statusFieldLabel')}</Text>
                 <View style={styles.statusPillsRow}>
                   {[
-                    { key: 'registered', label: 'Înscris' },
-                    { key: 'checked_in', label: 'Prezent' },
-                    { key: 'attended', label: 'Finalizat' },
+                    { key: 'registered', label: t('admin.events.participants.statuses.registered') },
+                    { key: 'checked_in', label: t('admin.events.participants.statuses.checked_in') },
+                    { key: 'attended', label: t('admin.events.participants.statuses.attended') },
                   ].map((st) => {
                     const isSelected = editStatus === st.key;
                     return (
@@ -833,10 +838,10 @@ export default function EventParticipantsScreen() {
 
                 <View style={styles.fieldBlock}>
                   <View style={styles.labelWithBadge}>
-                    <Text style={[styles.fieldLabel, { color: colors.textPrimary }]}>Ore Acordate:</Text>
+                    <Text style={[styles.fieldLabel, { color: colors.textPrimary }]}>{t('admin.events.participants.singleHoursLabel')}</Text>
                     {!isAdmin && (
                       <View style={styles.adminOnlyTag}>
-                        <Text style={styles.adminOnlyTagText}>Doar Admin</Text>
+                        <Text style={styles.adminOnlyTagText}>{t('admin.events.participants.adminOnlyTag')}</Text>
                       </View>
                     )}
                   </View>
@@ -859,7 +864,7 @@ export default function EventParticipantsScreen() {
                   />
                   {!isAdmin && (
                     <Text style={styles.hintText}>
-                      * Doar utilizatorii cu rol de Admin pot modifica direct numărul de ore.
+                      {t('admin.events.participants.adminOnlyHoursHint')}
                     </Text>
                   )}
                 </View>
@@ -870,7 +875,7 @@ export default function EventParticipantsScreen() {
                     onPress={() => setModalVisible(false)}
                     disabled={saving}
                   >
-                    <Text style={[styles.cancelBtnText, { color: colors.textSecondary }]}>Anulează</Text>
+                    <Text style={[styles.cancelBtnText, { color: colors.textSecondary }]}>{t('common.cancel')}</Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
@@ -881,7 +886,7 @@ export default function EventParticipantsScreen() {
                     {saving ? (
                       <ActivityIndicator size="small" color="#fff" />
                     ) : (
-                      <Text style={styles.saveBtnText}>Salvează</Text>
+                      <Text style={styles.saveBtnText}>{t('common.save')}</Text>
                     )}
                   </TouchableOpacity>
                 </View>

@@ -16,43 +16,45 @@ import FormCard from '../../../components/forms/FormCard';
 import FormInput from '../../../components/forms/FormInput';
 import FormButton from '../../../components/forms/FormButton';
 import { useThemeColor } from '../../../constants/useThemeColor';
+import { useTranslation } from '../../../i18n/LanguageContext';
 
 const TARGET_ROLES = [
-  { id: 'all', label: 'Toți Membrii', roles: ['admin', 'coordonator', 'user'] },
-  { id: 'user', label: 'Voluntari', roles: ['user'] },
-  { id: 'coordonator', label: 'Coordonatori', roles: ['coordonator'] },
-  { id: 'admin', label: 'Admini', roles: ['admin'] },
+  { id: 'all', labelKey: 'admin.notifications.roles.all', roles: ['admin', 'coordonator', 'user'] },
+  { id: 'user', labelKey: 'admin.notifications.roles.user', roles: ['user'] },
+  { id: 'coordonator', labelKey: 'admin.notifications.roles.coordonator', roles: ['coordonator'] },
+  { id: 'admin', labelKey: 'admin.notifications.roles.admin', roles: ['admin'] },
 ];
 
-const TEMPLATES = [
+const TEMPLATE_DEFS = [
   {
     icon: 'megaphone-outline',
-    label: 'Anunț Important',
-    title: '📢 Anunț Important OSACE',
-    message: 'Salutare! Dorim să vă aducem la cunoștință o informație importantă...',
+    labelKey: 'admin.notifications.templates.announcementLabel',
+    titleKey: 'admin.notifications.templates.announcementTitle',
+    messageKey: 'admin.notifications.templates.announcementMessage',
   },
   {
     icon: 'alarm-outline',
-    label: 'Memento Ședință',
-    title: '⏰ Memento Ședință Generală',
-    message: 'Vă reamintim că astăzi la ora 18:00 va avea loc ședința generală.',
+    labelKey: 'admin.notifications.templates.meetingLabel',
+    titleKey: 'admin.notifications.templates.meetingTitle',
+    messageKey: 'admin.notifications.templates.meetingMessage',
   },
   {
     icon: 'sparkles-outline',
-    label: 'Activitate Nouă',
-    title: '🎉 Activitate Nouă Disponibilă!',
-    message: 'S-au deschis înscrierile pentru o nouă activitate. Intră în aplicație pentru detalii!',
+    labelKey: 'admin.notifications.templates.newEventLabel',
+    titleKey: 'admin.notifications.templates.newEventTitle',
+    messageKey: 'admin.notifications.templates.newEventMessage',
   },
   {
     icon: 'warning-outline',
-    label: 'Schimbare Program',
-    title: '⚠️ Modificare de Program',
-    message: 'Atenție! Programul pentru activitatea de astăzi a suferit modificări.',
+    labelKey: 'admin.notifications.templates.scheduleChangeLabel',
+    titleKey: 'admin.notifications.templates.scheduleChangeTitle',
+    messageKey: 'admin.notifications.templates.scheduleChangeMessage',
   },
 ];
 
 export default function SendNotificationScreen({ navigation }) {
   const { colors, isDark } = useThemeColor();
+  const { t } = useTranslation();
   const [title, setTitle] = useState('');
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(false);
@@ -92,8 +94,8 @@ export default function SendNotificationScreen({ navigation }) {
   };
 
   const applyTemplate = (template) => {
-    setTitle(template.title);
-    setMessage(template.message);
+    setTitle(t(template.titleKey));
+    setMessage(t(template.messageKey));
   };
 
   const performSend = async () => {
@@ -104,13 +106,13 @@ export default function SendNotificationScreen({ navigation }) {
         message: message.trim(),
         roles: selectedRoles
       });
-      Alert.alert("Succes", response.data.message || "Notificare trimisă cu succes!");
+      Alert.alert(t('common.success'), response.data.message || t('admin.notifications.sentSuccess'));
       setTitle('');
       setMessage('');
       navigation.goBack(); 
     } catch (error) {
       console.error("Eroare la trimiterea notificării:", error.response?.data);
-      Alert.alert("Eroare", error.response?.data?.error || "A apărut o eroare la trimitere.");
+      Alert.alert(t('common.error'), error.response?.data?.error || t('admin.notifications.sendError'));
     } finally {
       setLoading(false);
     }
@@ -118,20 +120,20 @@ export default function SendNotificationScreen({ navigation }) {
 
   const handleSendNotification = () => {
     if (!title.trim() || !message.trim()) {
-      Alert.alert("Eroare", "Titlul și mesajul sunt obligatorii.");
+      Alert.alert(t('common.error'), t('admin.notifications.missingFields'));
       return;
     }
     if (selectedRoles.length === 0) {
-      Alert.alert("Eroare", "Trebuie selectat cel puțin un grup țintă.");
+      Alert.alert(t('common.error'), t('admin.notifications.missingRoles'));
       return;
     }
 
     Alert.alert(
-      "Confirmă Trimiterea",
-      `Ești sigur că vrei să trimiți notificarea "${title.trim()}" către grupurile selectate?`,
+      t('admin.notifications.confirmTitle'),
+      t('admin.notifications.confirmBody', { title: title.trim() }),
       [
-        { text: "Anulează", style: "cancel" },
-        { text: "Trimite", onPress: performSend },
+        { text: t('common.cancel'), style: "cancel" },
+        { text: t('admin.notifications.sendAction'), onPress: performSend },
       ]
     );
   };
@@ -144,7 +146,7 @@ export default function SendNotificationScreen({ navigation }) {
       <View style={styles.previewSection}>
         <View style={styles.previewHeader}>
           <Ionicons name="eye-outline" size={16} color={colors.primary} />
-          <Text style={styles.previewTitle}>PREVIZUALIZARE LOCK SCREEN</Text>
+          <Text style={styles.previewTitle}>{t('admin.notifications.previewHeader')}</Text>
         </View>
 
         <View style={styles.notificationBanner}>
@@ -153,23 +155,23 @@ export default function SendNotificationScreen({ navigation }) {
               <View style={styles.appIconBg}>
                 <Ionicons name="notifications" size={12} color="#fff" />
               </View>
-              <Text style={styles.appName}>OSACE</Text>
+              <Text style={styles.appName}>{t('admin.notifications.appName')}</Text>
             </View>
-            <Text style={styles.timeText}>acum</Text>
+            <Text style={styles.timeText}>{t('admin.notifications.timeNow')}</Text>
           </View>
 
           <Text style={styles.bannerNotifTitle} numberOfLines={1}>
-            {title.trim() || 'Titlu notificare...'}
+            {title.trim() || t('admin.notifications.defaultTitle')}
           </Text>
           <Text style={styles.bannerNotifMessage} numberOfLines={2}>
-            {message.trim() || 'Mesajul notificării push va apărea aici exact așa cum îl vor vedea voluntarii pe ecranul blocat...'}
+            {message.trim() || t('admin.notifications.defaultMessage')}
           </Text>
         </View>
       </View>
 
-      <FormCard title="Trimite Notificare Broadcast">
+      <FormCard title={t('admin.notifications.cardTitle')}>
         {/* ── 2. Target Audience Chips ── */}
-        <Text style={styles.fieldLabel}>Destinatari (Grup Țintă):</Text>
+        <Text style={styles.fieldLabel}>{t('admin.notifications.recipientsLabel')}</Text>
         <View style={styles.targetChipsContainer}>
           {TARGET_ROLES.map((group) => {
             const isSelected = group.id === 'all' 
@@ -195,7 +197,7 @@ export default function SendNotificationScreen({ navigation }) {
                   styles.targetChipText,
                   isSelected && styles.targetChipTextActive
                 ]}>
-                  {group.label}
+                  {t(group.labelKey)}
                 </Text>
               </TouchableOpacity>
             );
@@ -203,13 +205,13 @@ export default function SendNotificationScreen({ navigation }) {
         </View>
 
         {/* ── 3. Quick Templates ── */}
-        <Text style={styles.fieldLabel}>Șabloane Rapide (1-Tap Presets):</Text>
+        <Text style={styles.fieldLabel}>{t('admin.notifications.templatesLabel')}</Text>
         <ScrollView 
           horizontal 
           showsHorizontalScrollIndicator={false} 
           contentContainerStyle={styles.templateScrollContent}
         >
-          {TEMPLATES.map((tmpl, idx) => (
+          {TEMPLATE_DEFS.map((tmpl, idx) => (
             <TouchableOpacity
               key={idx}
               activeOpacity={0.8}
@@ -217,29 +219,29 @@ export default function SendNotificationScreen({ navigation }) {
               style={styles.templateChip}
             >
               <Ionicons name={tmpl.icon} size={15} color={colors.primary} />
-              <Text style={styles.templateChipText}>{tmpl.label}</Text>
+              <Text style={styles.templateChipText}>{t(tmpl.labelKey)}</Text>
             </TouchableOpacity>
           ))}
         </ScrollView>
 
         {/* Form Inputs */}
         <FormInput
-          label="Titlu Notificare"
+          label={t('admin.notifications.titleLabel')}
           value={title}
           onChangeText={setTitle}
-          placeholder="Ex: Eveniment Nou Adăugat!"
+          placeholder={t('admin.notifications.titlePlaceholder')}
         />
 
         <FormInput
-          label="Mesaj Notificare"
+          label={t('admin.notifications.messageLabel')}
           value={message}
           onChangeText={setMessage}
-          placeholder="Scrie textul notificării push..."
+          placeholder={t('admin.notifications.messagePlaceholder')}
           multiline={true}
         />
 
         <FormButton
-          title="Trimite Notificarea Acum"
+          title={t('admin.notifications.sendBtn')}
           iconName="paper-plane"
           onPress={handleSendNotification}
           loading={loading}

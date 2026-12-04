@@ -1,43 +1,39 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { View, Text, Modal, StyleSheet, TouchableOpacity, FlatList, ActivityIndicator, Alert, TextInput } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import api from '../../../../services/api';
 import { useThemeColor } from '../../../../constants/useThemeColor';
+import { useTranslation } from '../../../../i18n/LanguageContext';
 import { getDefaultAcademicYear } from '../../../../constants/periodFilters';
-
-const RO_MONTHS = [
-  'Ianuarie', 'Februarie', 'Martie', 'Aprilie', 'Mai', 'Iunie',
-  'Iulie', 'August', 'Septembrie', 'Octombrie', 'Noiembrie', 'Decembrie',
-];
-
-const formatMonthLabel = (dateObj) => `${RO_MONTHS[dateObj.getMonth()]} ${dateObj.getFullYear()}`;
-
-const getDynamicPeriodDefaults = () => {
-  const now = new Date();
-  const prevMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-  const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-  const startYear = getDefaultAcademicYear();
-  const currentAcYear = `${startYear}-${startYear + 1}`;
-  const prevAcYear = `${startYear - 1}-${startYear}`;
-  const nextAcYear = `${startYear + 1}-${startYear + 2}`;
-
-  return {
-    defaults: {
-      VOLUNTEER_OF_THE_MONTH: formatMonthLabel(now),
-      VOLUNTEER_OF_THE_YEAR: currentAcYear,
-    },
-    quickOptions: {
-      VOLUNTEER_OF_THE_MONTH: [formatMonthLabel(prevMonth), formatMonthLabel(now), formatMonthLabel(nextMonth)],
-      VOLUNTEER_OF_THE_YEAR: [prevAcYear, currentAcYear, nextAcYear],
-    },
-  };
-};
-
-const { defaults: PERIOD_BADGE_DEFAULTS, quickOptions: PERIOD_QUICK_OPTIONS } = getDynamicPeriodDefaults();
 
 export default function UserBadgesModal({ isVisible, onClose, userId, userName }) {
   const { colors, isDark } = useThemeColor();
+  const { t, intlLocale, translateBadge } = useTranslation();
   const styles = createStyles(colors, isDark);
+
+  const { defaults: PERIOD_BADGE_DEFAULTS, quickOptions: PERIOD_QUICK_OPTIONS } = useMemo(() => {
+    const formatMonthLabel = (dateObj) =>
+      `${t(`common.months.${dateObj.getMonth() + 1}`)} ${dateObj.getFullYear()}`;
+
+    const now = new Date();
+    const prevMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    const startYear = getDefaultAcademicYear();
+    const currentAcYear = `${startYear}-${startYear + 1}`;
+    const prevAcYear = `${startYear - 1}-${startYear}`;
+    const nextAcYear = `${startYear + 1}-${startYear + 2}`;
+
+    return {
+      defaults: {
+        VOLUNTEER_OF_THE_MONTH: formatMonthLabel(now),
+        VOLUNTEER_OF_THE_YEAR: currentAcYear,
+      },
+      quickOptions: {
+        VOLUNTEER_OF_THE_MONTH: [formatMonthLabel(prevMonth), formatMonthLabel(now), formatMonthLabel(nextMonth)],
+        VOLUNTEER_OF_THE_YEAR: [prevAcYear, currentAcYear, nextAcYear],
+      },
+    };
+  }, [t]);
 
   const [userBadges, setUserBadges] = useState([]);
   const [allBadges, setAllBadges] = useState([]);
@@ -66,7 +62,7 @@ export default function UserBadgesModal({ isVisible, onClose, userId, userName }
       setAllBadges(allBadgesRes.data);
     } catch (error) {
       console.error('Error fetching badges:', error);
-      Alert.alert('Eroare', 'Nu s-au putut încărca badge-urile.');
+      Alert.alert(t('common.error'), t('admin.users.badgesModal.loadError'));
     } finally {
       setLoading(false);
     }
@@ -83,7 +79,7 @@ export default function UserBadgesModal({ isVisible, onClose, userId, userName }
       setShowPicker(false);
       fetchData();
     } catch (error) {
-      Alert.alert('Eroare', 'Acordarea badge-ului a eșuat.');
+      Alert.alert(t('common.error'), t('admin.users.badgesModal.awardError'));
     }
   };
 
@@ -102,19 +98,19 @@ export default function UserBadgesModal({ isVisible, onClose, userId, userName }
 
   const handleRevokeBadge = (badgeId, badgeName) => {
     Alert.alert(
-      "Confirmare Revocare",
-      `Ești sigur că vrei să retragi badge-ul "${badgeName}"?`,
+      t('admin.users.badgesModal.revokeTitle'),
+      t('admin.users.badgesModal.revokeBody', { name: badgeName }),
       [
-        { text: "Anulează", style: "cancel" },
+        { text: t('common.cancel'), style: "cancel" },
         {
-          text: "Retrage",
+          text: t('admin.users.badgesModal.revokeAction'),
           style: "destructive",
           onPress: async () => {
             try {
               await api.delete(`/api/admin/users/${userId}/badges/${badgeId}`);
               fetchData();
             } catch (error) {
-              Alert.alert('Eroare', 'Revocarea a eșuat.');
+              Alert.alert(t('common.error'), t('admin.users.badgesModal.revokeError'));
             }
           }
         }
@@ -129,16 +125,17 @@ export default function UserBadgesModal({ isVisible, onClose, userId, userName }
 
   const renderUserBadge = ({ item }) => {
     const isChampion = Boolean(PERIOD_BADGE_DEFAULTS[item.key]);
+    const translated = translateBadge(item);
     return (
       <View style={styles.badgeItem}>
         <Ionicons name={item.icon_name} size={24} color={colors.primary} style={styles.icon} />
         <View style={{ flex: 1 }}>
-          <Text style={styles.badgeName}>{item.name}</Text>
+          <Text style={styles.badgeName}>{translated.name}</Text>
           {!!item.period_label && (
-            <Text style={styles.badgePeriod}>Perioada: {item.period_label}</Text>
+            <Text style={styles.badgePeriod}>{t('admin.users.badgesModal.periodLabel', { period: item.period_label })}</Text>
           )}
           <Text style={styles.badgeDate}>
-            Acordat la: {new Date(item.earned_at.replace(' ', 'T')).toLocaleDateString('ro-RO')}
+            {t('admin.users.badgesModal.earnedAt', { date: new Date(item.earned_at.replace(' ', 'T')).toLocaleDateString(intlLocale) })}
           </Text>
           {isChampion && (
             <TouchableOpacity
@@ -147,12 +144,12 @@ export default function UserBadgesModal({ isVisible, onClose, userId, userName }
             >
               <Ionicons name="create-outline" size={13} color="#d97706" style={{ marginRight: 4 }} />
               <Text style={styles.editPeriodChipText}>
-                {item.period_label ? 'Schimbă perioada' : 'Setează perioada'}
+                {item.period_label ? t('admin.users.badgesModal.changePeriod') : t('admin.users.badgesModal.setPeriod')}
               </Text>
             </TouchableOpacity>
           )}
         </View>
-        <TouchableOpacity onPress={() => handleRevokeBadge(item.id, item.name)} style={styles.revokeBtn}>
+        <TouchableOpacity onPress={() => handleRevokeBadge(item.id, translated.name)} style={styles.revokeBtn}>
           <Ionicons name="trash-outline" size={20} color="#e74c3c" />
         </TouchableOpacity>
       </View>
@@ -162,12 +159,13 @@ export default function UserBadgesModal({ isVisible, onClose, userId, userName }
   const renderPeriodForm = () => {
     if (!periodFormState) return null;
     const { badge, isEdit } = periodFormState;
+    const translated = translateBadge(badge);
     const quickOptions = PERIOD_QUICK_OPTIONS[badge.key] || [];
     return (
       <View style={styles.periodFormBox}>
-        <Text style={styles.periodFormTitle}>{badge.name}</Text>
+        <Text style={styles.periodFormTitle}>{translated.name}</Text>
         <Text style={styles.periodFormHint}>
-          Alege rapid sau scrie luna / anul pentru care este acordat acest badge:
+          {t('admin.users.badgesModal.periodHint')}
         </Text>
         {quickOptions.length > 0 && (
           <View style={styles.quickChipsRow}>
@@ -196,7 +194,10 @@ export default function UserBadgesModal({ isVisible, onClose, userId, userName }
           style={styles.periodInput}
           value={periodInput}
           onChangeText={setPeriodInput}
-          placeholder={`Ex: ${PERIOD_BADGE_DEFAULTS.VOLUNTEER_OF_THE_MONTH} sau ${PERIOD_BADGE_DEFAULTS.VOLUNTEER_OF_THE_YEAR}`}
+          placeholder={t('admin.users.badgesModal.periodPlaceholder', {
+            monthExample: PERIOD_BADGE_DEFAULTS.VOLUNTEER_OF_THE_MONTH,
+            yearExample: PERIOD_BADGE_DEFAULTS.VOLUNTEER_OF_THE_YEAR,
+          })}
           placeholderTextColor={colors.textSecondary}
           autoFocus
         />
@@ -205,43 +206,46 @@ export default function UserBadgesModal({ isVisible, onClose, userId, userName }
             style={styles.periodCancelBtn}
             onPress={() => setPeriodFormState(null)}
           >
-            <Text style={styles.periodCancelText}>Anulează</Text>
+            <Text style={styles.periodCancelText}>{t('common.cancel')}</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.periodConfirmBtn}
             onPress={() => {
               const trimmed = periodInput.trim();
               if (!trimmed) {
-                Alert.alert('Atenție', 'Te rugăm să introduci perioada.');
+                Alert.alert(t('common.attention'), t('admin.users.badgesModal.periodRequired'));
                 return;
               }
               handleAwardBadge(badge.id, trimmed, isEdit);
             }}
           >
-            <Text style={styles.periodConfirmText}>{isEdit ? 'Salvează' : 'Acordă'}</Text>
+            <Text style={styles.periodConfirmText}>{isEdit ? t('common.save') : t('admin.users.badgesModal.awardAction')}</Text>
           </TouchableOpacity>
         </View>
       </View>
     );
   };
 
-  const renderAvailableBadge = ({ item }) => (
-    <TouchableOpacity style={styles.availableItem} onPress={() => handleSelectAvailableBadge(item)}>
-      <Ionicons name={item.icon_name} size={20} color={colors.textSecondary} style={{ marginRight: 10 }} />
-      <View style={{ flex: 1 }}>
-        <Text style={styles.availableName}>{item.name}</Text>
-        <Text style={styles.availableDesc} numberOfLines={1}>{item.description}</Text>
-      </View>
-      <Ionicons name="add-circle" size={24} color={colors.primary} />
-    </TouchableOpacity>
-  );
+  const renderAvailableBadge = ({ item }) => {
+    const translated = translateBadge(item);
+    return (
+      <TouchableOpacity style={styles.availableItem} onPress={() => handleSelectAvailableBadge(item)}>
+        <Ionicons name={item.icon_name} size={20} color={colors.textSecondary} style={{ marginRight: 10 }} />
+        <View style={{ flex: 1 }}>
+          <Text style={styles.availableName}>{translated.name}</Text>
+          <Text style={styles.availableDesc} numberOfLines={1}>{translated.description}</Text>
+        </View>
+        <Ionicons name="add-circle" size={24} color={colors.primary} />
+      </TouchableOpacity>
+    );
+  };
 
   return (
     <Modal visible={isVisible} animationType="slide" transparent={true} onRequestClose={onClose}>
       <View style={styles.overlay}>
         <View style={styles.modalContent}>
           <View style={styles.header}>
-            <Text style={styles.title}>Badge-uri {userName}</Text>
+            <Text style={styles.title}>{t('admin.users.badgesModal.modalTitle', { name: userName })}</Text>
             <TouchableOpacity onPress={onClose} style={styles.closeButton}>
               <Ionicons name="close" size={24} color={colors.textPrimary} />
             </TouchableOpacity>
@@ -255,7 +259,7 @@ export default function UserBadgesModal({ isVisible, onClose, userId, userName }
                 <TouchableOpacity onPress={() => setPeriodFormState(null)}>
                   <Ionicons name="arrow-back" size={24} color={colors.textPrimary} />
                 </TouchableOpacity>
-                <Text style={styles.pickerTitle}>Perioadă Badge</Text>
+                <Text style={styles.pickerTitle}>{t('admin.users.badgesModal.periodFormTitle')}</Text>
               </View>
               {renderPeriodForm()}
             </>
@@ -268,12 +272,12 @@ export default function UserBadgesModal({ isVisible, onClose, userId, userName }
                     keyExtractor={item => item.id.toString()}
                     renderItem={renderUserBadge}
                     contentContainerStyle={{ padding: 15 }}
-                    ListEmptyComponent={<Text style={styles.emptyText}>Utilizatorul nu are niciun badge.</Text>}
+                    ListEmptyComponent={<Text style={styles.emptyText}>{t('admin.users.badgesModal.emptyUserBadges')}</Text>}
                   />
                   <View style={styles.footer}>
                     <TouchableOpacity style={styles.awardButton} onPress={() => setShowPicker(true)}>
                       <Ionicons name="medal-outline" size={20} color="#fff" />
-                      <Text style={styles.awardButtonText}>Acordă Badge Manual</Text>
+                      <Text style={styles.awardButtonText}>{t('admin.users.badgesModal.awardManualBtn')}</Text>
                     </TouchableOpacity>
                   </View>
                 </>
@@ -288,7 +292,7 @@ export default function UserBadgesModal({ isVisible, onClose, userId, userName }
                     >
                       <Ionicons name="arrow-back" size={24} color={colors.textPrimary} />
                     </TouchableOpacity>
-                    <Text style={styles.pickerTitle}>Alege un Badge</Text>
+                    <Text style={styles.pickerTitle}>{t('admin.users.badgesModal.pickBadgeTitle')}</Text>
                   </View>
 
                   <FlatList
@@ -296,7 +300,7 @@ export default function UserBadgesModal({ isVisible, onClose, userId, userName }
                     keyExtractor={item => item.id.toString()}
                     renderItem={renderAvailableBadge}
                     contentContainerStyle={{ padding: 15 }}
-                    ListEmptyComponent={<Text style={styles.emptyText}>Nu mai există badge-uri disponibile.</Text>}
+                    ListEmptyComponent={<Text style={styles.emptyText}>{t('admin.users.badgesModal.emptyAvailable')}</Text>}
                   />
                 </>
               )}

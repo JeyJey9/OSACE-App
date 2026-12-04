@@ -20,6 +20,7 @@ import { usePermissions } from '../../../Auth/PermissionContext';
 import { PERMISSIONS } from '../../../../constants/permissions';
 import ScreenContainer from '../../../../components/layout/ScreenContainer';
 import { useThemeColor } from '../../../../constants/useThemeColor';
+import { useTranslation } from '../../../../i18n/LanguageContext';
 
 import EventItem from '../components/EventItem';
 import DynamicQrModal from '../components/DynamicQrModal';
@@ -27,18 +28,12 @@ import ManageTeamModal from '../components/ManageTeamModal';
 import EmptyState from '../../../../components/EmptyState';
 
 const CATEGORIES = [
-  { key: 'sedinta', label: 'Ședințe', color: '#3498db', icon: 'briefcase-outline' },
-  { key: 'social', label: 'Social', color: '#27ae60', icon: 'people-outline' },
-  { key: 'proiect', label: 'Proiecte', color: '#f39c12', icon: 'bulb-outline' },
+  { key: 'sedinta', color: '#3498db', icon: 'briefcase-outline' },
+  { key: 'social', color: '#27ae60', icon: 'people-outline' },
+  { key: 'proiect', color: '#f39c12', icon: 'bulb-outline' },
 ];
 
-const SECTION_TITLES = {
-  sedinta: 'Ședințe',
-  social: 'Activități Sociale',
-  proiect: 'Proiecte',
-};
-
-const groupEvents = (events) => {
+const groupEvents = (events, t) => {
   const grouped = { sedinta: [], social: [], proiect: [] };
   events.forEach(event => {
     const category = event.category || 'social'; 
@@ -49,10 +44,10 @@ const groupEvents = (events) => {
     }
   });
   const sectionData = [];
-  if (grouped.sedinta.length > 0) sectionData.push({ title: SECTION_TITLES.sedinta, data: grouped.sedinta });
-  if (grouped.social.length > 0) sectionData.push({ title: SECTION_TITLES.social, data: grouped.social });
-  if (grouped.proiect.length > 0) sectionData.push({ title: SECTION_TITLES.proiect, data: grouped.proiect });
-  if (grouped.other && grouped.other.length > 0) sectionData.push({ title: 'Altele', data: grouped.other });
+  if (grouped.sedinta.length > 0) sectionData.push({ title: t('admin.events.manage.sections.sedinta'), data: grouped.sedinta });
+  if (grouped.social.length > 0) sectionData.push({ title: t('admin.events.manage.sections.social'), data: grouped.social });
+  if (grouped.proiect.length > 0) sectionData.push({ title: t('admin.events.manage.sections.proiect'), data: grouped.proiect });
+  if (grouped.other && grouped.other.length > 0) sectionData.push({ title: t('admin.events.manage.sections.other'), data: grouped.other });
   return sectionData;
 };
 
@@ -60,6 +55,7 @@ export default function ManageEventsScreen({ navigation }) {
   const { can } = usePermissions();
   const { user } = useAuth();
   const { colors, isDark } = useThemeColor();
+  const { t } = useTranslation();
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -88,10 +84,10 @@ export default function ManageEventsScreen({ navigation }) {
 
   const layout = useWindowDimensions();
   const [index, setIndex] = useState(0); 
-  const [routes] = useState([
-    { key: 'future', title: 'Viitoare' },
-    { key: 'past', title: 'Trecute' },
-  ]);
+  const routes = useMemo(() => [
+    { key: 'future', title: t('admin.events.manage.tabs.future') },
+    { key: 'past', title: t('admin.events.manage.tabs.past') },
+  ], [t]);
 
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
 
@@ -101,11 +97,11 @@ export default function ManageEventsScreen({ navigation }) {
       const response = await api.get('/api/admin/events/all');
       setEvents(response.data);
     } catch (error) {
-      Alert.alert("Eroare", "Nu s-au putut încărca evenimentele.");
+      Alert.alert(t('common.error'), t('admin.events.manage.loadError'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useFocusEffect(
     useCallback(() => {
@@ -142,10 +138,10 @@ export default function ManageEventsScreen({ navigation }) {
     });
     futureEvents.sort((a, b) => new Date(a.start_time.replace(' ', 'T')) - new Date(b.start_time.replace(' ', 'T')));
     return {
-      futureSections: groupEvents(futureEvents),
-      pastSections: groupEvents(pastEvents),
+      futureSections: groupEvents(futureEvents, t),
+      pastSections: groupEvents(pastEvents, t),
     };
-  }, [events, selectedCategories]);
+  }, [events, selectedCategories, t]);
 
   const openQrModal = useCallback((item) => {
     setSelectedEventId(item.id);
@@ -160,18 +156,18 @@ export default function ManageEventsScreen({ navigation }) {
   }, []);
 
   const handleDelete = useCallback(async (eventId) => {
-    Alert.alert("Confirmă Ștergerea", "Ești sigur?", [
-      { text: "Anulează", style: "cancel" },
-      { text: "Șterge", style: "destructive", onPress: async () => {
+    Alert.alert(t('admin.events.manage.deleteTitle'), t('admin.events.manage.deleteBody'), [
+      { text: t('common.cancel'), style: "cancel" },
+      { text: t('common.delete'), style: "destructive", onPress: async () => {
           try {
             await api.delete(`/api/events/${eventId}`);
             setEvents(prev => prev.filter(e => e.id !== eventId));
             screenCache.invalidate('home_events');
             screenCache.invalidate('my_events');
-          } catch (e) { Alert.alert("Eroare", "Ștergerea a eșuat."); }
+          } catch (e) { Alert.alert(t('common.error'), t('admin.events.manage.deleteError')); }
       }}
     ]);
-  }, []);
+  }, [t]);
 
   const renderEventItem = useCallback(({ item }) => (
     <EventItem 
@@ -207,8 +203,8 @@ export default function ManageEventsScreen({ navigation }) {
       ListEmptyComponent={
         <EmptyState
           illustration="no_events"
-          title="Nicio activitate viitoare"
-          subtitle="Creează o activitate sau resetează filtrele."
+          title={t('admin.events.manage.emptyFutureTitle')}
+          subtitle={t('admin.events.manage.emptyFutureSub')}
         />
       }
       contentContainerStyle={styles.listContent}
@@ -217,7 +213,7 @@ export default function ManageEventsScreen({ navigation }) {
         <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
       }
     />
-  ), [processedData.futureSections, renderEventItem, renderSectionHeader, styles, refreshing, onRefresh, colors.primary]);
+  ), [processedData.futureSections, renderEventItem, renderSectionHeader, styles, refreshing, onRefresh, colors.primary, t]);
 
   const PastEventsTab = useCallback(() => (
     <SectionList
@@ -227,8 +223,8 @@ export default function ManageEventsScreen({ navigation }) {
       ListEmptyComponent={
         <EmptyState
           illustration="no_history"
-          title="Niciun eveniment trecut"
-          subtitle="Evenimentele finalizate vor apărea aici."
+          title={t('admin.events.manage.emptyPastTitle')}
+          subtitle={t('admin.events.manage.emptyPastSub')}
         />
       }
       contentContainerStyle={styles.listContent}
@@ -237,7 +233,7 @@ export default function ManageEventsScreen({ navigation }) {
         <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
       }
     />
-  ), [processedData.pastSections, renderEventItem, renderSectionHeader, styles, refreshing, onRefresh, colors.primary]);
+  ), [processedData.pastSections, renderEventItem, renderSectionHeader, styles, refreshing, onRefresh, colors.primary, t]);
 
   const renderScene = useCallback(({ route }) => {
     if (route.key === 'future') return <FutureEventsTab />;
@@ -258,7 +254,7 @@ export default function ManageEventsScreen({ navigation }) {
             activeOpacity={0.8}
           >
             <Ionicons name="add-circle-outline" size={20} color="white" />
-            <Text style={styles.createBtnText}>Creează Activitate</Text>
+            <Text style={styles.createBtnText}>{t('admin.events.manage.createBtn')}</Text>
           </TouchableOpacity>
         )}
 
@@ -287,7 +283,7 @@ export default function ManageEventsScreen({ navigation }) {
                   styles.chipText,
                   { color: isSelected ? cat.color : colors.textSecondary, fontWeight: isSelected ? '800' : '600' }
                 ]}>
-                  {cat.label}
+                  {t(`admin.events.manage.categories.${cat.key}`)}
                 </Text>
               </TouchableOpacity>
             );

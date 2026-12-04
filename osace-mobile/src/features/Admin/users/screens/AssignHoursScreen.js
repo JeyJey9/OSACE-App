@@ -8,6 +8,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import Toast from 'react-native-toast-message';
 import ScreenContainer from '../../../../components/layout/ScreenContainer';
 import { useThemeColor } from '../../../../constants/useThemeColor';
+import { useTranslation } from '../../../../i18n/LanguageContext';
 
 export default function AssignHoursScreen() {
   const [users, setUsers] = useState([]);
@@ -23,6 +24,7 @@ export default function AssignHoursScreen() {
 
   const navigation = useNavigation();
   const { colors, isDark } = useThemeColor();
+  const { t } = useTranslation();
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -48,7 +50,7 @@ export default function AssignHoursScreen() {
       setUsers(usersRes.data);
       setEvents(eventsRes.data);
     } catch (error) {
-      Toast.show({ type: 'error', text1: 'Eroare la încărcarea datelor.' });
+      Toast.show({ type: 'error', text1: t('admin.users.assignHours.loadError') });
     } finally {
       setLoading(false);
     }
@@ -88,7 +90,7 @@ export default function AssignHoursScreen() {
   const handleBulkSubmit = async () => {
     const numericHours = parseFloat(hoursToGrant.replace(',', '.'));
     if (!selectedEventId || isNaN(numericHours) || numericHours <= 0) {
-      Alert.alert('Eroare', 'Selectează un eveniment și introdu un număr valid de ore.');
+      Alert.alert(t('common.error'), t('admin.users.assignHours.validationError'));
       return;
     }
 
@@ -99,14 +101,14 @@ export default function AssignHoursScreen() {
         eventId: selectedEventId,
         hours: numericHours,
       });
-      Toast.show({ type: 'success', text1: 'Cereri trimise cu succes!' });
+      Toast.show({ type: 'success', text1: t('admin.users.assignHours.submitSuccess') });
       setModalVisible(false);
       setSelectedUserIds(new Set());
       setHoursToGrant('');
       setSelectedEventId(null);
       navigation.goBack();
     } catch (error) {
-      Alert.alert('Eroare', 'Nu am putut trimite cererile.');
+      Alert.alert(t('common.error'), t('admin.users.assignHours.submitError'));
     } finally {
       setSubmitLoading(false);
     }
@@ -139,10 +141,10 @@ export default function AssignHoursScreen() {
   return (
     <ScreenContainer scrollable={false}>
       <View style={styles.headerRow}>
-        <Text style={styles.listHeader}>Selectează Voluntarii</Text>
+        <Text style={styles.listHeader}>{t('admin.users.assignHours.title')}</Text>
         <TouchableOpacity onPress={selectAll}>
           <Text style={styles.selectAllText}>
-            {allFilteredSelected ? "Deselectează Tot" : "Selectează Tot"}
+            {allFilteredSelected ? t('admin.users.assignHours.deselectAll') : t('admin.users.assignHours.selectAll')}
           </Text>
         </TouchableOpacity>
       </View>
@@ -151,7 +153,7 @@ export default function AssignHoursScreen() {
         <Ionicons name="search-outline" size={20} color={colors.textSecondary} style={styles.searchIcon} />
         <TextInput
           style={styles.searchInput}
-          placeholder="Caută (nume, poreclă)..."
+          placeholder={t('admin.users.assignHours.searchPlaceholder')}
           placeholderTextColor={colors.textSecondary}
           value={searchQuery}
           onChangeText={setSearchQuery} 
@@ -171,9 +173,9 @@ export default function AssignHoursScreen() {
 
       {selectedUserIds.size > 0 && (
         <View style={styles.bottomBar}>
-          <Text style={styles.bottomBarText}>{selectedUserIds.size} selectați</Text>
+          <Text style={styles.bottomBarText}>{t('admin.users.assignHours.selectedCount', { count: selectedUserIds.size })}</Text>
           <TouchableOpacity style={styles.continueButton} onPress={() => setModalVisible(true)}>
-            <Text style={styles.continueButtonText}>Creează Cereri</Text>
+            <Text style={styles.continueButtonText}>{t('admin.users.assignHours.createRequestsBtn')}</Text>
             <Ionicons name="arrow-forward" size={18} color="white" />
           </TouchableOpacity>
         </View>
@@ -187,9 +189,9 @@ export default function AssignHoursScreen() {
       >
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Creează Cereri Manuale</Text>
+            <Text style={styles.modalTitle}>{t('admin.users.assignHours.modalTitle')}</Text>
             
-            <Text style={styles.inputLabel}>Pentru ce activitate?</Text>
+            <Text style={styles.inputLabel}>{t('admin.users.assignHours.eventLabel')}</Text>
             <View style={styles.eventsListContainer}>
               <FlatList 
                 data={events}
@@ -209,13 +211,13 @@ export default function AssignHoursScreen() {
               />
             </View>
 
-            <Text style={styles.inputLabel}>Număr de ore cerute:</Text>
+            <Text style={styles.inputLabel}>{t('admin.users.assignHours.hoursLabel')}</Text>
             <TextInput
               style={styles.hoursInput}
               keyboardType="numeric"
               value={hoursToGrant}
               onChangeText={setHoursToGrant}
-              placeholder="Ex: 2.5"
+              placeholder={t('admin.users.assignHours.hoursPlaceholder')}
               placeholderTextColor={colors.textSecondary}
             />
 
@@ -225,14 +227,14 @@ export default function AssignHoursScreen() {
                 onPress={() => setModalVisible(false)}
                 disabled={submitLoading}
               >
-                <Text style={{color: colors.textPrimary, fontWeight: 'bold'}}>Anulează</Text>
+                <Text style={{color: colors.textPrimary, fontWeight: 'bold'}}>{t('common.cancel')}</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={[styles.modalBtn, { backgroundColor: colors.primary, opacity: submitLoading ? 0.7 : 1 }]}
                 onPress={handleBulkSubmit}
                 disabled={submitLoading}
               >
-                {submitLoading ? <ActivityIndicator color="white" /> : <Text style={{color: 'white', fontWeight: 'bold'}}>Trimite Cererile</Text>}
+                {submitLoading ? <ActivityIndicator color="white" /> : <Text style={{color: 'white', fontWeight: 'bold'}}>{t('admin.users.assignHours.submitBtn')}</Text>}
               </TouchableOpacity>
             </View>
           </View>

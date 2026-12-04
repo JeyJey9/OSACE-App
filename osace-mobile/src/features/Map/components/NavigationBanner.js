@@ -2,14 +2,9 @@ import React, { useMemo } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useThemeColor } from '../../../constants/useThemeColor';
-
-const FLOOR_LABELS = {
-  B: 'Demisol',
-  P: 'Parter',
-  E1: 'Etaj 1',
-  E2: 'Etaj 2',
-  E3: 'Etaj 3',
-};
+import { useTranslation } from '../../../i18n/LanguageContext';
+import { getFloorLabel } from './FloorSelector';
+import { localizeRoomName } from './RoomSearchBar';
 
 const NavigationBanner = ({
   route,
@@ -20,6 +15,7 @@ const NavigationBanner = ({
   style,
 }) => {
   const { colors, isDark } = useThemeColor();
+  const { t, language } = useTranslation();
 
   const navState = useMemo(() => {
     if (!route || !route.nodes || route.nodes.length === 0) return null;
@@ -28,7 +24,7 @@ const NavigationBanner = ({
     const targetRoom = route.targetRoom;
     const startPoint = route.startPoint || {
       code: 'GD04',
-      name: 'Intrarea Principală',
+      name: t('map.mainEntrance'),
       floor: 'B',
     };
     const floors = route.floors || [];
@@ -74,11 +70,21 @@ const NavigationBanner = ({
       startPoint,
       totalDistanceMeters: route.totalDistanceMeters || 0,
     };
-  }, [route, currentFloor]);
+  }, [route, currentFloor, t]);
 
   if (!navState) return null;
 
   const styles = createStyles(colors, isDark);
+  const startPointName = navState.startPoint?.name
+    ? localizeRoomName(navState.startPoint, language, t)
+    : '';
+
+  const stairsInstructionParts = navState.nextFloor
+    ? (navState.isClimbing
+        ? t('map.navigation.takeStairsUp', { floor: '__FLOOR__' })
+        : t('map.navigation.takeStairsDown', { floor: '__FLOOR__' })
+      ).split('__FLOOR__')
+    : null;
 
   return (
     <View style={[styles.container, style]}>
@@ -86,21 +92,22 @@ const NavigationBanner = ({
       <View style={styles.topRow}>
         <View style={styles.badge}>
           <Ionicons name="navigate" size={13} color="#ffffff" style={{ marginRight: 4 }} />
-          <Text style={styles.badgeText}>Navigație</Text>
+          <Text style={styles.badgeText}>{t('map.navigation.badge')}</Text>
         </View>
 
         <View style={styles.targetInfo}>
           <View style={styles.routePointsRow}>
             <Text style={styles.routeStartPoint} numberOfLines={1}>
-              {navState.startPoint?.code || 'Intrare'}
+              {navState.startPoint?.code || t('map.navigation.startFallback')}
             </Text>
             <Ionicons name="arrow-forward" size={12} color={colors.primary} style={{ marginHorizontal: 4 }} />
             <Text style={styles.targetTitle} numberOfLines={1}>
-              {navState.targetRoom?.code || 'Destinație'}
+              {navState.targetRoom?.code || t('map.navigation.destFallback')}
             </Text>
           </View>
           <Text style={styles.targetSub} numberOfLines={1}>
-            {navState.startPoint?.name ? `De la: ${navState.startPoint.name} • ` : ''}{navState.totalDistanceMeters}m distanță
+            {startPointName ? `${t('map.navigation.fromPrefix', { name: startPointName })} • ` : ''}
+            {t('map.navigation.distance', { meters: navState.totalDistanceMeters })}
           </Text>
         </View>
 
@@ -109,7 +116,7 @@ const NavigationBanner = ({
             onPress={onSwapEndpoints}
             style={styles.swapButton}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            accessibilityLabel="Inversează sensul de mers"
+            accessibilityLabel={t('map.navigation.swapA11y')}
           >
             <Ionicons name="swap-horizontal" size={20} color={colors.primary} />
           </TouchableOpacity>
@@ -119,6 +126,7 @@ const NavigationBanner = ({
           onPress={onStopNavigation}
           style={styles.stopButton}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          accessibilityLabel={t('map.navigation.stopA11y')}
         >
           <Ionicons name="close-circle" size={24} color={isDark ? '#ef4444' : '#dc2626'} />
         </TouchableOpacity>
@@ -130,7 +138,7 @@ const NavigationBanner = ({
           <View style={styles.instructionContent}>
             <Ionicons name="checkmark-circle" size={18} color="#10b981" style={styles.instructionIcon} />
             <Text style={styles.instructionText}>
-              Ești la etajul destinației ({FLOOR_LABELS[currentFloor]}). Urmează linia albastră până la sală.
+              {t('map.navigation.arrivedFloor', { floor: getFloorLabel(currentFloor, t) })}
             </Text>
           </View>
         ) : navState.nextFloor ? (
@@ -143,8 +151,9 @@ const NavigationBanner = ({
                 style={styles.instructionIcon}
               />
               <Text style={styles.instructionText}>
-                Mergi la scări și {navState.isClimbing ? 'urcă' : 'coboară'} la{' '}
-                <Text style={{ fontWeight: '800' }}>{FLOOR_LABELS[navState.nextFloor]}</Text>.
+                {stairsInstructionParts[0]}
+                <Text style={{ fontWeight: '800' }}>{getFloorLabel(navState.nextFloor, t)}</Text>
+                {stairsInstructionParts[1] || ''}
               </Text>
             </View>
 
@@ -154,7 +163,7 @@ const NavigationBanner = ({
               onPress={() => onSwitchFloor && onSwitchFloor(navState.nextFloor)}
             >
               <Text style={styles.switchFloorBtnText}>
-                Comută la {navState.nextFloor}
+                {t('map.navigation.switchToFloor', { floor: navState.nextFloor })}
               </Text>
               <Ionicons name="chevron-forward" size={14} color="#ffffff" />
             </TouchableOpacity>
@@ -163,7 +172,7 @@ const NavigationBanner = ({
           <View style={styles.instructionContent}>
             <Ionicons name="information-circle" size={18} color="#f59e0b" style={styles.instructionIcon} />
             <Text style={styles.instructionText}>
-              Traseul trece prin alte etaje. Comută la {FLOOR_LABELS[route.floors[0]]} pentru plecare.
+              {t('map.navigation.otherFloorHint', { floor: getFloorLabel(route.floors[0], t) })}
             </Text>
           </View>
         )}

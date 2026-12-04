@@ -19,6 +19,7 @@ import Svg, { Line } from 'react-native-svg';
 import QRCode from 'react-native-qrcode-svg';
 import * as Haptics from 'expo-haptics';
 import api from '../../../services/api';
+import { useTranslation } from '../../../i18n/LanguageContext';
 
 const OSACE_LOGO = require('../../../assets/osace.png');
 
@@ -26,13 +27,14 @@ export default function VolunteerCardModal({
   visible,
   onClose,
   user,
-  roleText = 'Voluntar',
+  roleText,
   totalHours = 0,
   eventsCount = 0,
   rank = null,
   memberSince = '-',
 }) {
   const insets = useSafeAreaInsets();
+  const { t } = useTranslation();
   const { width, height } = useWindowDimensions();
   const [avatarFailed, setAvatarFailed] = useState(false);
 
@@ -79,7 +81,7 @@ export default function VolunteerCardModal({
       fullName = first || last;
     }
     if (!fullName) {
-      fullName = (user?.display_name || '').trim() || 'Voluntar OSACE';
+      fullName = (user?.display_name || '').trim() || t('profile.wallet.volunteerFallback');
     }
 
     const rawHandle = (user?.display_name || '').trim();
@@ -100,16 +102,16 @@ export default function VolunteerCardModal({
         : '#38BDF8';
 
     const shortRoleLabel = user?.role === 'admin'
-      ? 'ADMIN'
+      ? t('profile.wallet.roleAdmin')
       : user?.role === 'coordonator'
-        ? 'COORDONATOR'
-        : String(roleText || 'VOLUNTAR').toUpperCase();
+        ? t('profile.wallet.roleCoordinator')
+        : String(roleText || t('profile.wallet.roleVolunteer')).toUpperCase();
 
     const statusMeta = isVerified
-      ? { label: 'Student Verificat', color: '#10B981', icon: 'checkmark-circle' }
+      ? { label: t('profile.wallet.statusVerified'), color: '#10B981', icon: 'checkmark-circle' }
       : isPending
-        ? { label: 'Verificare în așteptare', color: '#F59E0B', icon: 'time' }
-        : { label: 'Cont Neverificat', color: '#94A3B8', icon: 'shield-outline' };
+        ? { label: t('profile.wallet.statusPending'), color: '#F59E0B', icon: 'time' }
+        : { label: t('profile.wallet.statusUnverified'), color: '#94A3B8', icon: 'shield-outline' };
 
     return {
       memberId,
@@ -123,14 +125,14 @@ export default function VolunteerCardModal({
       shortRoleLabel,
       statusMeta,
     };
-  }, [user, roleText]);
+  }, [user, roleText, t]);
 
   const handleOpenProfileWeb = async () => {
     try {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
       await Linking.openURL(cardData.profileUrl);
     } catch {
-      Alert.alert('Eroare', 'Nu s-a putut deschide profilul în browser.');
+      Alert.alert(t('common.error'), t('profile.wallet.openWebError'));
     }
   };
 
@@ -138,11 +140,11 @@ export default function VolunteerCardModal({
     try {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
       await Share.share({
-        message: `Profilul meu de voluntar O.S.A.C.E. (${cardData.fullName}): ${cardData.profileUrl}`,
+        message: t('profile.wallet.shareMessage', { name: cardData.fullName, url: cardData.profileUrl }),
         url: cardData.profileUrl,
       });
     } catch {
-      Alert.alert('Eroare', 'Nu s-a putut partaja profilul.');
+      Alert.alert(t('common.error'), t('profile.wallet.shareError'));
     }
   };
 
@@ -174,7 +176,7 @@ export default function VolunteerCardModal({
         <View style={[styles.topBar, { paddingTop: Math.max(insets.top, 14) + 6 }]}>
           <View style={styles.topBarTitleWrap}>
             <Ionicons name="wallet-outline" size={20} color="#38BDF8" />
-            <Text style={styles.topBarTitle}>Legitimație Digitală</Text>
+            <Text style={styles.topBarTitle}>{t('profile.wallet.modalTitle')}</Text>
           </View>
           <TouchableOpacity
             onPress={onClose}
@@ -214,7 +216,7 @@ export default function VolunteerCardModal({
                   </View>
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={styles.brandTitle} numberOfLines={1}>O.S.A.C.E.</Text>
-                    <Text style={styles.brandSubtitle} numberOfLines={1}>LEGITIMAȚIE</Text>
+                    <Text style={styles.brandSubtitle} numberOfLines={1}>{t('profile.wallet.passSubtitle')}</Text>
                   </View>
                 </View>
 
@@ -318,7 +320,7 @@ export default function VolunteerCardModal({
               {/* Pass fields: Member ID & Member Since */}
               <View style={[styles.fieldsRow, { marginBottom: isCompact ? 12 : 16 }]}>
                 <View style={styles.fieldCol}>
-                  <Text style={styles.fieldLabel}>ID MEMBRU</Text>
+                  <Text style={styles.fieldLabel}>{t('profile.wallet.memberIdLabel')}</Text>
                   <Text
                     style={styles.fieldCode}
                     selectable
@@ -329,7 +331,7 @@ export default function VolunteerCardModal({
                   </Text>
                 </View>
                 <View style={[styles.fieldCol, { alignItems: 'flex-end' }]}>
-                  <Text style={styles.fieldLabel}>MEMBRU DIN</Text>
+                  <Text style={styles.fieldLabel}>{t('profile.wallet.memberSinceLabel')}</Text>
                   <Text
                     style={styles.fieldValue}
                     numberOfLines={1}
@@ -343,18 +345,18 @@ export default function VolunteerCardModal({
               {/* Metrics strip */}
               <View style={[styles.metricsStrip, isCompact && { paddingVertical: 10 }]}>
                 <View style={styles.metricCell}>
-                  <Text style={styles.metricLabel}>ORE TOTALE</Text>
+                  <Text style={styles.metricLabel}>{t('profile.wallet.totalHoursLabel')}</Text>
                   <Text
                     style={[styles.metricValue, isCompact && { fontSize: 14.5 }]}
                     numberOfLines={1}
                     adjustsFontSizeToFit
                   >
-                    {(Number(totalHours) || 0).toFixed(1)}h
+                    {(Number(totalHours) || 0).toFixed(1)}{t('common.hoursShort')}
                   </Text>
                 </View>
                 <View style={styles.metricDivider} />
                 <View style={styles.metricCell}>
-                  <Text style={styles.metricLabel}>ACTIVITĂȚI</Text>
+                  <Text style={styles.metricLabel}>{t('profile.wallet.activitiesLabel')}</Text>
                   <Text
                     style={[styles.metricValue, isCompact && { fontSize: 14.5 }]}
                     numberOfLines={1}
@@ -365,7 +367,7 @@ export default function VolunteerCardModal({
                 </View>
                 <View style={styles.metricDivider} />
                 <View style={styles.metricCell}>
-                  <Text style={styles.metricLabel}>CLASAMENT</Text>
+                  <Text style={styles.metricLabel}>{t('profile.wallet.rankLabel')}</Text>
                   <Text
                     style={[styles.metricValue, isCompact && { fontSize: 14.5 }]}
                     numberOfLines={1}
@@ -416,7 +418,7 @@ export default function VolunteerCardModal({
                 />
               </View>
               <Text style={styles.qrCaption} numberOfLines={1} adjustsFontSizeToFit>
-                Scanează pentru profilul public O.S.A.C.E.
+                {t('profile.wallet.qrCaption')}
               </Text>
               <Text style={styles.qrUrl} numberOfLines={1} adjustsFontSizeToFit>
                 app.osace.ro/profile/{cardData.memberId}
@@ -433,7 +435,7 @@ export default function VolunteerCardModal({
             >
               <Ionicons name="globe-outline" size={17} color="#E2E8F0" />
               <Text style={styles.actionBtnSecondaryText} numberOfLines={1} adjustsFontSizeToFit>
-                Deschide Web
+                {t('profile.wallet.openWebBtn')}
               </Text>
             </TouchableOpacity>
 
@@ -444,7 +446,7 @@ export default function VolunteerCardModal({
             >
               <Ionicons name="share-social-outline" size={17} color="#FFFFFF" />
               <Text style={styles.actionBtnPrimaryText} numberOfLines={1} adjustsFontSizeToFit>
-                Distribuie Profilul
+                {t('profile.wallet.shareProfileBtn')}
               </Text>
             </TouchableOpacity>
           </View>

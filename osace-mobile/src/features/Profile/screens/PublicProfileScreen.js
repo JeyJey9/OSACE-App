@@ -1,11 +1,10 @@
 // src/features/Profile/screens/PublicProfileScreen.js
-import React, { useState, useCallback, useLayoutEffect } from 'react';
+import React, { useState, useCallback, useLayoutEffect, useMemo } from 'react';
 import { StyleSheet, Alert, View, TouchableOpacity, Text } from 'react-native';
 import { useRoute, useFocusEffect, useNavigation } from '@react-navigation/native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import api from '../../../services/api';
 import { format } from 'date-fns';
-import { ro } from 'date-fns/locale';
 
 // --- Importuri Componente Refactorizate ---
 import ProfileHeader from '../components/ProfileHeader';
@@ -20,16 +19,18 @@ import DropdownPicker from '../../../components/DropdownPicker';
 // Hook pentru temă
 import { useThemeColor } from '../../../constants/useThemeColor';
 import {
-  ACADEMIC_MONTH_OPTIONS,
+  getAcademicMonthOptions,
   getDefaultAcademicYear,
   buildPeriodQuery,
 } from '../../../constants/periodFilters';
+import { useTranslation } from '../../../i18n/LanguageContext';
 
 export default function PublicProfileScreen() {
   const route = useRoute();
   const navigation = useNavigation();
   const { userId } = route.params;
   const { colors, isDark } = useThemeColor();
+  const { t, dateLocale } = useTranslation();
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -72,7 +73,7 @@ export default function PublicProfileScreen() {
       setPastEvents(pastEventsResponse.data || []);
     } catch (error) {
       console.error("Eroare la preluarea profilului public:", error);
-      Alert.alert("Eroare", "Nu s-au putut încărca datele acestui voluntar.");
+      Alert.alert(t('common.error'), t('profile.publicLoadError'));
     } finally {
       setLoading(false);
     }
@@ -101,20 +102,22 @@ export default function PublicProfileScreen() {
     }
   };
 
+  const monthOptions = useMemo(() => getAcademicMonthOptions(t), [t]);
+
   if (loading || !profile) {
     return <ProfileSkeleton />;
   }
 
   const displayRole = (role) => {
     switch (role) {
-      case 'admin': return 'Administrator';
-      case 'coordonator': return 'Coordonator';
-      case 'user': return 'Voluntar';
-      default: return 'Utilizator';
+      case 'admin': return t('profile.roles.admin');
+      case 'coordonator': return t('profile.roles.coordonator');
+      case 'user': return t('profile.roles.user');
+      default: return t('profile.roles.default');
     }
   };
 
-  const memberSince = format(new Date(profile.created_at.replace(' ', 'T')), 'dd MMMM yyyy', { locale: ro });
+  const memberSince = format(new Date(profile.created_at.replace(' ', 'T')), 'dd MMMM yyyy', { locale: dateLocale });
 
   const styles = createStyles(colors, isDark);
 
@@ -131,20 +134,20 @@ export default function PublicProfileScreen() {
           <DropdownPicker
             style={{ flex: 1 }}
             options={[
-              ...availableYears.map(y => ({ label: `Anul ${y.label}`, value: y.startYear })),
-              ...(availableYears.length > 1 ? [{ label: 'Toate Orele', value: 'all' }] : [])
+              ...availableYears.map(y => ({ label: t('profile.filters.academicYearOption', { label: y.label }), value: y.startYear })),
+              ...(availableYears.length > 1 ? [{ label: t('profile.filters.allHours'), value: 'all' }] : [])
             ]}
             selectedValue={selectedYear}
             onValueChange={handleYearChange}
-            placeholder="Selectează perioada"
+            placeholder={t('profile.filters.selectPeriod')}
           />
           {selectedYear !== 'all' && (
             <DropdownPicker
               style={{ flex: 1 }}
-              options={ACADEMIC_MONTH_OPTIONS}
+              options={monthOptions}
               selectedValue={selectedMonth}
               onValueChange={setSelectedMonth}
-              placeholder="Luna"
+              placeholder={t('profile.filters.month')}
             />
           )}
         </View>
@@ -152,7 +155,7 @@ export default function PublicProfileScreen() {
       
       <ProfileStats 
         totalHours={parseFloat(profile.total_hours) || 0}
-        infoTitle="Voluntar din"
+        infoTitle={t('profile.stats.memberSince')}
         infoValue={memberSince}
         rank={profile.rank ?? null}
         eventsCount={profile.events_count ?? pastEvents.length}

@@ -19,16 +19,18 @@ import { useNavigation } from '@react-navigation/native';
 import api from '../../../services/api';
 import ScreenContainer from '../../../components/layout/ScreenContainer';
 import { useThemeColor } from '../../../constants/useThemeColor';
+import { useTranslation } from '../../../i18n/LanguageContext';
 import AnnouncementBanner from '../../../components/AnnouncementBanner';
 
 const TARGETS = [
-  { id: 'news_feed', label: 'Noutăți (Feed)', icon: 'newspaper-outline', variant: 'news' },
-  { id: 'login', label: 'Autentificare (Login)', icon: 'log-in-outline', variant: 'login' },
+  { id: 'news_feed', labelKey: 'admin.banners.targets.news_feed', icon: 'newspaper-outline', variant: 'news' },
+  { id: 'login', labelKey: 'admin.banners.targets.login', icon: 'log-in-outline', variant: 'login' },
 ];
 
 export default function ManageBannersScreen() {
   const navigation = useNavigation();
   const { colors, isDark } = useThemeColor();
+  const { t } = useTranslation();
   const [selectedTarget, setSelectedTarget] = useState('news_feed');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -41,13 +43,13 @@ export default function ManageBannersScreen() {
           style={{ paddingHorizontal: 8, paddingVertical: 4 }}
           activeOpacity={0.7}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-          accessibilityLabel="Înapoi"
+          accessibilityLabel={t('common.back')}
         >
           <Ionicons name="arrow-back" size={24} color={colors.textPrimary} />
         </TouchableOpacity>
       ),
     });
-  }, [navigation, colors.textPrimary]);
+  }, [navigation, colors.textPrimary, t]);
 
   // Stare locală pentru cele două bannere
   const [banners, setBanners] = useState({
@@ -74,11 +76,11 @@ export default function ManageBannersScreen() {
       }
     } catch (err) {
       console.error('Eroare la preluarea bannerelor:', err);
-      Alert.alert('Eroare', 'Nu s-au putut încărca setările pentru bannere.');
+      Alert.alert(t('common.error'), t('admin.banners.loadError'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     fetchBanners();
@@ -141,8 +143,10 @@ export default function ManageBannersScreen() {
 
       Toast.show({
         type: 'success',
-        text1: 'Banner Salvat! 🎉',
-        text2: `Bannerul pentru ${selectedTarget === 'news_feed' ? 'Noutăți' : 'Login'} a fost actualizat.`,
+        text1: t('admin.banners.savedTitle'),
+        text2: t('admin.banners.savedBody', {
+          target: selectedTarget === 'news_feed' ? t('admin.banners.targets.newsShort') : t('admin.banners.targets.loginShort'),
+        }),
         visibilityTime: 3000,
       });
 
@@ -157,8 +161,8 @@ export default function ManageBannersScreen() {
       }
     } catch (err) {
       console.error('Eroare la salvarea bannerului:', err);
-      const errMsg = err.response?.data?.error || 'A apărut o problemă la salvare.';
-      Alert.alert('Eroare Salvare', errMsg);
+      const errMsg = err.response?.data?.error || t('admin.banners.saveErrorFallback');
+      Alert.alert(t('admin.banners.saveErrorTitle'), errMsg);
     } finally {
       setSaving(false);
     }
@@ -171,7 +175,7 @@ export default function ManageBannersScreen() {
       <ScreenContainer scrollable={false}>
         <View style={styles.centerContainer}>
           <ActivityIndicator size="large" color={colors.primary} />
-          <Text style={styles.loadingText}>Se încarcă configurația bannerelor...</Text>
+          <Text style={styles.loadingText}>{t('admin.banners.loading')}</Text>
         </View>
       </ScreenContainer>
     );
@@ -189,32 +193,32 @@ export default function ManageBannersScreen() {
           keyboardShouldPersistTaps="handled"
         >
           {/* 1. Selector Tab Țintă */}
-          <Text style={styles.sectionHeader}>ALEGE HEADER-UL DE MODIFICAT</Text>
+          <Text style={styles.sectionHeader}>{t('admin.banners.chooseHeader')}</Text>
           <View style={styles.tabsRow}>
-            {TARGETS.map((t) => {
-              const isSelected = selectedTarget === t.id;
-              const hasActiveNotice = banners[t.id]?.is_active && banners[t.id]?.text?.trim()?.length > 0;
+            {TARGETS.map((target) => {
+              const isSelected = selectedTarget === target.id;
+              const hasActiveNotice = banners[target.id]?.is_active && banners[target.id]?.text?.trim()?.length > 0;
 
               return (
                 <TouchableOpacity
-                  key={t.id}
+                  key={target.id}
                   style={[styles.tabBtn, isSelected && styles.tabBtnActive]}
                   onPress={() => {
                     try {
                       Haptics.selectionAsync();
                     } catch {}
-                    setSelectedTarget(t.id);
+                    setSelectedTarget(target.id);
                   }}
                   activeOpacity={0.8}
                 >
                   <Ionicons
-                    name={t.icon}
+                    name={target.icon}
                     size={18}
                     color={isSelected ? '#ffffff' : colors.textSecondary}
                     style={{ marginRight: 6 }}
                   />
                   <Text style={[styles.tabText, isSelected && styles.tabTextActive]}>
-                    {t.label}
+                    {t(target.labelKey)}
                   </Text>
                   {hasActiveNotice && (
                     <View style={styles.activeDot} />
@@ -228,11 +232,11 @@ export default function ManageBannersScreen() {
           <View style={styles.card}>
             <View style={styles.switchRow}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.cardTitle}>Stare Afișare Banner</Text>
+                <Text style={styles.cardTitle}>{t('admin.banners.displayStateTitle')}</Text>
                 <Text style={styles.cardSubtitle}>
                   {currentBanner.is_active
-                    ? 'Bannerul este vizibil utilizatorilor pe această pagină.'
-                    : 'Bannerul este ascuns (nu apare deloc pe ecran).'}
+                    ? t('admin.banners.visibleSubtitle')
+                    : t('admin.banners.hiddenSubtitle')}
                 </Text>
               </View>
               <Switch
@@ -262,14 +266,14 @@ export default function ManageBannersScreen() {
                     { color: currentBanner.is_active ? '#10b981' : isDark ? '#94a3b8' : '#64748b' },
                   ]}
                 >
-                  {currentBanner.is_active ? 'ACTIV (VIZIBIL)' : 'INACTIV (ASCUNS)'}
+                  {currentBanner.is_active ? t('admin.banners.statusActive') : t('admin.banners.statusInactive')}
                 </Text>
               </View>
             </View>
           </View>
 
           {/* 3. Previzualizare Live */}
-          <Text style={styles.sectionHeader}>PREVIZUALIZARE LIVE</Text>
+          <Text style={styles.sectionHeader}>{t('admin.banners.livePreview')}</Text>
           <View style={styles.previewContainer}>
             {currentBanner.is_active && currentBanner.text?.trim()?.length > 0 ? (
               <AnnouncementBanner
@@ -285,37 +289,37 @@ export default function ManageBannersScreen() {
                 <Ionicons name="eye-off-outline" size={28} color={colors.textSecondary} />
                 <Text style={styles.emptyPreviewText}>
                   {!currentBanner.is_active
-                    ? 'Bannerul este setat pe INACTIV. Nu se va afișa nimic pe ecran.'
-                    : 'Scrie un text mai jos pentru a vedea cum va arăta bannerul.'}
+                    ? t('admin.banners.inactivePreviewHint')
+                    : t('admin.banners.emptyPreviewHint')}
                 </Text>
               </View>
             )}
           </View>
 
           {/* 4. Formular Editare Conținut */}
-          <Text style={styles.sectionHeader}>CONȚINUT BANNER</Text>
+          <Text style={styles.sectionHeader}>{t('admin.banners.contentHeader')}</Text>
           <View style={styles.card}>
             {/* Titlu opțional */}
-            <Text style={styles.inputLabel}>TITLU / ETICHETĂ (OPȚIONAL)</Text>
+            <Text style={styles.inputLabel}>{t('admin.banners.titleLabel')}</Text>
             <TextInput
               style={styles.singleInput}
               value={currentBanner.title}
               onChangeText={handleTitleChange}
-              placeholder={selectedTarget === 'login' ? 'Ex: BINE AI VENIT, VOLUNTAR' : 'Ex: ANUNȚ IMPORTANT'}
+              placeholder={selectedTarget === 'login' ? t('admin.banners.titlePlaceholderLogin') : t('admin.banners.titlePlaceholderNews')}
               placeholderTextColor={colors.textSecondary + '70'}
               maxLength={40}
             />
 
             {/* Mesaj text */}
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 14 }}>
-              <Text style={styles.inputLabel}>MESAJ INFORMATIV</Text>
+              <Text style={styles.inputLabel}>{t('admin.banners.messageLabel')}</Text>
               <Text style={styles.charCounter}>{currentBanner.text.length} / 300</Text>
             </View>
             <TextInput
               style={styles.multilineInput}
               value={currentBanner.text}
               onChangeText={handleTextChange}
-              placeholder="Introdu textul pe care dorești să îl afișezi utilizatorilor..."
+              placeholder={t('admin.banners.messagePlaceholder')}
               placeholderTextColor={colors.textSecondary + '70'}
               multiline
               numberOfLines={4}
@@ -336,7 +340,7 @@ export default function ManageBannersScreen() {
             ) : (
               <>
                 <Ionicons name="cloud-upload-outline" size={20} color="#ffffff" style={{ marginRight: 8 }} />
-                <Text style={styles.saveBtnText}>Salvează Modificările</Text>
+                <Text style={styles.saveBtnText}>{t('admin.banners.saveBtn')}</Text>
               </>
             )}
           </TouchableOpacity>

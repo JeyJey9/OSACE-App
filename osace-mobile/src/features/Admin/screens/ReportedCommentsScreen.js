@@ -13,19 +13,20 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import api from '../../../services/api';
 import { useThemeColor } from '../../../constants/useThemeColor';
+import { useTranslation } from '../../../i18n/LanguageContext';
 import ScreenContainer from '../../../components/layout/ScreenContainer';
 import EmptyState from '../../../components/EmptyState';
 import { formatDistanceToNow } from 'date-fns';
-import { ro } from 'date-fns/locale';
 
-const STATUS_CONFIG = {
-  pending: { label: 'În așteptare', color: '#f39c12', icon: 'time-outline' },
-  reviewed: { label: 'Analizat', color: '#27ae60', icon: 'checkmark-circle-outline' },
-  dismissed: { label: 'Respins', color: '#95a5a6', icon: 'close-circle-outline' },
+const STATUS_STYLE = {
+  pending: { color: '#f39c12', icon: 'time-outline' },
+  reviewed: { color: '#27ae60', icon: 'checkmark-circle-outline' },
+  dismissed: { color: '#95a5a6', icon: 'close-circle-outline' },
 };
 
 export default function ReportedCommentsScreen() {
   const { colors, isDark } = useThemeColor();
+  const { t, dateLocale } = useTranslation();
   const navigation = useNavigation();
   const [reports, setReports] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -50,7 +51,7 @@ export default function ReportedCommentsScreen() {
       const response = await api.get('/api/posts/reports');
       setReports(response.data);
     } catch (error) {
-      Alert.alert('Eroare', 'Nu s-au putut încărca rapoartele.');
+      Alert.alert(t('common.error'), t('admin.reports.loadError'));
     } finally {
       setLoading(false);
     }
@@ -63,20 +64,20 @@ export default function ReportedCommentsScreen() {
 
   const handleDeleteComment = (report) => {
     Alert.alert(
-      'Șterge Comentariul',
-      `Ești sigur că vrei să ștergi comentariul lui ${report.author_name}?\n\n"${report.comment_content}"`,
+      t('admin.reports.deleteTitle'),
+      t('admin.reports.deleteBody', { author: report.author_name, content: report.comment_content }),
       [
-        { text: 'Anulează', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: 'Șterge', style: 'destructive', onPress: async () => {
+          text: t('common.delete'), style: 'destructive', onPress: async () => {
             setActionLoading(report.report_id);
             try {
               await api.delete(`/api/posts/comments/${report.comment_id}`);
               // Mark report as reviewed and remove the comment-related reports
               setReports(prev => prev.filter(r => r.comment_id !== report.comment_id));
-              Alert.alert('Succes', 'Comentariul a fost șters.');
+              Alert.alert(t('common.success'), t('admin.reports.deleteSuccess'));
             } catch {
-              Alert.alert('Eroare', 'Nu s-a putut șterge comentariul.');
+              Alert.alert(t('common.error'), t('admin.reports.deleteError'));
             } finally {
               setActionLoading(null);
             }
@@ -94,7 +95,7 @@ export default function ReportedCommentsScreen() {
         prev.map(r => r.report_id === reportId ? { ...r, status: newStatus } : r)
       );
     } catch {
-      Alert.alert('Eroare', 'Nu s-a putut actualiza raportul.');
+      Alert.alert(t('common.error'), t('admin.reports.updateError'));
     } finally {
       setActionLoading(null);
     }
@@ -103,7 +104,8 @@ export default function ReportedCommentsScreen() {
   const styles = createStyles(colors, isDark);
 
   const ReportCard = ({ item }) => {
-    const statusConf = STATUS_CONFIG[item.status] || STATUS_CONFIG.pending;
+    const statusKey = STATUS_STYLE[item.status] ? item.status : 'pending';
+    const statusConf = STATUS_STYLE[statusKey];
     const isActing = actionLoading === item.report_id;
 
     return (
@@ -111,35 +113,35 @@ export default function ReportedCommentsScreen() {
         {/* Status Badge */}
         <View style={[styles.statusBadge, { backgroundColor: statusConf.color + '18' }]}>
           <Ionicons name={statusConf.icon} size={14} color={statusConf.color} />
-          <Text style={[styles.statusText, { color: statusConf.color }]}>{statusConf.label}</Text>
+          <Text style={[styles.statusText, { color: statusConf.color }]}>{t(`admin.reports.status.${statusKey}`)}</Text>
         </View>
 
         {/* Reported Comment Content */}
         <View style={styles.commentBox}>
-          <Text style={styles.commentLabel}>Comentariu raportat:</Text>
+          <Text style={styles.commentLabel}>{t('admin.reports.commentLabel')}</Text>
           <Text style={styles.commentText}>"{item.comment_content}"</Text>
         </View>
 
         {/* Author info */}
         <View style={styles.infoRow}>
           <Ionicons name="person-outline" size={15} color={colors.textSecondary} />
-          <Text style={styles.infoLabel}>Autor:</Text>
+          <Text style={styles.infoLabel}>{t('admin.reports.authorLabel')}</Text>
           <Text style={styles.infoValue}>{item.author_name}</Text>
         </View>
 
         {/* Reporter info */}
         <View style={styles.infoRow}>
           <Ionicons name="flag-outline" size={15} color={colors.textSecondary} />
-          <Text style={styles.infoLabel}>Raportat de:</Text>
+          <Text style={styles.infoLabel}>{t('admin.reports.reportedByLabel')}</Text>
           <Text style={styles.infoValue}>{item.reporter_name}</Text>
         </View>
 
         {/* Date */}
         <View style={styles.infoRow}>
           <Ionicons name="time-outline" size={15} color={colors.textSecondary} />
-          <Text style={styles.infoLabel}>Data:</Text>
+          <Text style={styles.infoLabel}>{t('admin.reports.dateLabel')}</Text>
           <Text style={styles.infoValue}>
-            {formatDistanceToNow(new Date(item.reported_at.replace(' ', 'T')), { addSuffix: true, locale: ro })}
+            {formatDistanceToNow(new Date(item.reported_at.replace(' ', 'T')), { addSuffix: true, locale: dateLocale })}
           </Text>
         </View>
 
@@ -155,7 +157,7 @@ export default function ReportedCommentsScreen() {
                   onPress={() => handleDeleteComment(item)}
                 >
                   <Ionicons name="trash-outline" size={16} color="#fff" />
-                  <Text style={styles.actionBtnTextLight}>Șterge</Text>
+                  <Text style={styles.actionBtnTextLight}>{t('admin.reports.actionDelete')}</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
@@ -163,7 +165,7 @@ export default function ReportedCommentsScreen() {
                   onPress={() => handleUpdateStatus(item.report_id, 'dismissed')}
                 >
                   <Ionicons name="close-circle-outline" size={16} color={colors.textSecondary} />
-                  <Text style={styles.actionBtnTextDark}>Respinge</Text>
+                  <Text style={styles.actionBtnTextDark}>{t('admin.reports.actionDismiss')}</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
@@ -171,7 +173,7 @@ export default function ReportedCommentsScreen() {
                   onPress={() => handleUpdateStatus(item.report_id, 'reviewed')}
                 >
                   <Ionicons name="checkmark-circle-outline" size={16} color="#27ae60" />
-                  <Text style={[styles.actionBtnTextDark, { color: '#27ae60' }]}>Analizat</Text>
+                  <Text style={[styles.actionBtnTextDark, { color: '#27ae60' }]}>{t('admin.reports.actionReview')}</Text>
                 </TouchableOpacity>
               </>
             )}
@@ -194,8 +196,8 @@ export default function ReportedCommentsScreen() {
         ListEmptyComponent={
           <EmptyState
             illustration="no_results"
-            title="Niciun raport"
-            subtitle="Nu există comentarii raportate momentan."
+            title={t('admin.reports.emptyTitle')}
+            subtitle={t('admin.reports.emptySubtitle')}
           />
         }
       />

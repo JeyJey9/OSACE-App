@@ -6,6 +6,7 @@ import api from '../../../../services/api';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import ScreenContainer from '../../../../components/layout/ScreenContainer';
 import { useThemeColor } from '../../../../constants/useThemeColor';
+import { useTranslation } from '../../../../i18n/LanguageContext';
 import { useAuth } from '../../../Auth/AuthContext';
 import UserPermissionsModal from '../components/UserPermissionsModal'; 
 import UserBadgesModal from '../components/UserBadgesModal'; // NOU
@@ -28,12 +29,12 @@ const StatCard = ({ icon, title, value, color, colors, isDark }) => (
   </View>
 );
 
-const displayRole = (role) => {
+const displayRole = (role, t) => {
   switch (role) {
-    case 'admin': return 'Administrator';
-    case 'coordonator': return 'Coordonator';
-    case 'user': return 'Membru';
-    default: return 'Utilizator';
+    case 'admin': return t('admin.users.details.roles.admin');
+    case 'coordonator': return t('admin.users.details.roles.coordonator');
+    case 'user': return t('admin.users.details.roles.user');
+    default: return t('admin.users.details.roles.fallback');
   }
 };
 
@@ -42,6 +43,7 @@ export default function UserDetailsScreen() {
   const navigation = useNavigation();
   const { userId, userName } = route.params;
   const { colors, isDark } = useThemeColor();
+  const { t, intlLocale } = useTranslation();
   const { user: loggedInAdmin } = useAuth();
 
   useLayoutEffect(() => {
@@ -88,7 +90,9 @@ export default function UserDetailsScreen() {
         setDetails(response.data);
         if (response.data.hours_by_category && response.data.hours_by_category.length > 0) {
           const chartData = response.data.hours_by_category.map(item => ({
-            name: item.category.charAt(0).toUpperCase() + item.category.slice(1),
+            name: ['sedinta', 'social', 'proiect', 'contributie'].includes(item.category)
+              ? t(`admin.users.details.categories.${item.category}`)
+              : item.category.charAt(0).toUpperCase() + item.category.slice(1),
             hours: parseFloat(item.hours) || 0,
             color: CATEGORY_COLORS[item.category] || CATEGORY_COLORS.default,
             legendFontColor: colors.textSecondary,
@@ -100,7 +104,7 @@ export default function UserDetailsScreen() {
         }
       }
     } catch (error) {
-      Alert.alert("Eroare", "Nu s-au putut încărca detaliile.");
+      Alert.alert(t('common.error'), t('admin.users.details.loadError'));
     } finally {
       setLoading(false);
     }
@@ -128,16 +132,16 @@ export default function UserDetailsScreen() {
       const res = await api.get('/api/admin/events/all');
       setEventsList(res.data);
     } catch (_) {
-      Alert.alert('Eroare', 'Nu s-au putut încărca evenimentele.');
+      Alert.alert(t('common.error'), t('admin.users.details.eventsLoadError'));
     } finally {
       setEventsLoading(false);
     }
   };
 
   const submitHours = async () => {
-    if (!selectedEvent) { Alert.alert('Eroare', 'Selectează un eveniment.'); return; }
+    if (!selectedEvent) { Alert.alert(t('common.error'), t('admin.users.details.selectEventError')); return; }
     const h = parseFloat(String(hoursInput).trim().replace(',', '.'));
-    if (!hoursInput || isNaN(h) || h <= 0) { Alert.alert('Eroare', 'Introduceți un număr valid de ore.'); return; }
+    if (!hoursInput || isNaN(h) || h <= 0) { Alert.alert(t('common.error'), t('admin.users.details.invalidHoursError')); return; }
     setSubmittingHours(true);
     try {
       await api.post('/api/admin/bulk-request-hours', {
@@ -145,38 +149,38 @@ export default function UserDetailsScreen() {
         eventId: selectedEvent.id,
         hours: h,
       });
-      Alert.alert('Succes', `Cerere de ${h} ore trimisă spre aprobare pentru ${userName}!`);
+      Alert.alert(t('common.success'), t('admin.users.details.hoursRequestSent', { hours: h, name: userName }));
       setAddHoursVisible(false);
       fetchDetails();
     } catch (error) {
-      Alert.alert('Eroare', error.response?.data?.error || 'A apărut o eroare.');
+      Alert.alert(t('common.error'), error.response?.data?.error || t('common.errors.generic'));
     } finally {
       setSubmittingHours(false);
     }
   };
 
-  useFocusEffect(useCallback(() => { fetchDetails(); fetchRank(); }, [userId, colors]));
+  useFocusEffect(useCallback(() => { fetchDetails(); fetchRank(); }, [userId, colors, t]));
 
   // --- ACȚIUNI ADMIN ---
   const updateRoleOnServer = async (newRole) => {
     try {
       await api.put(`/api/admin/users/${userId}/role`, { newRole });
-      Alert.alert("Succes", "Rolul a fost actualizat.");
+      Alert.alert(t('common.success'), t('admin.users.details.roleUpdated'));
       fetchDetails(); 
     } catch (error) {
-      Alert.alert("Eroare", 'Actualizarea a eșuat.');
+      Alert.alert(t('common.error'), t('admin.users.details.roleUpdateError'));
     }
   };
 
   const openRoleSelector = () => {
     Alert.alert(
-      "Schimbă Rolul",
-      `Selectează noul rol pentru ${userName}`,
+      t('admin.users.details.changeRoleTitle'),
+      t('admin.users.details.changeRoleBody', { name: userName }),
       [
-        { text: "Voluntar", onPress: () => updateRoleOnServer('user') },
-        { text: "Coordonator", onPress: () => updateRoleOnServer('coordonator') },
-        { text: "Admin", onPress: () => updateRoleOnServer('admin') },
-        { text: "Anulează", style: "cancel" }
+        { text: t('common.roles.voluntar'), onPress: () => updateRoleOnServer('user') },
+        { text: t('common.roles.coordonator'), onPress: () => updateRoleOnServer('coordonator') },
+        { text: t('common.roles.admin'), onPress: () => updateRoleOnServer('admin') },
+        { text: t('common.cancel'), style: "cancel" }
       ],
       { cancelable: true }
     );
@@ -184,20 +188,20 @@ export default function UserDetailsScreen() {
 
   const handleDeleteUser = () => {
     Alert.alert(
-      "Confirmă Ștergerea",
-      `Ești sigur că vrei să ștergi acest utilizator permanent?`,
+      t('admin.users.details.deleteTitle'),
+      t('admin.users.details.deleteBody'),
       [
-        { text: "Anulează", style: "cancel" },
+        { text: t('common.cancel'), style: "cancel" },
         {
-          text: "Șterge",
+          text: t('common.delete'),
           style: "destructive",
           onPress: async () => {
             try {
               await api.delete(`/api/admin/users/${userId}`);
-              Alert.alert("Succes", "Utilizatorul a fost șters.");
+              Alert.alert(t('common.success'), t('admin.users.details.deleteSuccess'));
               navigation.goBack(); 
             } catch (error) {
-              Alert.alert("Eroare", "Ștergerea a eșuat.");
+              Alert.alert(t('common.error'), t('admin.users.details.deleteError'));
             }
           }
         },
@@ -213,11 +217,11 @@ export default function UserDetailsScreen() {
   const isSelf = String(user_info.id) === String(loggedInAdmin?.id || loggedInAdmin?.userId);
 
   const CATEGORY_META = {
-    sedinta:     { label: 'Ședință',     color: '#1C748C' },
-    social:      { label: 'Social',      color: '#27ae60' },
-    proiect:     { label: 'Proiect',     color: '#f39c12' },
-    contributie: { label: 'Contribuție', color: '#9b59b6' },
-    default:     { label: 'Activitate', color: colors.textSecondary },
+    sedinta:     { label: t('admin.users.details.categories.sedinta'),     color: '#1C748C' },
+    social:      { label: t('admin.users.details.categories.social'),      color: '#27ae60' },
+    proiect:     { label: t('admin.users.details.categories.proiect'),     color: '#f39c12' },
+    contributie: { label: t('admin.users.details.categories.contributie'), color: '#9b59b6' },
+    default:     { label: t('admin.users.details.categories.default'),     color: colors.textSecondary },
   };
 
   const renderRecentEvent = ({ item }) => {
@@ -225,7 +229,7 @@ export default function UserDetailsScreen() {
     const meta = CATEGORY_META[item.category] || CATEGORY_META.default;
     const hours = parseFloat(item.awarded_hours || 0);
     const dateStr = item.start_time
-      ? new Date(typeof item.start_time === 'string' ? item.start_time.replace(' ', 'T') : item.start_time).toLocaleDateString('ro-RO', { day: '2-digit', month: 'short', year: 'numeric' })
+      ? new Date(typeof item.start_time === 'string' ? item.start_time.replace(' ', 'T') : item.start_time).toLocaleDateString(intlLocale, { day: '2-digit', month: 'short', year: 'numeric' })
       : null;
 
     return (
@@ -242,12 +246,12 @@ export default function UserDetailsScreen() {
             {isAttended ? (
               <View style={localStyles.statusAttended}>
                 <Ionicons name="checkmark-circle" size={11} color="#27ae60" />
-                <Text style={[localStyles.statusText, { color: '#27ae60' }]}>PREZENT</Text>
+                <Text style={[localStyles.statusText, { color: '#27ae60' }]}>{t('admin.users.details.statusAttended')}</Text>
               </View>
             ) : (
               <View style={localStyles.statusPending}>
                 <Ionicons name="time-outline" size={11} color="#f39c12" />
-                <Text style={[localStyles.statusText, { color: '#f39c12' }]}>ÎNSCRIS</Text>
+                <Text style={[localStyles.statusText, { color: '#f39c12' }]}>{t('admin.users.details.statusRegistered')}</Text>
               </View>
             )}
           </View>
@@ -265,7 +269,7 @@ export default function UserDetailsScreen() {
         {isAttended && hours > 0 && (
           <View style={[localStyles.hoursBadge, { backgroundColor: colors.primary + '15', borderColor: colors.primary + '30' }]}>
             <Text style={[localStyles.hoursBadgeValue, { color: colors.primary }]}>{hours % 1 === 0 ? hours.toFixed(0) : hours.toFixed(1)}</Text>
-            <Text style={[localStyles.hoursBadgeLabel, { color: colors.primary }]}>ore</Text>
+            <Text style={[localStyles.hoursBadgeLabel, { color: colors.primary }]}>{t('common.hoursUnit')}</Text>
           </View>
         )}
       </View>
@@ -282,13 +286,13 @@ export default function UserDetailsScreen() {
           <>
             <ProfileHeader 
               user={user_info}
-              roleText={displayRole(user_info.role)}
+              roleText={displayRole(user_info.role, t)}
               email={user_info.email}
             />
 
             <View style={localStyles.statCardRow}>
-              <StatCard icon="hourglass-outline" title="Ore Totale" value={parseFloat(total_hours || 0).toFixed(1)} color={colors.primary} colors={colors} isDark={isDark} />
-              <StatCard icon="checkmark-done-outline" title="Participări" value={parseInt(total_attended_events || 0)} color={colors.primary} colors={colors} isDark={isDark} />
+              <StatCard icon="hourglass-outline" title={t('admin.users.details.statTotalHours')} value={parseFloat(total_hours || 0).toFixed(1)} color={colors.primary} colors={colors} isDark={isDark} />
+              <StatCard icon="checkmark-done-outline" title={t('admin.users.details.statAttended')} value={parseInt(total_attended_events || 0)} color={colors.primary} colors={colors} isDark={isDark} />
             </View>
 
             {/* ── #3: Leaderboard Rank + #4: Last Active ── */}
@@ -296,21 +300,23 @@ export default function UserDetailsScreen() {
               {myRank !== null && (
                 <View style={[localStyles.infoChip, { backgroundColor: colors.primary + '15', borderColor: colors.primary + '30' }]}>
                   <Ionicons name="trophy-outline" size={13} color={colors.primary} />
-                  <Text style={[localStyles.infoChipText, { color: colors.primary }]}>#{myRank} din {totalRanked}</Text>
+                  <Text style={[localStyles.infoChipText, { color: colors.primary }]}>{t('admin.users.details.rankChip', { rank: myRank, total: totalRanked })}</Text>
                 </View>
               )}
               {user_info.last_seen_at && (
                 <View style={[localStyles.infoChip, { backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#f3f4f6', borderColor: colors.border }]}>
                   <Ionicons name="time-outline" size={13} color={colors.textSecondary} />
                   <Text style={[localStyles.infoChipText, { color: colors.textSecondary }]}>
-                    Activ: {new Date(typeof user_info.last_seen_at === 'string' ? user_info.last_seen_at.replace(' ', 'T') : user_info.last_seen_at).toLocaleDateString('ro-RO', { day: '2-digit', month: 'short', year: 'numeric' })}
+                    {t('admin.users.details.lastActiveChip', {
+                      date: new Date(typeof user_info.last_seen_at === 'string' ? user_info.last_seen_at.replace(' ', 'T') : user_info.last_seen_at).toLocaleDateString(intlLocale, { day: '2-digit', month: 'short', year: 'numeric' }),
+                    })}
                   </Text>
                 </View>
               )}
               {!user_info.last_seen_at && (
                 <View style={[localStyles.infoChip, { backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#f3f4f6', borderColor: colors.border }]}>
                   <Ionicons name="time-outline" size={13} color={colors.textSecondary} />
-                  <Text style={[localStyles.infoChipText, { color: colors.textSecondary }]}>Niciodată logat</Text>
+                  <Text style={[localStyles.infoChipText, { color: colors.textSecondary }]}>{t('admin.users.details.neverLoggedIn')}</Text>
                 </View>
               )}
             </View>
@@ -318,42 +324,42 @@ export default function UserDetailsScreen() {
             {/* --- ADMIN CONTROLS --- */}
             {!isSelf && (
               <View style={localStyles.adminControlsContainer}>
-                <Text style={[localStyles.sectionTitle, { color: colors.textPrimary }]}>Acțiuni Admin</Text>
+                <Text style={[localStyles.sectionTitle, { color: colors.textPrimary }]}>{t('admin.users.details.adminActionsTitle')}</Text>
 
                 <View style={localStyles.adminButtonsRow}>
                   <TouchableOpacity style={[localStyles.adminBtn, { backgroundColor: colors.card, borderColor: colors.border }]} onPress={openRoleSelector}>
                     <Ionicons name="swap-vertical" size={20} color={colors.primary} />
-                    <Text style={[localStyles.adminBtnText, { color: colors.textPrimary }]}>Schimbă Rol</Text>
+                    <Text style={[localStyles.adminBtnText, { color: colors.textPrimary }]}>{t('admin.users.details.btnChangeRole')}</Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity style={[localStyles.adminBtn, { backgroundColor: colors.card, borderColor: colors.border }]} onPress={() => setPermModalVisible(true)}>
                     <Ionicons name="shield-checkmark" size={20} color="#f39c12" />
-                    <Text style={[localStyles.adminBtnText, { color: colors.textPrimary }]}>Permisiuni</Text>
+                    <Text style={[localStyles.adminBtnText, { color: colors.textPrimary }]}>{t('admin.users.details.btnPermissions')}</Text>
                   </TouchableOpacity>
                 </View>
 
                 <View style={localStyles.adminButtonsRow}>
                   <TouchableOpacity style={[localStyles.adminBtn, { backgroundColor: colors.card, borderColor: colors.border }]} onPress={() => setBadgesModalVisible(true)}>
                     <Ionicons name="medal-outline" size={20} color="#9b59b6" />
-                    <Text style={[localStyles.adminBtnText, { color: colors.textPrimary }]}>Badge-uri</Text>
+                    <Text style={[localStyles.adminBtnText, { color: colors.textPrimary }]}>{t('admin.users.details.btnBadges')}</Text>
                   </TouchableOpacity>
 
                   {/* #2: Quick Add Hours button */}
                   <TouchableOpacity style={[localStyles.adminBtn, { backgroundColor: colors.primary + '15', borderColor: colors.primary + '40' }]} onPress={openAddHoursModal}>
                     <Ionicons name="add-circle-outline" size={20} color={colors.primary} />
-                    <Text style={[localStyles.adminBtnText, { color: colors.primary }]}>Adaugă Ore</Text>
+                    <Text style={[localStyles.adminBtnText, { color: colors.primary }]}>{t('admin.users.details.btnAddHours')}</Text>
                   </TouchableOpacity>
                 </View>
 
                 <TouchableOpacity style={localStyles.deleteBtn} onPress={handleDeleteUser}>
                   <Ionicons name="trash-outline" size={20} color="#e74c3c" />
-                  <Text style={localStyles.deleteBtnText}>Șterge Utilizator</Text>
+                  <Text style={localStyles.deleteBtnText}>{t('admin.users.details.btnDeleteUser')}</Text>
                 </TouchableOpacity>
               </View>
             )}
 
             <View style={localStyles.chartContainer}>
-              <Text style={[localStyles.sectionTitle, { color: colors.textPrimary, alignSelf: 'flex-start', marginBottom: 15 }]}>Ore pe Categorie</Text>
+              <Text style={[localStyles.sectionTitle, { color: colors.textPrimary, alignSelf: 'flex-start', marginBottom: 15 }]}>{t('admin.users.details.chartTitle')}</Text>
               <PieChart
                 data={pieChartData}
                 width={screenWidth - 60}
@@ -366,10 +372,10 @@ export default function UserDetailsScreen() {
               />
             </View>
 
-            <Text style={[localStyles.sectionTitle, { color: colors.textPrimary, paddingHorizontal: 20, marginTop: 10, marginBottom: 10 }]}>Ultimele Activități ({recent_events?.length || 0})</Text>
+            <Text style={[localStyles.sectionTitle, { color: colors.textPrimary, paddingHorizontal: 20, marginTop: 10, marginBottom: 10 }]}>{t('admin.users.details.recentActivitiesTitle', { count: recent_events?.length || 0 })}</Text>
           </>
         }
-        ListEmptyComponent={<Text style={[localStyles.emptyText, { color: colors.textSecondary }]}>Nicio activitate recentă.</Text>}
+        ListEmptyComponent={<Text style={[localStyles.emptyText, { color: colors.textSecondary }]}>{t('admin.users.details.noRecentActivity')}</Text>}
         contentContainerStyle={{ paddingBottom: 120 }}
       />
 
@@ -392,7 +398,7 @@ export default function UserDetailsScreen() {
         <View style={localStyles.modalOverlay}>
           <View style={[localStyles.modalBox, { backgroundColor: colors.card }]}>
             <View style={localStyles.modalHeader}>
-              <Text style={[localStyles.modalTitle, { color: colors.textPrimary }]}>Adaugă Ore pentru {userName}</Text>
+              <Text style={[localStyles.modalTitle, { color: colors.textPrimary }]}>{t('admin.users.details.addHoursModalTitle', { name: userName })}</Text>
               <TouchableOpacity onPress={() => setAddHoursVisible(false)}>
                 <Ionicons name="close" size={24} color={colors.textSecondary} />
               </TouchableOpacity>
@@ -400,7 +406,7 @@ export default function UserDetailsScreen() {
 
             <TextInput
               style={[localStyles.searchInput, { backgroundColor: isDark ? 'rgba(255,255,255,0.07)' : '#f3f4f6', color: colors.textPrimary, borderColor: colors.border }]}
-              placeholder="Caută eveniment..."
+              placeholder={t('admin.users.details.searchEventPlaceholder')}
               placeholderTextColor={colors.textSecondary}
               value={eventSearch}
               onChangeText={setEventSearch}
@@ -427,7 +433,7 @@ export default function UserDetailsScreen() {
 
             <TextInput
               style={[localStyles.hoursInput, { backgroundColor: isDark ? 'rgba(255,255,255,0.07)' : '#f3f4f6', color: colors.textPrimary, borderColor: selectedEvent ? colors.primary : colors.border }]}
-              placeholder="Număr de ore (ex: 2.5)"
+              placeholder={t('admin.users.details.hoursInputPlaceholder')}
               placeholderTextColor={colors.textSecondary}
               keyboardType="decimal-pad"
               value={hoursInput}
@@ -439,7 +445,7 @@ export default function UserDetailsScreen() {
               onPress={submitHours}
               disabled={submittingHours}
             >
-              {submittingHours ? <ActivityIndicator color="#fff" /> : <Text style={localStyles.submitBtnText}>Trimite Cerere de Ore</Text>}
+              {submittingHours ? <ActivityIndicator color="#fff" /> : <Text style={localStyles.submitBtnText}>{t('admin.users.details.submitHoursBtn')}</Text>}
             </TouchableOpacity>
           </View>
         </View>

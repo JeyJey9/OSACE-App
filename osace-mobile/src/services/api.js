@@ -2,6 +2,7 @@ import axios from 'axios';
 import * as SecureStore from 'expo-secure-store';
 import { Alert } from 'react-native';
 import Toast from 'react-native-toast-message';
+import { getCurrentLanguage, tStatic } from '../i18n/LanguageContext';
 
 const API_URL = __DEV__
   ? 'http://100.124.204.20:3000'
@@ -19,6 +20,7 @@ const api = axios.create({
 // Interceptor-ul pentru REQUEST: citește din memorie (defaults.headers) sau fallback la SecureStore
 api.interceptors.request.use(
   async (config) => {
+    config.headers['Accept-Language'] = getCurrentLanguage();
     const defaultAuth = api.defaults.headers.common['Authorization'];
     if (defaultAuth) {
       if (!config.headers.Authorization) {
@@ -58,8 +60,8 @@ export const setupAxiosInterceptors = (logoutCallback) => {
         const badge = response.data.unlocked_badge;
         Toast.show({
           type: 'success',
-          text1: 'Realizare Deblocată! 🏆',
-          text2: `Badge-ul "${badge.name}" deblocat!`,
+          text1: tStatic('common.badges.unlockedTitle'),
+          text2: tStatic('common.badges.unlockedBody', { name: badge.name }),
           visibilityTime: 4000,
         });
       }
@@ -88,11 +90,11 @@ export const setupAxiosInterceptors = (logoutCallback) => {
           isAlertShown = true;
 
           Alert.alert(
-            'Sesiune Expirată',
-            'Sesiunea a expirat! Vă rugăm să vă reconectați.',
+            tStatic('common.session.expiredTitle'),
+            tStatic('common.session.expiredBody'),
             [
               {
-                text: 'OK',
+                text: tStatic('common.ok'),
                 onPress: () => {
                   isAlertShown = false;
                   logoutCallback();

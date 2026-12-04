@@ -3,21 +3,23 @@ import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useThemeColor } from '../../../constants/useThemeColor';
+import { useTranslation } from '../../../i18n/LanguageContext';
 
 export default function ProfileActions({ onEdit, onLogout, onDelete, onExport, onNotifPrefs, onBlockedUsers }) {
   const { colors, isDark } = useThemeColor();
+  const { t } = useTranslation();
   const STANDARD_BLUE = colors.primary;
   const styles = createStyles(colors, isDark, STANDARD_BLUE);
 
   return (
     <View style={styles.card}>
-      <Text style={styles.sectionTitle}>ACȚIUNI CONT</Text>
+      <Text style={styles.sectionTitle}>{t('profile.actions.sectionTitle')}</Text>
       <View style={styles.actionsContainer}>
         <TouchableOpacity style={styles.button} onPress={onEdit}>
           <View style={[styles.iconContainer, { backgroundColor: STANDARD_BLUE + '15' }]}>
             <Ionicons name="settings" size={20} color={STANDARD_BLUE} />
           </View>
-          <Text style={styles.buttonText}>Setări Cont</Text>
+          <Text style={styles.buttonText}>{t('profile.actions.accountSettings')}</Text>
           <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} style={styles.chevron} />
         </TouchableOpacity>
 
@@ -27,7 +29,7 @@ export default function ProfileActions({ onEdit, onLogout, onDelete, onExport, o
           <View style={[styles.iconContainer, { backgroundColor: '#f39c1215' }]}>
             <Ionicons name="notifications-outline" size={20} color="#f39c12" />
           </View>
-          <Text style={styles.buttonText}>Preferințe Notificări</Text>
+          <Text style={styles.buttonText}>{t('profile.actions.notifPrefs')}</Text>
           <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} style={styles.chevron} />
         </TouchableOpacity>
 
@@ -37,7 +39,7 @@ export default function ProfileActions({ onEdit, onLogout, onDelete, onExport, o
           <View style={[styles.iconContainer, { backgroundColor: '#27ae6015' }]}>
             <Ionicons name="document-text-outline" size={20} color="#27ae60" />
           </View>
-          <Text style={styles.buttonText}>Export Date (RGPD)</Text>
+          <Text style={styles.buttonText}>{t('profile.actions.dataExport')}</Text>
           <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} style={styles.chevron} />
         </TouchableOpacity>
 
@@ -47,7 +49,7 @@ export default function ProfileActions({ onEdit, onLogout, onDelete, onExport, o
           <View style={[styles.iconContainer, { backgroundColor: 'rgba(192, 57, 43, 0.1)' }]}>
             <Ionicons name="ban-outline" size={20} color="#C0392B" />
           </View>
-          <Text style={styles.buttonText}>Utilizatori Blocați</Text>
+          <Text style={styles.buttonText}>{t('profile.actions.blockedUsers')}</Text>
           <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} style={styles.chevron} />
         </TouchableOpacity>
 
@@ -57,7 +59,7 @@ export default function ProfileActions({ onEdit, onLogout, onDelete, onExport, o
           <View style={[styles.iconContainer, { backgroundColor: STANDARD_BLUE + '15' }]}>
             <Ionicons name="log-out" size={20} color={STANDARD_BLUE} />
           </View>
-          <Text style={styles.buttonText}>Deconectare</Text>
+          <Text style={styles.buttonText}>{t('profile.actions.logout')}</Text>
           <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} style={styles.chevron} />
         </TouchableOpacity>
 
@@ -67,7 +69,7 @@ export default function ProfileActions({ onEdit, onLogout, onDelete, onExport, o
           <View style={[styles.iconContainer, { backgroundColor: 'rgba(231, 76, 60, 0.1)' }]}>
             <Ionicons name="trash" size={20} color="#E74C3C" />
           </View>
-          <Text style={[styles.buttonText, styles.deleteButtonText]}>Șterge Contul</Text>
+          <Text style={[styles.buttonText, styles.deleteButtonText]}>{t('profile.actions.deleteAccount')}</Text>
         </TouchableOpacity>
       </View>
     </View>

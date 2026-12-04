@@ -8,11 +8,13 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import Toast from 'react-native-toast-message';
 import ScreenContainer from '../../../components/layout/ScreenContainer';
 import { useThemeColor } from '../../../constants/useThemeColor';
+import { useTranslation } from '../../../i18n/LanguageContext';
 
 export default function EditContributionScreen() {
   const navigation = useNavigation();
   const route = useRoute();
   const { colors, isDark } = useThemeColor();
+  const { t, intlLocale } = useTranslation();
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -44,7 +46,7 @@ export default function EditContributionScreen() {
 
   useEffect(() => {
     if (!contribution) {
-      Alert.alert('Eroare', 'Nu s-a furnizat nicio contribuție.');
+      Alert.alert(t('common.error'), t('admin.contributions.edit.notFoundError'));
       navigation.goBack();
       return;
     }
@@ -63,11 +65,11 @@ export default function EditContributionScreen() {
   const handleSubmit = async () => {
     const numericHours = parseFloat(hoursToGrant.replace(',', '.'));
     if (!title.trim() || !description.trim()) {
-      Alert.alert('Eroare', 'Introdu titlul și descrierea contribuției.');
+      Alert.alert(t('common.error'), t('admin.contributions.edit.missingDetailsError'));
       return;
     }
     if (isNaN(numericHours) || numericHours <= 0) {
-      Alert.alert('Eroare', 'Introdu un număr valid de ore.');
+      Alert.alert(t('common.error'), t('admin.contributions.edit.invalidHoursError'));
       return;
     }
 
@@ -79,11 +81,11 @@ export default function EditContributionScreen() {
         awarded_hours: numericHours,
         event_id: selectedEvent ? selectedEvent.id : null
       });
-      Toast.show({ type: 'success', text1: 'Modificări salvate!', text2: 'Contribuția a fost actualizată.' });
+      Toast.show({ type: 'success', text1: t('admin.contributions.edit.savedTitle'), text2: t('admin.contributions.edit.savedSub') });
       navigation.goBack();
     } catch (error) {
       console.error(error.response?.data || error);
-      Alert.alert('Eroare', error.response?.data?.error || 'Nu am putut actualiza contribuția.');
+      Alert.alert(t('common.error'), error.response?.data?.error || t('admin.contributions.edit.saveError'));
     } finally {
       setSubmitLoading(false);
     }
@@ -97,50 +99,52 @@ export default function EditContributionScreen() {
     <ScreenContainer scrollable={true}>
       <View style={styles.container}>
         <View style={styles.headerInfo}>
-          <Text style={styles.headerTitle}>Editează Contribuția</Text>
+          <Text style={styles.headerTitle}>{t('admin.contributions.edit.headerTitle')}</Text>
           <Text style={styles.headerSubtitle}>
-            Modifică detaliile contribuției pentru {contribution.target_name || `${contribution.target_first} ${contribution.target_last}`}.
+            {t('admin.contributions.edit.headerSubtitle', {
+              name: contribution.target_name || `${contribution.target_first} ${contribution.target_last}`,
+            })}
           </Text>
         </View>
 
         <View style={styles.formContainer}>
-          <Text style={styles.label}>Titlu</Text>
+          <Text style={styles.label}>{t('admin.contributions.edit.titleLabel')}</Text>
           <TextInput
             style={styles.input}
-            placeholder="Titlu"
+            placeholder={t('admin.contributions.edit.titlePlaceholder')}
             placeholderTextColor={colors.textSecondary}
             value={title}
             onChangeText={setTitle}
             maxLength={100}
           />
           
-          <Text style={styles.label}>Descriere</Text>
+          <Text style={styles.label}>{t('admin.contributions.edit.descriptionLabel')}</Text>
           <TextInput
             style={[styles.input, { height: 100, textAlignVertical: 'top' }]}
-            placeholder="Descriere detaliată..."
+            placeholder={t('admin.contributions.edit.descriptionPlaceholder')}
             placeholderTextColor={colors.textSecondary}
             value={description}
             onChangeText={setDescription}
             multiline
           />
           
-          <Text style={styles.label}>Ore acordate</Text>
+          <Text style={styles.label}>{t('admin.contributions.edit.hoursLabel')}</Text>
           <TextInput
             style={styles.input}
-            placeholder="Ore"
+            placeholder={t('admin.contributions.edit.hoursPlaceholder')}
             placeholderTextColor={colors.textSecondary}
             value={hoursToGrant}
             onChangeText={setHoursToGrant}
             keyboardType="numeric"
           />
 
-          <Text style={styles.label}>Eveniment Asociat (Opțional)</Text>
+          <Text style={styles.label}>{t('admin.contributions.edit.eventLabel')}</Text>
           <TouchableOpacity 
             style={styles.eventSelector} 
             onPress={() => setEventModalVisible(true)}
           >
             <Text style={{ color: selectedEvent ? colors.textPrimary : colors.textSecondary }}>
-              {selectedEvent ? selectedEvent.title : "Fără eveniment asociat"}
+              {selectedEvent ? selectedEvent.title : t('admin.contributions.edit.noEventSelected')}
             </Text>
             <Ionicons name="chevron-down" size={20} color={colors.textSecondary} />
           </TouchableOpacity>
@@ -153,7 +157,7 @@ export default function EditContributionScreen() {
             {submitLoading ? (
               <ActivityIndicator color="#fff" />
             ) : (
-              <Text style={styles.submitButtonText}>Salvează Modificările</Text>
+              <Text style={styles.submitButtonText}>{t('admin.contributions.edit.submitBtn')}</Text>
             )}
           </TouchableOpacity>
         </View>
@@ -164,7 +168,7 @@ export default function EditContributionScreen() {
         <SafeAreaView style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)' }}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Selectează Evenimentul</Text>
+              <Text style={styles.modalTitle}>{t('admin.contributions.edit.eventModalTitle')}</Text>
               <TouchableOpacity onPress={() => setEventModalVisible(false)}>
                 <Ionicons name="close" size={28} color={colors.textPrimary} />
               </TouchableOpacity>
@@ -173,7 +177,7 @@ export default function EditContributionScreen() {
               style={styles.modalItem}
               onPress={() => { setSelectedEvent(null); setEventModalVisible(false); }}
             >
-              <Text style={{ color: colors.textSecondary, fontStyle: 'italic' }}>Fără eveniment asociat</Text>
+              <Text style={{ color: colors.textSecondary, fontStyle: 'italic' }}>{t('admin.contributions.edit.noEventSelected')}</Text>
             </TouchableOpacity>
             <FlatList
               data={events}
@@ -185,7 +189,7 @@ export default function EditContributionScreen() {
                 >
                   <Text style={{ color: colors.textPrimary }}>{item.title}</Text>
                   <Text style={{ color: colors.textSecondary, fontSize: 12 }}>
-                    {new Date(item.start_time.replace(' ', 'T')).toLocaleDateString('ro-RO')}
+                    {new Date(item.start_time.replace(' ', 'T')).toLocaleDateString(intlLocale)}
                   </Text>
                 </TouchableOpacity>
               )}

@@ -20,6 +20,7 @@ import { usePermissions } from '../../Auth/PermissionContext';
 import api from '../../../services/api';
 import ScreenContainer from '../../../components/layout/ScreenContainer';
 import { useThemeColor } from '../../../constants/useThemeColor';
+import { useTranslation } from '../../../i18n/LanguageContext';
 import {
   DEFAULT_PRESIDENT_NAME,
   getPresidentName,
@@ -30,6 +31,7 @@ export default function AdminMenuScreen({ navigation }) {
   const { user } = useAuth();
   const { hasManagementAccess } = usePermissions();
   const { colors, isDark } = useThemeColor();
+  const { t } = useTranslation();
 
   const [counts, setCounts] = useState({
     hourRequests: 0,
@@ -78,7 +80,7 @@ export default function AdminMenuScreen({ navigation }) {
   const handleSaveOrgSettings = async () => {
     const trimmed = presidentNameInput.trim();
     if (trimmed.length < 2 || trimmed.length > 120) {
-      Alert.alert('Eroare', 'Numele președintelui trebuie să aibă între 2 și 120 de caractere.');
+      Alert.alert(t('common.error'), t('admin.menu.orgModal.invalidLength'));
       return;
     }
 
@@ -89,13 +91,13 @@ export default function AdminMenuScreen({ navigation }) {
       setOrgModalVisible(false);
       Toast.show({
         type: 'success',
-        text1: 'Salvat',
-        text2: 'Numele președintelui pentru documentele PDF a fost actualizat.',
+        text1: t('common.saved'),
+        text2: t('admin.menu.orgModal.savedBody'),
       });
     } catch (error) {
       Alert.alert(
-        'Eroare',
-        error.response?.data?.error || error.message || 'Nu s-au putut salva setările.'
+        t('common.error'),
+        error.response?.data?.error || error.message || t('admin.menu.orgModal.saveError')
       );
     } finally {
       setSavingOrgSettings(false);
@@ -125,7 +127,7 @@ export default function AdminMenuScreen({ navigation }) {
   if (!user || (!isAdmin && !isCoordinator && !hasManagementAccess)) {
     return (
       <ScreenContainer>
-        <Text style={styles.loadingTitle}>Se încarcă / Acces interzis...</Text>
+        <Text style={styles.loadingTitle}>{t('admin.menu.accessDenied')}</Text>
       </ScreenContainer>
     );
   }
@@ -135,29 +137,31 @@ export default function AdminMenuScreen({ navigation }) {
       <View style={styles.menuList}>
         {/* --- VIZIBIL PENTRU TOȚI (Admin + Coordonator + Permisiuni) --- */}
         {(isAdmin || isCoordinator || hasManagementAccess) && (
-          renderMenuItem('Activități', 'calendar-outline', 'AdminManageEvents')
+          renderMenuItem(t('admin.menu.activities'), 'calendar-outline', 'AdminManageEvents')
         )}
         {(isAdmin || isCoordinator) && (
           <>
-            {renderMenuItem('Aprobări Ore', 'time-outline', 'HourRequests', counts.hourRequests)}
-            {renderMenuItem('Cerere Contribuție', 'star-outline', 'AssignContribution')}
-            {renderMenuItem('Rapoarte', 'flag-outline', 'ReportedComments', counts.reportedComments)}
-            {renderMenuItem('Statistici', 'stats-chart-outline', 'Statistics')}
+            {renderMenuItem(t('admin.menu.hourRequests'), 'time-outline', 'HourRequests', counts.hourRequests)}
+            {renderMenuItem(t('admin.menu.contributionRequest'), 'star-outline', 'AssignContribution')}
+            {renderMenuItem(t('admin.menu.polls'), 'bar-chart-outline', 'ManagePolls')}
+            {renderMenuItem(t('admin.menu.reports'), 'flag-outline', 'ReportedComments', counts.reportedComments)}
+            {renderMenuItem(t('admin.menu.statistics'), 'stats-chart-outline', 'Statistics')}
           </>
         )}
 
         {/* --- VIZIBIL DOAR PENTRU ADMIN --- */}
         {isAdmin && (
           <>
-            {renderMenuItem('Aprobări Contribuții', 'shield-checkmark-outline', 'ContributionRequests', counts.contributionRequests)}
-            {renderMenuItem('Gestionează Contribuții', 'list-outline', 'ManageContributions')}
-            {renderMenuItem('Verificări Studenți', 'card-outline', 'StudentVerificationRequests', counts.studentVerifications)}
-            {renderMenuItem('Utilizatori', 'people-circle-outline', 'AdminUserList')}
-            {renderMenuItem('Anunțuri / Bannere', 'megaphone-outline', 'ManageBanners')}
-            {renderMenuItem('Notificare', 'notifications-outline', 'SendNotification')}
-            {renderMenuItem('Badge-uri', 'ribbon-outline', 'ManageBadges')}
-            {renderMenuItem('Jurnale', 'document-text-outline', 'AuditLog')}
-            {renderMenuItem('Setări Organizație', 'business-outline', null, 0, openOrgSettingsModal)}
+            {renderMenuItem(t('admin.menu.contributionApprovals'), 'shield-checkmark-outline', 'ContributionRequests', counts.contributionRequests)}
+            {renderMenuItem(t('admin.menu.manageContributions'), 'list-outline', 'ManageContributions')}
+            {renderMenuItem(t('admin.menu.studentVerifications'), 'card-outline', 'StudentVerificationRequests', counts.studentVerifications)}
+            {renderMenuItem(t('admin.menu.users'), 'people-circle-outline', 'AdminUserList')}
+            {renderMenuItem(t('admin.menu.announcementsBanners'), 'megaphone-outline', 'ManageBanners')}
+            {renderMenuItem(t('admin.menu.secretSanta'), 'gift-outline', 'ManageSecretSanta')}
+            {renderMenuItem(t('admin.menu.notification'), 'notifications-outline', 'SendNotification')}
+            {renderMenuItem(t('admin.menu.badges'), 'ribbon-outline', 'ManageBadges')}
+            {renderMenuItem(t('admin.menu.logs'), 'document-text-outline', 'AuditLog')}
+            {renderMenuItem(t('admin.menu.orgSettings'), 'business-outline', null, 0, openOrgSettingsModal)}
           </>
         )}
       </View>
@@ -182,7 +186,7 @@ export default function AdminMenuScreen({ navigation }) {
                   <View style={styles.modalIconBadge}>
                     <Ionicons name="business-outline" size={20} color={colors.primary} />
                   </View>
-                  <Text style={styles.modalTitle}>Setări Organizație</Text>
+                  <Text style={styles.modalTitle}>{t('admin.menu.orgModal.title')}</Text>
                 </View>
                 <TouchableOpacity
                   onPress={() => !savingOrgSettings && setOrgModalVisible(false)}
@@ -193,9 +197,9 @@ export default function AdminMenuScreen({ navigation }) {
                 </TouchableOpacity>
               </View>
 
-              <Text style={styles.modalLabel}>Nume Președinte O.S.A.C.E.</Text>
+              <Text style={styles.modalLabel}>{t('admin.menu.orgModal.presidentLabel')}</Text>
               <Text style={styles.modalHint}>
-                Apare în semnătura adeverințelor de voluntariat și a fișelor de prezență PDF.
+                {t('admin.menu.orgModal.presidentHint')}
               </Text>
 
               {loadingOrgSettings ? (
@@ -221,7 +225,7 @@ export default function AdminMenuScreen({ navigation }) {
                   onPress={() => setOrgModalVisible(false)}
                   disabled={savingOrgSettings}
                 >
-                  <Text style={styles.modalCancelText}>Anulează</Text>
+                  <Text style={styles.modalCancelText}>{t('common.cancel')}</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
@@ -232,7 +236,7 @@ export default function AdminMenuScreen({ navigation }) {
                   {savingOrgSettings ? (
                     <ActivityIndicator size="small" color="#ffffff" />
                   ) : (
-                    <Text style={styles.modalSaveText}>Salvează</Text>
+                    <Text style={styles.modalSaveText}>{t('common.save')}</Text>
                   )}
                 </TouchableOpacity>
               </View>

@@ -3,6 +3,9 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import BottomSheet, { BottomSheetView, BottomSheetScrollView } from '@gorhom/bottom-sheet';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useThemeColor } from '../../../constants/useThemeColor';
+import { useTranslation } from '../../../i18n/LanguageContext';
+import { getFloorLabel } from './FloorSelector';
+import { localizeRoomName } from './RoomSearchBar';
 
 const StairDetailsSheet = ({
   stair,
@@ -12,6 +15,7 @@ const StairDetailsSheet = ({
   onOpenRoom,
 }) => {
   const { colors, isDark } = useThemeColor();
+  const { t, language } = useTranslation();
   const bottomSheetRef = useRef(null);
 
   const snapPoints = useMemo(() => ['34%', '52%'], []);
@@ -26,17 +30,31 @@ const StairDetailsSheet = ({
 
   if (!stair) return null;
 
-  const currentFloorLabel =
-    currentFloor === 'B'
-      ? 'Demisol'
-      : currentFloor === 'P'
-      ? 'Parter'
-      : `Etaj ${currentFloor.replace('E', '')}`;
+  const currentFloorLabel = getFloorLabel(currentFloor, t);
 
   const isPOI = stair.type === 'poi' || stair.direction === 'none';
   const isUp = stair.direction === 'up';
   const isDown = stair.direction === 'down';
-  const isBoth = stair.direction === 'both';
+
+  const stairNameKey = stair.id ? `map.stairs.items.${stair.id}.name` : null;
+  const translatedStairName = stairNameKey ? t(stairNameKey) : null;
+  const displayStairName =
+    translatedStairName && translatedStairName !== stairNameKey
+      ? translatedStairName
+      : stair.name;
+
+  const stairDescKey = stair.id ? `map.stairs.items.${stair.id}.description` : null;
+  const translatedStairDesc = stairDescKey ? t(stairDescKey) : null;
+  const displayStairDesc =
+    translatedStairDesc && translatedStairDesc !== stairDescKey
+      ? translatedStairDesc
+      : stair.fullDescription;
+
+  const directionLabel = isUp
+    ? t('map.stairSheet.directionUp')
+    : isDown
+    ? t('map.stairSheet.directionDown')
+    : t('map.stairSheet.directionBoth');
 
   const badgeIconName = isPOI
     ? 'log-in'
@@ -76,15 +94,18 @@ const StairDetailsSheet = ({
             <Ionicons name={badgeIconName} size={28} color={badgeColor} />
             <View style={styles.badgeTextWrapper}>
               <View style={styles.titleRow}>
-                <Text style={styles.title}>{stair.name}</Text>
+                <Text style={styles.title}>{displayStairName}</Text>
                 <View style={styles.idBadge}>
                   <Text style={styles.idBadgeText}>{stair.id}</Text>
                 </View>
               </View>
               <Text style={styles.subtitle}>
                 {isPOI
-                  ? `Aflat la ${currentFloorLabel} • Punct de Acces Principal`
-                  : `Aflat la ${currentFloorLabel} • ${isUp ? 'Urcare' : isDown ? 'Coborâre' : 'Legătură etaje'}`}
+                  ? t('map.stairSheet.poiSubtitle', { floor: currentFloorLabel })
+                  : t('map.stairSheet.stairSubtitle', {
+                      floor: currentFloorLabel,
+                      direction: directionLabel,
+                    })}
               </Text>
             </View>
           </View>
@@ -102,17 +123,17 @@ const StairDetailsSheet = ({
         </View>
 
         {/* Descriere */}
-        {stair.fullDescription ? (
+        {displayStairDesc ? (
           <View style={styles.descriptionBox}>
             <Ionicons name="information-circle-outline" size={18} color={colors.primary} style={{ marginRight: 8, marginTop: 1 }} />
-            <Text style={styles.descriptionText}>{stair.fullDescription}</Text>
+            <Text style={styles.descriptionText}>{displayStairDesc}</Text>
           </View>
         ) : null}
 
         {/* Secțiune Etaje Destinație sau Acces Sală */}
         {isPOI ? (
           <>
-            <Text style={styles.sectionTitle}>ACCES SALĂ ASOCIATĂ</Text>
+            <Text style={styles.sectionTitle}>{t('map.stairSheet.linkedRoomSection')}</Text>
             <TouchableOpacity
               style={styles.destinationButton}
               onPress={() => onOpenRoom && onOpenRoom(stair.linkedRoomId || 'room-B-amfiteatru')}
@@ -123,8 +144,12 @@ const StairDetailsSheet = ({
                   <Ionicons name="school" size={18} color="#ffffff" />
                 </View>
                 <View>
-                  <Text style={styles.destFloorName}>{stair.linkedRoomName || stair.name || 'Aula Constantin Belea'}</Text>
-                  <Text style={styles.destFloorSub}>Apasă pentru a deschide detaliile sălii</Text>
+                  <Text style={styles.destFloorName}>
+                    {stair.linkedRoomName
+                      ? localizeRoomName(stair.linkedRoomName, language, t)
+                      : displayStairName || t('map.stairSheet.linkedRoomFallback')}
+                  </Text>
+                  <Text style={styles.destFloorSub}>{t('map.stairSheet.openRoomHint')}</Text>
                 </View>
               </View>
               <Ionicons name="chevron-forward" size={18} color={colors.primary} />
@@ -132,7 +157,7 @@ const StairDetailsSheet = ({
           </>
         ) : (
           <>
-            <Text style={styles.sectionTitle}>SCHIMBĂ ETAJUL (VEZI DESTINAȚIA)</Text>
+            <Text style={styles.sectionTitle}>{t('map.stairSheet.switchFloorSection')}</Text>
             <BottomSheetScrollView
               style={styles.destinationsScroll}
               contentContainerStyle={styles.destinationsContainer}
@@ -140,14 +165,7 @@ const StairDetailsSheet = ({
             >
               {stair.targetFloors &&
                 stair.targetFloors.map((targetFloor, index) => {
-                  const targetName =
-                    stair.targetFloorNames && stair.targetFloorNames[index]
-                      ? stair.targetFloorNames[index]
-                      : targetFloor === 'B'
-                      ? 'Demisol'
-                      : targetFloor === 'P'
-                      ? 'Parter'
-                      : `Etaj ${targetFloor.replace('E', '')}`;
+                  const targetName = getFloorLabel(targetFloor, t);
 
                   return (
                     <TouchableOpacity
@@ -162,7 +180,7 @@ const StairDetailsSheet = ({
                         </View>
                         <View>
                           <Text style={styles.destFloorName}>{targetName}</Text>
-                          <Text style={styles.destFloorSub}>Apasă pentru a merge la acest etaj</Text>
+                          <Text style={styles.destFloorSub}>{t('map.stairSheet.switchFloorHint')}</Text>
                         </View>
                       </View>
                       <Ionicons name="chevron-forward" size={18} color={colors.primary} />

@@ -19,6 +19,7 @@ import Toast from 'react-native-toast-message';
 import * as Haptics from 'expo-haptics';
 import { PinchGestureHandler, State } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTranslation } from '../../../i18n/LanguageContext';
 
 const IS_IOS = Platform.OS === 'ios';
 const IS_MAC_HOSTED_IOS = IS_IOS && Platform.constants?.interfaceIdiom === 'mac';
@@ -47,6 +48,7 @@ export default function ScanScreen() {
   const route = useRoute();
   const isFocused = useIsFocused();
   const insets = useSafeAreaInsets();
+  const { t, translateBadge } = useTranslation();
   const initialEventId = route.params?.eventId || null;
 
   const [permission, requestPermission, getPermission] = useCameraPermissions();
@@ -98,7 +100,7 @@ export default function ScanScreen() {
 
   useLayoutEffect(() => {
     navigation.setOptions({
-      title: 'Scanează Prezența',
+      title: t('events.scan.screenTitle'),
       headerStyle: {
         backgroundColor: '#000000',
         elevation: 0,
@@ -120,13 +122,13 @@ export default function ScanScreen() {
           activeOpacity={0.7}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           style={styles.backBtn}
-          accessibilityLabel="Înapoi"
+          accessibilityLabel={t('common.back')}
         >
           <Ionicons name="arrow-back" size={24} color="#ffffff" />
         </TouchableOpacity>
       ),
     });
-  }, [navigation, safeGoBack]);
+  }, [navigation, safeGoBack, t]);
 
   // Verificare permisiuni la montare
   useEffect(() => {
@@ -195,12 +197,12 @@ export default function ScanScreen() {
       const res = await requestPermission();
       if (!res.granted) {
         Alert.alert(
-          'Permisiune Cameră Necesară',
-          'Accesul la cameră este necesar pentru scanarea codului QR de prezență. Te rugăm să activezi permisiunea pentru Cameră din Configurări (Settings).',
+          t('events.scan.permissionTitle'),
+          t('events.scan.permissionAlertBody'),
           [
-            { text: 'Anulează', style: 'cancel' },
+            { text: t('common.cancel'), style: 'cancel' },
             {
-              text: 'Deschide Configurări',
+              text: t('events.scan.openSettings'),
               onPress: () => {
                 Linking.openSettings().catch(() => {});
               },
@@ -283,12 +285,12 @@ export default function ScanScreen() {
       message,
       [
         {
-          text: 'Anulează',
+          text: t('common.cancel'),
           style: 'cancel',
           onPress: safeGoBack,
         },
         {
-          text: 'Încearcă din nou',
+          text: t('events.scan.tryAgain'),
           onPress: () => {
             setScanned(false);
             scannedRef.current = false;
@@ -297,7 +299,7 @@ export default function ScanScreen() {
       ],
       { cancelable: false }
     );
-  }, [safeGoBack]);
+  }, [safeGoBack, t]);
 
   const handleBarCodeScanned = async ({ type, data }) => {
     if (scannedRef.current) return;
@@ -348,7 +350,7 @@ export default function ScanScreen() {
       if (!targetEventId) {
         console.warn('[QR SCAN] targetEventId lipsă pentru codul scanat:', data);
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-        showScanRetryAlert('Cod QR Neidentificat', 'Codul scanat nu conține un eveniment valid OSACE.');
+        showScanRetryAlert(t('events.scan.unidentifiedQrTitle'), t('events.scan.unidentifiedQrBody'));
         return;
       }
 
@@ -363,22 +365,22 @@ export default function ScanScreen() {
       const hours = response.data.hours;
       const alreadyRecorded = response.data.alreadyRecorded;
 
-      let title = 'Prezență confirmată';
+      let title = t('events.scan.presenceConfirmedTitle');
       if (alreadyRecorded) {
-        title = 'Prezență deja înregistrată';
+        title = t('events.scan.alreadyRecordedTitle');
       }
 
       let finalMessage = serverMessage;
       if (!finalMessage) {
         finalMessage = hours !== undefined && hours !== null 
-          ? `Ai primit ${hours} ore pentru această activitate.` 
-          : 'Participarea ta a fost înregistrată.';
+          ? t('events.scan.hoursAwarded', { hours })
+          : t('events.scan.presenceRecordedFallback');
       }
 
       const unlockedBadges = Array.isArray(response.data.unlocked_badges) ? response.data.unlocked_badges : [];
       if (unlockedBadges.length > 0) {
-        const badgeNames = unlockedBadges.map((b) => b.name).join(', ');
-        finalMessage = `${finalMessage}\n🎉 Realizare nouă: ${badgeNames}`;
+        const badgeNames = unlockedBadges.map((b) => translateBadge(b).name).join(', ');
+        finalMessage = `${finalMessage}\n${t('events.scan.unlockedBadgeLine', { badges: badgeNames })}`;
       }
 
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -415,13 +417,13 @@ export default function ScanScreen() {
       let errorMessage = error.response?.data?.error;
       if (!errorMessage) {
         if (error.message?.includes('Network') || error.code === 'ERR_NETWORK') {
-          errorMessage = 'Eroare de rețea. Nu s-a putut conecta la serverul OSACE. Verifică conexiunea.';
+          errorMessage = t('events.scan.networkError');
         } else {
-          errorMessage = 'Cod QR invalid sau expirat.';
+          errorMessage = t('events.scan.invalidQr');
         }
       }
 
-      showScanRetryAlert('Eroare', errorMessage);
+      showScanRetryAlert(t('common.error'), errorMessage);
     }
   };
 
@@ -443,16 +445,16 @@ export default function ScanScreen() {
             <Ionicons name="camera" size={42} color="#38bdf8" />
           </View>
 
-          <Text style={styles.permissionTitle}>Permisiune Cameră Necesară</Text>
+          <Text style={styles.permissionTitle}>{t('events.scan.permissionTitle')}</Text>
           <Text style={styles.permissionSubtitle}>
-            Pentru a putea scana codul QR de prezență la activitățile OSACE, aplicația are nevoie de permisiunea ta de a folosi camera foto.
+            {t('events.scan.permissionSubtitle')}
           </Text>
 
           {isPermanentlyDenied && (
             <View style={styles.deniedNoticeBox}>
               <Ionicons name="warning-outline" size={18} color="#fbbf24" style={{ marginRight: 6 }} />
               <Text style={styles.deniedNoticeText}>
-                Accesul la cameră este blocat în setările dispozitivului. Apasă mai jos pentru a activa camera în Configurări.
+                {t('events.scan.permissionDeniedNotice')}
               </Text>
             </View>
           )}
@@ -469,7 +471,7 @@ export default function ScanScreen() {
               style={{ marginRight: 8 }}
             />
             <Text style={styles.primaryPermissionBtnText}>
-              {isPermanentlyDenied ? 'Deschide Configurări (Settings)' : 'Acordă Permisiunea'}
+              {isPermanentlyDenied ? t('events.scan.openSettingsPrimary') : t('events.scan.grantPermission')}
             </Text>
           </TouchableOpacity>
 
@@ -485,7 +487,7 @@ export default function ScanScreen() {
             activeOpacity={0.7}
           >
             <Text style={styles.secondaryPermissionBtnText}>
-              {isPermanentlyDenied ? 'Am activat permisiunea (Reîncearcă)' : 'Deschide Configurări'}
+              {isPermanentlyDenied ? t('events.scan.retryAfterEnabling') : t('events.scan.openSettings')}
             </Text>
           </TouchableOpacity>
         </View>
@@ -501,9 +503,9 @@ export default function ScanScreen() {
             <Ionicons name="videocam-off-outline" size={40} color="#38bdf8" />
           </View>
 
-          <Text style={styles.permissionTitle}>Cameră indisponibilă</Text>
+          <Text style={styles.permissionTitle}>{t('events.scan.cameraUnavailableTitle')}</Text>
           <Text style={styles.permissionSubtitle}>
-            Nu am putut inițializa camera pe acest dispozitiv. Poți încerca din nou sau comuta camera.
+            {t('events.scan.cameraUnavailableBody')}
           </Text>
 
           <TouchableOpacity
@@ -517,7 +519,7 @@ export default function ScanScreen() {
             activeOpacity={0.8}
           >
             <Ionicons name="refresh-outline" size={19} color="#ffffff" style={{ marginRight: 8 }} />
-            <Text style={styles.primaryPermissionBtnText}>Reîncearcă</Text>
+            <Text style={styles.primaryPermissionBtnText}>{t('common.retry')}</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -574,7 +576,7 @@ export default function ScanScreen() {
             color={torch && !isFrontCamera ? '#fbbf24' : '#ffffff'}
           />
           <Text style={[styles.topControlText, torch && !isFrontCamera && { color: '#fbbf24' }]}>
-            {torch && !isFrontCamera ? 'Lanternă activă' : 'Lanternă'}
+            {torch && !isFrontCamera ? t('events.scan.torchOn') : t('events.scan.torchOff')}
           </Text>
         </TouchableOpacity>
 
@@ -585,7 +587,7 @@ export default function ScanScreen() {
         >
           <Ionicons name="camera-reverse-outline" size={19} color="#ffffff" />
           <Text style={styles.topControlText}>
-            {isFrontCamera ? 'Față' : 'Spate'}
+            {isFrontCamera ? t('events.scan.cameraFront') : t('events.scan.cameraBack')}
           </Text>
         </TouchableOpacity>
       </View>
@@ -593,7 +595,7 @@ export default function ScanScreen() {
       {/* Chenarul de scanare centrat, cu pointerEvents="none" ca să nu blocheze pinch-to-zoom */}
       <View style={styles.overlay} pointerEvents="none">
         <View style={styles.scanBox} pointerEvents="none">
-          <Text style={styles.scanText}>Țintește codul QR al evenimentului</Text>
+          <Text style={styles.scanText}>{t('events.scan.scanPrompt')}</Text>
         </View>
       </View>
 
@@ -623,7 +625,7 @@ export default function ScanScreen() {
           })}
         </View>
         <Text style={styles.zoomHintText} pointerEvents="none">
-          Apropie sau depărtează 2 degete pentru zoom
+          {t('events.scan.pinchZoomHint')}
         </Text>
       </View>
     </View>

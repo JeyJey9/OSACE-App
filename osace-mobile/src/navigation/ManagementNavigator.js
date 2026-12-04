@@ -3,6 +3,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { View, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useThemeColor } from '../constants/useThemeColor';
+import { useTranslation } from '../i18n/LanguageContext';
 
 const withHeaderOffset = (Component) => {
   return (props) => {
@@ -56,12 +57,18 @@ import StudentVerificationScreen from '../features/StudentVerification/screens/S
 // Rapoarte Comentarii
 import ReportedCommentsScreen from '../features/Admin/screens/ReportedCommentsScreen';
 
+// Secret Santa & Poll-uri
+import ManageSecretSantaScreen from '../features/Admin/screens/ManageSecretSantaScreen';
+import ManagePollsScreen from '../features/Admin/screens/ManagePollsScreen';
+import PollFormScreen from '../features/Admin/screens/PollFormScreen';
+
 const AdminMenuWithOffset = withHeaderOffset(AdminMenuScreen);
 
 const Stack = createNativeStackNavigator();
 
 export default function ManagementNavigator() {
   const { colors, isDark } = useThemeColor();
+  const { t } = useTranslation();
 
   return (
     <View style={{ flex: 1 }}>
@@ -88,36 +95,41 @@ export default function ManagementNavigator() {
       >
         {/* --- ECRANE PARTAJATE (Admin & Coordonator) --- */}
         <Stack.Screen name="AdminMenu" component={AdminMenuWithOffset} options={{ headerShown: false }} />
-        <Stack.Screen name="AdminManageEvents" component={ManageEventsScreen} options={{ title: 'Gestionează Activități' }} />
-        <Stack.Screen name="EventForm" component={EventFormScreen} options={{ title: 'Formular Activitate' }} />
-        <Stack.Screen name="EventParticipants" component={EventParticipantsScreen} options={({ route }) => ({ title: route.params?.eventTitle || 'Participanți' })} />
-        <Stack.Screen name="Statistics" component={StatisticsScreen} options={{ title: 'Statistici' }} />
+        <Stack.Screen name="AdminManageEvents" component={ManageEventsScreen} options={{ title: t('admin.nav.manageEvents') }} />
+        <Stack.Screen name="EventForm" component={EventFormScreen} options={{ title: t('admin.nav.eventForm') }} />
+        <Stack.Screen name="EventParticipants" component={EventParticipantsScreen} options={({ route }) => ({ title: route.params?.eventTitle || t('admin.nav.participants') })} />
+        <Stack.Screen name="Statistics" component={StatisticsScreen} options={{ title: t('admin.nav.statistics') }} />
         
-        <Stack.Screen name="HourRequests" component={HourRequestsScreen} options={{ title: 'Aprobări Ore' }} />
-        <Stack.Screen name="AssignHours" component={AssignHoursScreen} options={{ title: 'Acordare Ore Manuală' }} />
+        <Stack.Screen name="HourRequests" component={HourRequestsScreen} options={{ title: t('admin.nav.hourRequests') }} />
+        <Stack.Screen name="AssignHours" component={AssignHoursScreen} options={{ title: t('admin.nav.assignHours') }} />
         
         {/* Ecrane Contribuții Speciale */}
-        <Stack.Screen name="AssignContribution" component={AssignContributionScreen} options={{ title: 'Acordare Contribuție' }} />
-        <Stack.Screen name="ContributionRequests" component={ContributionRequestsScreen} options={{ title: 'Aprobări Contribuții' }} />
-        <Stack.Screen name="ManageContributions" component={ManageContributionsScreen} options={{ title: 'Toate Contribuțiile' }} />
-        <Stack.Screen name="EditContribution" component={EditContributionScreen} options={{ title: 'Editare Contribuție' }} />
+        <Stack.Screen name="AssignContribution" component={AssignContributionScreen} options={{ title: t('admin.nav.assignContribution') }} />
+        <Stack.Screen name="ContributionRequests" component={ContributionRequestsScreen} options={{ title: t('admin.nav.contributionRequests') }} />
+        <Stack.Screen name="ManageContributions" component={ManageContributionsScreen} options={{ title: t('admin.nav.manageContributions') }} />
+        <Stack.Screen name="EditContribution" component={EditContributionScreen} options={{ title: t('admin.nav.editContribution') }} />
 
         {/* --- ECRANE DOAR PENTRU ADMIN --- */}
-        <Stack.Screen name="AdminUserList" component={UserListScreen} options={{ title: 'Utilizatori' }} />
-        <Stack.Screen name="ManageBanners" component={ManageBannersScreen} options={{ title: 'Gestionează Bannere' }} />
-        <Stack.Screen name="SendNotification" component={SendNotificationScreen} options={{ title: 'Trimite Notificare' }} />
-        <Stack.Screen name="AuditLog" component={AuditLogScreen} options={{ title: 'Jurnal de Audit' }} />
-        <Stack.Screen name="ManageBadges" component={ManageBadgesScreen} options={{ title: 'Gestionează Badge-uri' }} />
-        <Stack.Screen name="BadgeForm" component={BadgeFormScreen} options={({ route }) => ({ title: route.params?.badge ? 'Editează Badge' : 'Adaugă Badge' })} />
+        <Stack.Screen name="AdminUserList" component={UserListScreen} options={{ title: t('admin.nav.users') }} />
+        <Stack.Screen name="ManageBanners" component={ManageBannersScreen} options={{ title: t('admin.nav.manageBanners') }} />
+        <Stack.Screen name="SendNotification" component={SendNotificationScreen} options={{ title: t('admin.nav.sendNotification') }} />
+        <Stack.Screen name="AuditLog" component={AuditLogScreen} options={{ title: t('admin.nav.auditLog') }} />
+        <Stack.Screen name="ManageBadges" component={ManageBadgesScreen} options={{ title: t('admin.nav.manageBadges') }} />
+        <Stack.Screen name="BadgeForm" component={BadgeFormScreen} options={({ route }) => ({ title: route.params?.badge ? t('admin.nav.editBadge') : t('admin.nav.addBadge') })} />
 
-        <Stack.Screen name="UserDetails" component={UserDetailsScreen} options={({ route }) => ({ title: route.params?.userName || 'Detalii Utilizator' })} />
+        <Stack.Screen name="UserDetails" component={UserDetailsScreen} options={({ route }) => ({ title: route.params?.userName || t('admin.nav.userDetails') })} />
 
         {/* Verificare Studenți */}
-        <Stack.Screen name="StudentVerificationRequests" component={StudentVerificationRequestsScreen} options={{ title: 'Verificări Studenți' }} />
+        <Stack.Screen name="StudentVerificationRequests" component={StudentVerificationRequestsScreen} options={{ title: t('admin.nav.studentVerifications') }} />
         <Stack.Screen name="StudentVerification" component={StudentVerificationScreen} options={{ headerShown: false }} />
 
         {/* Rapoarte Comentarii */}
-        <Stack.Screen name="ReportedComments" component={ReportedCommentsScreen} options={{ title: 'Comentarii Raportate' }} />
+        <Stack.Screen name="ReportedComments" component={ReportedCommentsScreen} options={{ title: t('admin.nav.reportedComments') }} />
+
+        {/* Secret Santa & Poll-uri */}
+        <Stack.Screen name="ManagePolls" component={ManagePollsScreen} options={{ title: t('polls.admin.screenTitle') }} />
+        <Stack.Screen name="PollForm" component={PollFormScreen} options={{ title: t('polls.admin.formCreateTitle') }} />
+        <Stack.Screen name="ManageSecretSanta" component={ManageSecretSantaScreen} options={{ title: t('secretSanta.admin.screenTitle') }} />
       </Stack.Navigator>
     </View>
   );

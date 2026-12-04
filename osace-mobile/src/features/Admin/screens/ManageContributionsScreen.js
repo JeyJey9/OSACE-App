@@ -8,12 +8,13 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import Toast from 'react-native-toast-message';
 import ScreenContainer from '../../../components/layout/ScreenContainer';
 import { useThemeColor } from '../../../constants/useThemeColor';
+import { useTranslation } from '../../../i18n/LanguageContext';
 import EmptyState from '../../../components/EmptyState';
 
 const STATUS_CHIPS = [
-  { key: 'pending', label: 'În așteptare', color: '#f59e0b', icon: 'time-outline' },
-  { key: 'approved', label: 'Aprobate', color: '#10b981', icon: 'checkmark-circle-outline' },
-  { key: 'rejected', label: 'Respinse', color: '#ef4444', icon: 'close-circle-outline' },
+  { key: 'pending', color: '#f59e0b', icon: 'time-outline' },
+  { key: 'approved', color: '#10b981', icon: 'checkmark-circle-outline' },
+  { key: 'rejected', color: '#ef4444', icon: 'close-circle-outline' },
 ];
 
 export default function ManageContributionsScreen() {
@@ -26,6 +27,7 @@ export default function ManageContributionsScreen() {
 
   const navigation = useNavigation();
   const { colors, isDark } = useThemeColor();
+  const { t, intlLocale } = useTranslation();
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -47,7 +49,7 @@ export default function ManageContributionsScreen() {
       const res = await api.get('/api/admin/contributions/all');
       setContributions(res.data);
     } catch (error) {
-      Toast.show({ type: 'error', text1: 'Eroare la încărcarea contribuțiilor.' });
+      Toast.show({ type: 'error', text1: t('admin.contributions.manage.loadError') });
     } finally {
       setLoading(false);
     }
@@ -63,20 +65,20 @@ export default function ManageContributionsScreen() {
 
   const handleDelete = (id) => {
     Alert.alert(
-      'Ștergere Contribuție',
-      'Ești sigur că vrei să ștergi această contribuție? Orele vor fi retrase din totalul voluntarului.',
+      t('admin.contributions.manage.deleteTitle'),
+      t('admin.contributions.manage.deleteBody'),
       [
-        { text: 'Anulează', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         { 
-          text: 'Șterge', 
+          text: t('common.delete'), 
           style: 'destructive',
           onPress: async () => {
             try {
               await api.delete(`/api/admin/contributions/${id}`);
-              Toast.show({ type: 'success', text1: 'Contribuția a fost ștearsă.' });
+              Toast.show({ type: 'success', text1: t('admin.contributions.manage.deleteSuccess') });
               fetchContributions();
             } catch (error) {
-              Alert.alert('Eroare', 'Ștergerea a eșuat.');
+              Alert.alert(t('common.error'), t('admin.contributions.manage.deleteError'));
             }
           }
         }
@@ -111,9 +113,9 @@ export default function ManageContributionsScreen() {
   };
 
   const getStatusText = (status) => {
-    if (status === 'approved') return 'Aprobat';
-    if (status === 'rejected') return 'Respins';
-    return 'În așteptare';
+    if (status === 'approved') return t('admin.contributions.manage.statusBadge.approved');
+    if (status === 'rejected') return t('admin.contributions.manage.statusBadge.rejected');
+    return t('admin.contributions.manage.statusBadge.pending');
   };
 
   const renderItem = ({ item }) => (
@@ -121,7 +123,7 @@ export default function ManageContributionsScreen() {
       <View style={styles.cardHeader}>
         <View style={{ flex: 1 }}>
           <Text style={styles.title}>{item.title}</Text>
-          <Text style={styles.date}>{new Date(item.created_at).toLocaleDateString('ro-RO')}</Text>
+          <Text style={styles.date}>{new Date(item.created_at).toLocaleDateString(intlLocale)}</Text>
         </View>
         <View style={[styles.statusBadge, { backgroundColor: getStatusColor(item.status) }]}>
           <Text style={styles.statusText}>{getStatusText(item.status)}</Text>
@@ -132,18 +134,18 @@ export default function ManageContributionsScreen() {
       
       <View style={styles.metaRow}>
         <Ionicons name="person-circle-outline" size={16} color={colors.textSecondary} />
-        <Text style={styles.metaText}>Voluntar: <Text style={styles.bold}>{item.target_name || `${item.target_first} ${item.target_last}`}</Text></Text>
+        <Text style={styles.metaText}>{t('admin.contributions.manage.volunteerLabel')} <Text style={styles.bold}>{item.target_name || `${item.target_first} ${item.target_last}`}</Text></Text>
       </View>
 
       <View style={styles.metaRow}>
         <Ionicons name="time-outline" size={16} color={colors.textSecondary} />
-        <Text style={styles.metaText}>Ore acordate: <Text style={styles.bold}>{item.awarded_hours}</Text></Text>
+        <Text style={styles.metaText}>{t('admin.contributions.manage.hoursLabel')} <Text style={styles.bold}>{item.awarded_hours}</Text></Text>
       </View>
 
       {item.event_title && (
         <View style={styles.metaRow}>
           <Ionicons name="calendar-outline" size={16} color={colors.textSecondary} />
-          <Text style={styles.metaText}>Eveniment: <Text style={styles.bold}>{item.event_title}</Text></Text>
+          <Text style={styles.metaText}>{t('admin.contributions.manage.eventLabel')} <Text style={styles.bold}>{item.event_title}</Text></Text>
         </View>
       )}
 
@@ -153,7 +155,7 @@ export default function ManageContributionsScreen() {
           onPress={() => navigation.navigate('EditContribution', { contribution: item })}
         >
           <Ionicons name="create-outline" size={20} color={colors.primary} />
-          <Text style={[styles.actionText, { color: colors.primary }]}>Editează</Text>
+          <Text style={[styles.actionText, { color: colors.primary }]}>{t('admin.contributions.manage.editBtn')}</Text>
         </TouchableOpacity>
         
         <TouchableOpacity 
@@ -161,7 +163,7 @@ export default function ManageContributionsScreen() {
           onPress={() => handleDelete(item.id)}
         >
           <Ionicons name="trash-outline" size={20} color="#ef4444" />
-          <Text style={[styles.actionText, { color: '#ef4444' }]}>Șterge</Text>
+          <Text style={[styles.actionText, { color: '#ef4444' }]}>{t('admin.contributions.manage.deleteBtn')}</Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -175,7 +177,7 @@ export default function ManageContributionsScreen() {
             <Ionicons name="search" size={18} color={colors.textSecondary} style={{ marginRight: 8 }} />
             <TextInput
               style={styles.searchInput}
-              placeholder="Caută după titlu sau voluntar..."
+              placeholder={t('admin.contributions.manage.searchPlaceholder')}
               placeholderTextColor={colors.textSecondary}
               value={searchQuery}
               onChangeText={setSearchQuery}
@@ -212,7 +214,7 @@ export default function ManageContributionsScreen() {
                     styles.chipText,
                     { color: isSelected ? st.color : colors.textSecondary, fontWeight: isSelected ? '800' : '600' }
                   ]}>
-                    {st.label}
+                    {t(`admin.contributions.manage.statusChips.${st.key}`)}
                   </Text>
                 </TouchableOpacity>
               );
@@ -231,8 +233,8 @@ export default function ManageContributionsScreen() {
             ListEmptyComponent={
               <EmptyState
                 illustration="no_contributions"
-                title="Nicio contribuție găsită"
-                subtitle="Nu există contribuții care să corespundă căutării sau filtrelor."
+                title={t('admin.contributions.manage.emptyTitle')}
+                subtitle={t('admin.contributions.manage.emptySub')}
               />
             }
           />

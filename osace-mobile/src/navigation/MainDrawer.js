@@ -6,6 +6,7 @@ import { Dimensions, View } from 'react-native';
 
 // Hook-ul pentru temă
 import { useThemeColor } from '../constants/useThemeColor';
+import { useTranslation } from '../i18n/LanguageContext';
 
 // Navigatoare și Ecrane
 import CoreAppNavigator from './CoreAppNavigator';
@@ -20,6 +21,7 @@ import NotificationPreferencesScreen from '../features/Profile/screens/Notificat
 import BlockedUsersScreen from '../features/Profile/screens/BlockedUsersScreen';
 import BadgeCatalogScreen from '../features/BadgeCatalog/screens/BadgeCatalogScreen';
 import MapScreen from '../features/Map/screens/MapScreen';
+import SecretSantaScreen from '../features/SecretSanta/screens/SecretSantaScreen';
 import CustomHeader from '../components/layout/CustomHeader';
 import TutorialOverlay from '../features/Tutorial/components/TutorialOverlay';
 
@@ -28,6 +30,7 @@ const ProfileStack = createNativeStackNavigator();
 
 function ProfileStackNavigator() {
   const { colors, isDark } = useThemeColor();
+  const { t } = useTranslation();
 
   return (
     <ProfileStack.Navigator
@@ -53,7 +56,7 @@ function ProfileStackNavigator() {
         name="ProfileMain" 
         component={ProfileScreen} 
         options={{ 
-          title: 'Profilul Meu',
+          title: t('navigation.screens.profile'),
           header: ({ options }) => <CustomHeader title={options.title} />,
           headerShown: true
         }} 
@@ -61,22 +64,22 @@ function ProfileStackNavigator() {
       <ProfileStack.Screen 
         name="EditProfile" 
         component={EditProfileScreen} 
-        options={{ title: 'Setări Cont' }} 
+        options={{ title: t('navigation.screens.editProfile') }} 
       />
       <ProfileStack.Screen 
         name="DataExport" 
         component={DataExportScreen} 
-        options={{ title: 'Export Date Personale' }} 
+        options={{ title: t('navigation.screens.dataExport') }} 
       />
       <ProfileStack.Screen 
         name="NotificationPreferences" 
         component={NotificationPreferencesScreen} 
-        options={{ title: 'Preferințe Notificări' }} 
+        options={{ title: t('navigation.screens.notificationPreferences') }} 
       />
       <ProfileStack.Screen 
         name="BlockedUsers" 
         component={BlockedUsersScreen} 
-        options={{ title: 'Utilizatori Blocați' }} 
+        options={{ title: t('navigation.screens.blockedUsers') }} 
       />
     </ProfileStack.Navigator>
   );
@@ -84,6 +87,7 @@ function ProfileStackNavigator() {
 
 export default function MainDrawer() {
   const { colors } = useThemeColor();
+  const { t } = useTranslation();
 
   return (
     <View style={{ flex: 1 }}>
@@ -117,7 +121,7 @@ export default function MainDrawer() {
         name="HomeTabs" 
         component={CoreAppNavigator} 
         options={{ 
-          title: 'Acasă', 
+          title: t('navigation.screens.home'), 
           headerShown: false,
           swipeEnabled: false,
           drawerItemStyle: { height: 0 } 
@@ -129,7 +133,7 @@ export default function MainDrawer() {
         name="Profile" 
         component={ProfileStackNavigator} 
         options={{ 
-          title: 'Profilul Meu', 
+          title: t('navigation.screens.profile'), 
           headerShown: false,
           swipeEnabled: true,
           drawerIcon: ({ color, size }) => (
@@ -143,7 +147,7 @@ export default function MainDrawer() {
         name="Leaderboard" 
         component={LeaderboardScreen} 
         options={{ 
-          title: 'Clasament', 
+          title: t('navigation.screens.leaderboard'), 
           headerShown: true,
           swipeEnabled: true,
           drawerIcon: ({ color, size }) => (
@@ -157,7 +161,7 @@ export default function MainDrawer() {
         name="BadgeCatalog" 
         component={BadgeCatalogScreen} 
         options={{ 
-          title: 'Catalog Realizări', 
+          title: t('navigation.screens.badgeCatalog'), 
           headerShown: true,
           swipeEnabled: true,
           drawerIcon: ({ color, size }) => (
@@ -171,7 +175,7 @@ export default function MainDrawer() {
         name="Map" 
         component={MapScreen} 
         options={{
-          title: 'Harta Facultății',
+          title: t('navigation.screens.map'),
           headerShown: true,
           swipeEnabled: true,
           drawerIcon: ({color, size}) => (
@@ -180,12 +184,24 @@ export default function MainDrawer() {
         }}
       />
 
+      {/* 5.5. Secret Santa (Sezonier) */}
+      <Drawer.Screen
+        name="SecretSanta"
+        component={SecretSantaScreen}
+        options={{
+          title: t('navigation.screens.secretSanta'),
+          headerShown: true,
+          swipeEnabled: true,
+          drawerItemStyle: { height: 0 },
+        }}
+      />
+
       {/* 6. Statistici - Ascuns din listă */}
       <Drawer.Screen 
         name="Statistics" 
         component={StatisticsScreen} 
         options={{ 
-          title: 'Statistici', 
+          title: t('navigation.screens.statistics'), 
           headerShown: true,
           swipeEnabled: true,
           drawerItemStyle: { height: 0 }

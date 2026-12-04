@@ -17,6 +17,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import BadgeSkeleton from '../components/BadgeSkeleton';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import EmptyState from '../../../components/EmptyState';
+import { useTranslation } from '../../../i18n/LanguageContext';
 
 // Helper pentru identificarea badge-urilor secrete / Easter Eggs
 const isSecretBadge = (badge) =>
@@ -41,6 +42,7 @@ export default function BadgeCatalogScreen() {
   const [filterMode, setFilterMode] = useState('all'); // 'all' | 'earned' | 'in_progress'
   
   const { colors, isDark } = useThemeColor();
+  const { t, intlLocale, translateBadge } = useTranslation();
 
   const fetchData = async () => {
     try {
@@ -50,7 +52,7 @@ export default function BadgeCatalogScreen() {
       setMyBadges(myBadgesResponse.data);
     } catch (error) {
       console.error("Eroare la preluarea badge-urilor:", error);
-      Alert.alert("Eroare", "Nu s-au putut încărca realizările.");
+      Alert.alert(t('common.error'), t('badges.loadError'));
     } finally {
       setLoading(false);
     }
@@ -94,15 +96,19 @@ export default function BadgeCatalogScreen() {
         const pctDiff = (b.progress_pct || 0) - (a.progress_pct || 0);
         if (pctDiff !== 0) return pctDiff;
       }
-      return (a.name || '').localeCompare(b.name || '', 'ro');
+      const nameA = translateBadge(a).name || '';
+      const nameB = translateBadge(b).name || '';
+      return nameA.localeCompare(nameB, intlLocale);
     });
-  }, [allBadges, myBadges, filterMode]);
+  }, [allBadges, myBadges, filterMode, translateBadge, intlLocale]);
 
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+  const translatedSelected = selectedBadge ? translateBadge(selectedBadge) : null;
 
   const BadgeGridItem = ({ item }) => {
     const isEarned = item.earned_at;
     const hasProgress = !isEarned && (item.progress_target || 0) > 0;
+    const translated = translateBadge(item);
 
     return (
       <TouchableOpacity 
@@ -124,7 +130,7 @@ export default function BadgeCatalogScreen() {
               color={isEarned ? colors.primary : (isDark ? '#94A3B8' : '#64748B')} 
             />
           </View>
-          <Text style={styles.badgeName} numberOfLines={2}>{item.name}</Text>
+          <Text style={styles.badgeName} numberOfLines={2}>{translated.name}</Text>
         </View>
         
         <View style={styles.badgeBottomContent}>
@@ -132,7 +138,7 @@ export default function BadgeCatalogScreen() {
             <View style={{ alignItems: 'center', gap: 4 }}>
               <View style={styles.earnedTag}>
                 <Ionicons name="checkmark-done" size={12} color="white" />
-                <Text style={styles.earnedTagText}>DEBLOCAT</Text>
+                <Text style={styles.earnedTagText}>{t('badges.unlockedUpper')}</Text>
               </View>
               {!!item.period_label && (
                 <Text style={styles.periodChipText} numberOfLines={1}>
@@ -152,7 +158,7 @@ export default function BadgeCatalogScreen() {
           ) : (
             <View style={styles.lockedTag}>
               <Ionicons name="lock-closed-outline" size={10} color={colors.textSecondary} />
-              <Text style={styles.lockedTagText}>BLOCAT</Text>
+              <Text style={styles.lockedTagText}>{t('badges.lockedUpper')}</Text>
             </View>
           )}
         </View>
@@ -176,13 +182,13 @@ export default function BadgeCatalogScreen() {
         ListHeaderComponent={
           <View>
             <Text style={styles.headerText}>
-              Descoperă realizările pe care le-ai deblocat și ce te mai așteaptă. Atinge oricare realizare pentru detalii complete.
+              {t('badges.catalogIntro')}
             </Text>
             <View style={styles.filterPillsRow}>
               {[
-                { key: 'all', label: 'Toate' },
-                { key: 'earned', label: 'Deblocate' },
-                { key: 'in_progress', label: 'În progres' },
+                { key: 'all', label: t('badges.filterAll') },
+                { key: 'earned', label: t('badges.filterUnlocked') },
+                { key: 'in_progress', label: t('badges.filterInProgress') },
               ].map((f) => {
                 const active = filterMode === f.key;
                 return (
@@ -204,8 +210,8 @@ export default function BadgeCatalogScreen() {
         ListEmptyComponent={
           <EmptyState
             illustration="no_badges"
-            title="Niciun badge în această categorie"
-            subtitle="Participă la activități pentru a debloca primele tale realizări."
+            title={t('badges.emptyFilteredTitle')}
+            subtitle={t('badges.emptyFilteredSub')}
           />
         }
       />
@@ -232,23 +238,23 @@ export default function BadgeCatalogScreen() {
                   />
                 </View>
 
-                <Text style={styles.modalTitle}>{selectedBadge.name}</Text>
+                <Text style={styles.modalTitle}>{translatedSelected.name}</Text>
                 
                 <Text style={styles.modalDescription}>
-                  {selectedBadge.description}
+                  {translatedSelected.description}
                 </Text>
 
                 {selectedBadge.earned_at ? (
                   <>
                     <View style={styles.modalEarnedTag}>
                       <Ionicons name="checkmark-done" size={14} color="white" />
-                      <Text style={styles.modalEarnedTagText}>DEBLOCAT</Text>
+                      <Text style={styles.modalEarnedTagText}>{t('badges.unlockedUpper')}</Text>
                     </View>
                     {!!selectedBadge.period_label && (
                       <View style={styles.modalPeriodBox}>
                         <Ionicons name="calendar-outline" size={14} color="#d97706" />
                         <Text style={styles.modalPeriodText}>
-                          Perioada câștigată: {selectedBadge.period_label}
+                          {t('badges.earnedPeriod', { period: selectedBadge.period_label })}
                         </Text>
                       </View>
                     )}
@@ -256,7 +262,7 @@ export default function BadgeCatalogScreen() {
                 ) : (selectedBadge.progress_target || 0) > 0 ? (
                   <View style={styles.modalProgressBox}>
                     <View style={styles.modalProgressHeader}>
-                      <Text style={styles.modalProgressTitle}>Progres realizare</Text>
+                      <Text style={styles.modalProgressTitle}>{t('badges.progressTitle')}</Text>
                       <Text style={styles.modalProgressValue}>
                         {selectedBadge.progress_current} / {selectedBadge.progress_target} ({selectedBadge.progress_pct}%)
                       </Text>
@@ -268,7 +274,7 @@ export default function BadgeCatalogScreen() {
                 ) : (
                   <View style={styles.modalLockedTag}>
                     <Ionicons name="lock-closed-outline" size={13} color={colors.textSecondary} />
-                    <Text style={styles.modalLockedTagText}>ÎNCĂ NEDEBLOCAT</Text>
+                    <Text style={styles.modalLockedTagText}>{t('badges.notUnlockedYet')}</Text>
                   </View>
                 )}
 
@@ -277,7 +283,7 @@ export default function BadgeCatalogScreen() {
                   onPress={() => setSelectedBadge(null)}
                   activeOpacity={0.8}
                 >
-                  <Text style={styles.modalButtonText}>Închide</Text>
+                  <Text style={styles.modalButtonText}>{t('common.close')}</Text>
                 </TouchableOpacity>
               </>
             )}

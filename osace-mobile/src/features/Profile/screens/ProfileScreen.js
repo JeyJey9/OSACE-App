@@ -21,15 +21,15 @@ import ProfileSkeleton from '../components/ProfileSkeleton';
 import DropdownPicker from '../../../components/DropdownPicker';
 import ThemeSelector from '../../../components/ThemeSelector';
 import { format } from 'date-fns';
-import { ro } from 'date-fns/locale';
 
 // Hook pentru temă
 import { useThemeColor } from '../../../constants/useThemeColor';
 import {
-  ACADEMIC_MONTH_OPTIONS,
+  getAcademicMonthOptions,
   getDefaultAcademicYear,
   buildPeriodQuery,
 } from '../../../constants/periodFilters';
+import { useTranslation } from '../../../i18n/LanguageContext';
 
 const OSACE_MINI_LOGO = require('../../../assets/osace.png');
 
@@ -37,6 +37,7 @@ export default function ProfileScreen() {
   const { user, logout, updateUser } = useAuth();
   const navigation = useNavigation();
   const { colors, isDark } = useThemeColor();
+  const { t, dateLocale } = useTranslation();
 
   const [loading, setLoading] = useState(true);
   const [pastEvents, setPastEvents] = useState([]);
@@ -118,7 +119,7 @@ export default function ProfileScreen() {
             fetchContributions(selectedYear, selectedMonth),
           ]);
         } catch (error) {
-          Alert.alert('Eroare', 'Nu am putut încărca profilul complet.');
+          Alert.alert(t('common.error'), t('profile.loadError'));
         } finally {
           setLoading(false);
         }
@@ -156,38 +157,39 @@ export default function ProfileScreen() {
 
   const displayRole = (role) => {
     switch (role) {
-      case 'admin': return 'Administrator';
-      case 'coordonator': return 'Coordonator';
-      case 'user': return 'Voluntar';
-      default: return 'Utilizator';
+      case 'admin': return t('profile.roles.admin');
+      case 'coordonator': return t('profile.roles.coordonator');
+      case 'user': return t('profile.roles.user');
+      default: return t('profile.roles.default');
     }
   };
 
   const memberSince = user?.created_at
-    ? format(new Date(String(user.created_at).replace(' ', 'T')), 'dd MMMM yyyy', { locale: ro })
+    ? format(new Date(String(user.created_at).replace(' ', 'T')), 'dd MMMM yyyy', { locale: dateLocale })
     : '-';
 
+  const monthOptions = useMemo(() => getAcademicMonthOptions(t), [t]);
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
 
   // --- Acțiuni Cont ---
   const handleLogout = () => {
     Alert.alert(
-      'Deconectare',
-      'Ești sigur că vrei să te deconectezi?',
+      t('profile.logoutTitle'),
+      t('profile.logoutConfirm'),
       [
-        { text: 'Anulează', style: 'cancel' },
-        { text: 'Deconectează-mă', style: 'destructive', onPress: () => logout() },
+        { text: t('common.cancel'), style: 'cancel' },
+        { text: t('profile.logoutConfirmBtn'), style: 'destructive', onPress: () => logout() },
       ]
     );
   };
 
   const handleDeleteAccount = () => {
     Alert.alert(
-      'Confirmă Ștergerea Contului',
-      'Ești absolut sigur că vrei să ștergi contul? Această acțiune este ireversibilă.',
+      t('profile.deleteAccountTitle'),
+      t('profile.deleteAccountConfirm'),
       [
-        { text: 'Anulează', style: 'cancel' },
-        { text: 'Șterge Contul', style: 'destructive', onPress: () => performAccountDeletion() },
+        { text: t('common.cancel'), style: 'cancel' },
+        { text: t('profile.deleteAccountConfirmBtn'), style: 'destructive', onPress: () => performAccountDeletion() },
       ]
     );
   };
@@ -195,11 +197,11 @@ export default function ProfileScreen() {
   const performAccountDeletion = async () => {
     try {
       await api.delete('/api/profile/me');
-      Alert.alert('Cont Șters', 'Contul tău a fost șters cu succes.');
+      Alert.alert(t('profile.accountDeletedTitle'), t('profile.accountDeletedBody'));
       logout();
     } catch (err) {
       console.error('Eroare la ștergerea contului:', err.response?.data || err);
-      Alert.alert('Eroare', 'Nu am putut șterge contul.');
+      Alert.alert(t('common.error'), t('profile.deleteAccountError'));
     }
   };
 
@@ -210,11 +212,11 @@ export default function ProfileScreen() {
       const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (perm.status !== 'granted') {
         Alert.alert(
-          'Permisiune necesară',
-          'Acordă accesul la galerie din Setări pentru a schimba fotografia de profil.',
+          t('profile.permissionRequiredTitle'),
+          t('profile.galleryPermissionBody'),
           [
-            { text: 'Anulează', style: 'cancel' },
-            { text: 'Deschide Setări', onPress: () => Linking.openSettings().catch(() => {}) },
+            { text: t('common.cancel'), style: 'cancel' },
+            { text: t('profile.openSettings'), onPress: () => Linking.openSettings().catch(() => {}) },
           ]
         );
         return;
@@ -257,12 +259,12 @@ export default function ProfileScreen() {
 
       Toast.show({
         type: 'success',
-        text1: 'Succes!',
-        text2: 'Avatarul tău a fost actualizat.',
+        text1: t('profile.successExcl'),
+        text2: t('profile.avatarUpdated'),
       });
     } catch (err) {
       console.error('Eroare la încărcarea avatarului:', err.response?.data || err);
-      Alert.alert('Eroare', 'Nu am putut încărca imaginea.');
+      Alert.alert(t('common.error'), t('profile.avatarUploadError'));
     } finally {
       setAvatarLoading(false);
     }
@@ -274,10 +276,10 @@ export default function ProfileScreen() {
 
   const memberCode = `OSACE-${String(currentUserId || 0).padStart(6, '0')}`;
   const shortPreviewRole = user.role === 'admin'
-    ? 'ADMIN'
+    ? t('profile.wallet.roleAdmin')
     : user.role === 'coordonator'
-      ? 'COORDONATOR'
-      : 'VOLUNTAR';
+      ? t('profile.wallet.roleCoordinator')
+      : t('profile.wallet.roleVolunteer');
   const walletAccentColor = user.role === 'admin'
     ? '#EF4444'
     : user.role === 'coordonator'
@@ -309,7 +311,7 @@ export default function ProfileScreen() {
           </View>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={styles.walletPassTitle} numberOfLines={1} adjustsFontSizeToFit>
-              Legitimație Digitală O.S.A.C.E.
+              {t('profile.wallet.previewTitle')}
             </Text>
             <View style={styles.walletMetaRow}>
               <Text style={styles.walletCodeText} numberOfLines={1} adjustsFontSizeToFit>
@@ -325,7 +327,7 @@ export default function ProfileScreen() {
         </View>
         <View style={styles.walletQrPill}>
           <Ionicons name="qr-code-outline" size={18} color="#38BDF8" />
-          <Text style={styles.walletQrText}>Deschide</Text>
+          <Text style={styles.walletQrText}>{t('profile.wallet.openBtn')}</Text>
         </View>
       </TouchableOpacity>
 
@@ -335,20 +337,20 @@ export default function ProfileScreen() {
           <DropdownPicker
             style={{ flex: 1 }}
             options={[
-              ...availableYears.map((y) => ({ label: `Anul ${y.label}`, value: y.startYear })),
-              ...(availableYears.length > 1 ? [{ label: 'Toate Orele', value: 'all' }] : []),
+              ...availableYears.map((y) => ({ label: t('profile.filters.academicYearOption', { label: y.label }), value: y.startYear })),
+              ...(availableYears.length > 1 ? [{ label: t('profile.filters.allHours'), value: 'all' }] : []),
             ]}
             selectedValue={selectedYear}
             onValueChange={handleYearChange}
-            placeholder="Selectează perioada"
+            placeholder={t('profile.filters.selectPeriod')}
           />
           {selectedYear !== 'all' && (
             <DropdownPicker
               style={{ flex: 1 }}
-              options={ACADEMIC_MONTH_OPTIONS}
+              options={monthOptions}
               selectedValue={selectedMonth}
               onValueChange={setSelectedMonth}
-              placeholder="Luna"
+              placeholder={t('profile.filters.month')}
             />
           )}
         </View>
@@ -356,7 +358,7 @@ export default function ProfileScreen() {
 
       <ProfileStats
         totalHours={profileSummary?.total_hours ?? totalHours}
-        infoTitle="Voluntar din"
+        infoTitle={t('profile.stats.memberSince')}
         infoValue={memberSince}
         rank={profileSummary?.rank ?? null}
         eventsCount={profileSummary?.events_count ?? attendedEvents.length}

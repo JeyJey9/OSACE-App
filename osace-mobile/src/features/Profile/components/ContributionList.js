@@ -2,9 +2,11 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useThemeColor } from '../../../constants/useThemeColor';
+import { useTranslation } from '../../../i18n/LanguageContext';
 
 export default function ContributionList({ contributions }) {
   const { colors, isDark } = useThemeColor();
+  const { t, intlLocale } = useTranslation();
   const styles = createStyles(colors, isDark);
 
   if (!contributions || contributions.length === 0) {
@@ -13,7 +15,7 @@ export default function ContributionList({ contributions }) {
 
   return (
     <View style={styles.container}>
-      <Text style={styles.sectionTitle}>Contribuții Speciale</Text>
+      <Text style={styles.sectionTitle}>{t('profile.contributions.sectionTitle')}</Text>
       
       {contributions.map((item, index) => (
         <View key={item.id} style={styles.card}>
@@ -27,7 +29,7 @@ export default function ContributionList({ contributions }) {
             <View style={styles.headerRow}>
               <Text style={styles.title}>{item.title}</Text>
               <View style={styles.hoursBadge}>
-                <Text style={styles.hoursText}>+{item.awarded_hours}h</Text>
+                <Text style={styles.hoursText}>+{item.awarded_hours}{t('common.hoursShort')}</Text>
               </View>
             </View>
             
@@ -36,7 +38,7 @@ export default function ContributionList({ contributions }) {
             <View style={styles.metaRow}>
               <Ionicons name="calendar-outline" size={14} color={colors.textSecondary} />
               <Text style={styles.dateText} maxFontSizeMultiplier={1}>
-                {new Date(item.created_at.replace(' ', 'T')).toLocaleDateString('ro-RO')}
+                {new Date(item.created_at.replace(' ', 'T')).toLocaleDateString(intlLocale)}
               </Text>
             </View>
           </View>

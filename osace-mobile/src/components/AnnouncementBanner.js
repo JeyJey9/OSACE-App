@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useThemeColor } from '../constants/useThemeColor';
+import { useTranslation } from '../i18n/LanguageContext';
 
 /**
  * AnnouncementBanner component renders an admin-controlled notice banner.
@@ -14,6 +15,7 @@ export default function AnnouncementBanner({
   style,
 }) {
   const { colors, isDark } = useThemeColor();
+  const { t } = useTranslation();
 
   if (!announcement || !announcement.isActive || !announcement.text || !announcement.text.trim()) {
     return null;
@@ -23,7 +25,7 @@ export default function AnnouncementBanner({
   // User requested: ambele bannere (login și news) folosesc aceeași iconiță/emote
   const iconName = 'megaphone';
   const accentColor = isLogin ? (isDark ? '#38bdf8' : '#0284c7') : (isDark ? '#fbbf24' : '#d97706');
-  const defaultTitle = isLogin ? 'INFO VOLUNTARI NOI' : 'ANUNȚ IMPORTANT';
+  const defaultTitle = isLogin ? t('feed.bannerDefaultLogin') : t('feed.bannerDefaultNews');
   const displayTitle = (announcement.title && announcement.title.trim()) || defaultTitle;
 
   const styles = createStyles(colors, isDark, accentColor, isLogin);

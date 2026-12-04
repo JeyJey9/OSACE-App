@@ -11,10 +11,11 @@ import { useAuth } from '../../Auth/AuthContext';
 import api from '../../../services/api';
 import Toast from 'react-native-toast-message';
 import { format } from 'date-fns';
-import { ro } from 'date-fns/locale';
+import { useTranslation } from '../../../i18n/LanguageContext';
 
 export default function StudentVerificationScreen({ navigation }) {
   const { colors, isDark } = useThemeColor();
+  const { t, dateLocale } = useTranslation();
   const { reloadUser } = useAuth();
   const insets = useSafeAreaInsets();
   const [selectedImage, setSelectedImage] = useState(null);
@@ -47,11 +48,11 @@ export default function StudentVerificationScreen({ navigation }) {
       const perm = await ImagePicker.requestCameraPermissionsAsync();
       if (perm.status !== 'granted') {
         Alert.alert(
-          'Permisiune necesară',
-          'Acordă accesul la cameră din Setări.',
+          t('profile.verification.permTitle'),
+          t('profile.verification.cameraPermBody'),
           [
-            { text: 'Anulează', style: 'cancel' },
-            { text: 'Deschide Setări', onPress: () => Linking.openSettings().catch(() => {}) },
+            { text: t('common.cancel'), style: 'cancel' },
+            { text: t('profile.verification.openSettings'), onPress: () => Linking.openSettings().catch(() => {}) },
           ]
         );
         return;
@@ -60,11 +61,11 @@ export default function StudentVerificationScreen({ navigation }) {
       const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (perm.status !== 'granted') {
         Alert.alert(
-          'Permisiune necesară',
-          'Acordă accesul la galerie din Setări.',
+          t('profile.verification.permTitle'),
+          t('profile.verification.galleryPermBody'),
           [
-            { text: 'Anulează', style: 'cancel' },
-            { text: 'Deschide Setări', onPress: () => Linking.openSettings().catch(() => {}) },
+            { text: t('common.cancel'), style: 'cancel' },
+            { text: t('profile.verification.openSettings'), onPress: () => Linking.openSettings().catch(() => {}) },
           ]
         );
         return;
@@ -76,10 +77,10 @@ export default function StudentVerificationScreen({ navigation }) {
     if (!result.canceled && result.assets?.length > 0) setSelectedImage(result.assets[0]);
   };
 
-  const showOptions = () => Alert.alert('Adaugă fotografia', 'Alege sursa', [
-    { text: 'Fă o poză acum', onPress: () => pick('camera') },
-    { text: 'Alege din galerie', onPress: () => pick('gallery') },
-    { text: 'Anulează', style: 'cancel' },
+  const showOptions = () => Alert.alert(t('profile.verification.addPhotoTitle'), t('profile.verification.chooseSource'), [
+    { text: t('profile.verification.takePhoto'), onPress: () => pick('camera') },
+    { text: t('profile.verification.chooseGallery'), onPress: () => pick('gallery') },
+    { text: t('common.cancel'), style: 'cancel' },
   ]);
 
   const handleSubmit = async () => {
@@ -103,10 +104,10 @@ export default function StudentVerificationScreen({ navigation }) {
         timeout: 30000,
       });
       await reloadUser();
-      Toast.show({ type: 'success', text1: 'Cerere trimisă!', text2: 'Vei fi notificat când legitimația ta este verificată.', visibilityTime: 4000 });
+      Toast.show({ type: 'success', text1: t('profile.verification.sentTitle'), text2: t('profile.verification.sentBody'), visibilityTime: 4000 });
       navigation.goBack();
     } catch (err) {
-      Alert.alert('Eroare', err.response?.data?.error || 'A apărut o eroare la trimiterea cererii.');
+      Alert.alert(t('common.error'), err.response?.data?.error || t('profile.verification.submitError'));
     } finally {
       setLoading(false);
     }
@@ -127,8 +128,8 @@ export default function StudentVerificationScreen({ navigation }) {
           <View style={[s.heroIconBox, { backgroundColor: BLUE + '18', borderColor: BLUE + '35' }]}>
             <Ionicons name="shield-checkmark" size={40} color={BLUE} />
           </View>
-          <Text style={s.heroTitle}>Verificare Student</Text>
-          <Text style={s.heroSubtitle}>Încarcă legitimația ta pentru a putea participa la activitățile OSACE.</Text>
+          <Text style={s.heroTitle}>{t('profile.verification.heroTitle')}</Text>
+          <Text style={s.heroSubtitle}>{t('profile.verification.heroSubtitle')}</Text>
         </View>
 
         {rejectionInfo?.reason && (
@@ -136,17 +137,17 @@ export default function StudentVerificationScreen({ navigation }) {
             <View style={s.rejectCardHeader}>
               <View style={s.rejectBadge}>
                 <Ionicons name="alert-circle" size={16} color="#E53E3E" />
-                <Text style={s.rejectBadgeText}>Cerere Respinsă</Text>
+                <Text style={s.rejectBadgeText}>{t('profile.verification.rejectedBadge')}</Text>
               </View>
               {rejectionInfo.reviewedAt ? (
                 <Text style={s.rejectDateText}>
-                  {format(new Date(typeof rejectionInfo.reviewedAt === 'string' ? rejectionInfo.reviewedAt.replace(' ', 'T') : rejectionInfo.reviewedAt), 'dd MMM, HH:mm', { locale: ro })}
+                  {format(new Date(typeof rejectionInfo.reviewedAt === 'string' ? rejectionInfo.reviewedAt.replace(' ', 'T') : rejectionInfo.reviewedAt), 'dd MMM, HH:mm', { locale: dateLocale })}
                 </Text>
               ) : null}
             </View>
 
             <View style={s.rejectReasonBox}>
-              <Text style={s.rejectReasonLabel}>MOTIVUL RESPINGERII</Text>
+              <Text style={s.rejectReasonLabel}>{t('profile.verification.rejectionReasonLabel')}</Text>
               <Text style={s.rejectReasonValue}>{rejectionInfo.reason}</Text>
             </View>
 
@@ -165,7 +166,7 @@ export default function StudentVerificationScreen({ navigation }) {
                   </View>
                 )}
                 <Text style={s.reviewerFootnote}>
-                  Respins de{' '}
+                  {t('profile.verification.rejectedBy')}{' '}
                   <Text style={s.reviewerHandle}>@{rejectionInfo.reviewer}</Text>
                 </Text>
               </View>
@@ -175,17 +176,17 @@ export default function StudentVerificationScreen({ navigation }) {
 
         <View style={[s.infoStrip, { backgroundColor: BLUE + '12', borderColor: BLUE + '30' }]}>
           <Ionicons name="information-circle-outline" size={18} color={BLUE} />
-          <Text style={[s.infoText, { color: BLUE }]}>Fotografia este verificată manual de un administrator. Datele tale sunt confidențiale.</Text>
+          <Text style={[s.infoText, { color: BLUE }]}>{t('profile.verification.manualReviewInfo')}</Text>
         </View>
 
         <View style={s.card}>
-          <Text style={s.sectionLabel}>FOTOGRAFIE LEGITIMAȚIE</Text>
+          <Text style={s.sectionLabel}>{t('profile.verification.photoSectionLabel')}</Text>
           {selectedImage ? (
             <View>
               <Image source={{ uri: selectedImage.uri }} style={s.previewImage} resizeMode="cover" />
               <TouchableOpacity style={[s.changeBtn, { borderColor: BLUE }]} onPress={showOptions}>
                 <Ionicons name="camera-outline" size={16} color={BLUE} />
-                <Text style={[s.changeBtnText, { color: BLUE }]}>Schimbă fotografia</Text>
+                <Text style={[s.changeBtnText, { color: BLUE }]}>{t('profile.verification.changePhoto')}</Text>
               </TouchableOpacity>
             </View>
           ) : (
@@ -193,17 +194,17 @@ export default function StudentVerificationScreen({ navigation }) {
               <View style={[s.pickerIcon, { backgroundColor: BLUE + '15' }]}>
                 <Ionicons name="camera" size={36} color={BLUE} />
               </View>
-              <Text style={s.pickerTitle}>Adaugă fotografia legitimației</Text>
-              <Text style={s.pickerSub}>Asigură-te că numele și CNP-ul sunt vizibile clar</Text>
+              <Text style={s.pickerTitle}>{t('profile.verification.pickerTitle')}</Text>
+              <Text style={s.pickerSub}>{t('profile.verification.pickerSub')}</Text>
               <View style={[s.pickerBadge, { backgroundColor: BLUE }]}>
-                <Text style={s.pickerBadgeText}>Cameră sau Galerie</Text>
+                <Text style={s.pickerBadgeText}>{t('profile.verification.pickerBadge')}</Text>
               </View>
             </TouchableOpacity>
           )}
           {[
-            'Fotografiați față legitimației în lumină bună',
-            'Asigurați-vă că numele și CNP-ul sunt lizibile',
-            'Evitați reflexiile sau umbrele pe document',
+            t('profile.verification.tip1'),
+            t('profile.verification.tip2'),
+            t('profile.verification.tip3'),
           ].map((tip, i) => (
             <View key={i} style={s.tipRow}>
               <Ionicons name="checkmark-circle" size={15} color="#27ae60" />
@@ -216,7 +217,9 @@ export default function StudentVerificationScreen({ navigation }) {
         <View style={s.gdprBanner}>
           <Ionicons name="shield-checkmark" size={20} color="#f39c12" />
           <Text style={s.gdprText}>
-            Conform normelor GDPR privind protecția datelor sensibile (Nume, CNP), fotografia legitimației <Text style={{ fontWeight: '800' }}>va fi ștearsă definitiv și irevocabil de pe serverele noastre</Text> în momentul în care un administrator îți procesează cererea.
+            {t('profile.verification.gdprPrefix')}
+            <Text style={{ fontWeight: '800' }}>{t('profile.verification.gdprBold')}</Text>
+            {t('profile.verification.gdprSuffix')}
           </Text>
         </View>
 
@@ -228,7 +231,9 @@ export default function StudentVerificationScreen({ navigation }) {
             {confirmed && <Ionicons name="checkmark" size={14} color="white" />}
           </View>
           <Text style={s.checkText}>
-            Confirm că <Text style={{ fontWeight: '800', color: colors.textPrimary }}>numele și CNP-ul</Text> din legitimația de student sunt informațiile mele personale și aparțin identității mele reale.
+            {t('profile.verification.confirmPrefix')}
+            <Text style={{ fontWeight: '800', color: colors.textPrimary }}>{t('profile.verification.confirmBold')}</Text>
+            {t('profile.verification.confirmSuffix')}
           </Text>
         </TouchableOpacity>
 
@@ -239,11 +244,11 @@ export default function StudentVerificationScreen({ navigation }) {
           {loading ? <ActivityIndicator color="white" /> : (
             <>
               <Ionicons name="cloud-upload-outline" size={20} color="white" />
-              <Text style={s.submitText}>Trimite pentru verificare</Text>
+              <Text style={s.submitText}>{t('profile.verification.submitBtn')}</Text>
             </>
           )}
         </TouchableOpacity>
-        <Text style={s.footer}>Cererea va fi procesată de echipa administrativă în cel mai scurt timp.</Text>
+        <Text style={s.footer}>{t('profile.verification.footerNote')}</Text>
       </ScrollView>
     </View>
   );

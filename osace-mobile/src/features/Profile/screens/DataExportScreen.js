@@ -12,18 +12,21 @@ import api from '../../../services/api';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { format } from 'date-fns';
-import { ro } from 'date-fns/locale';
+import { ro, enGB } from 'date-fns/locale';
 import { OSACE_LOGO_SRC } from '../../../constants/osaceLogo';
 import { getPresidentName, escapeHtml } from '../../../constants/orgConfig';
 import DropdownPicker from '../../../components/DropdownPicker';
 import { getDefaultAcademicYear } from '../../../constants/periodFilters';
+import { useTranslation, tStatic } from '../../../i18n/LanguageContext';
 
 export default function DataExportScreen() {
   const { colors, isDark } = useThemeColor();
+  const { t, language } = useTranslation();
   const { user } = useAuth();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(false);
+  const [pdfLang, setPdfLang] = useState(language);
   const BLUE = isDark ? '#4A90E2' : '#1566B9';
 
   const defaultYear = useMemo(() => getDefaultAcademicYear(), []);
@@ -107,13 +110,15 @@ export default function DataExportScreen() {
 
   const generatePDF = async () => {
     if (selectedCount === 0) {
-      Alert.alert('Atenție', 'Te rugăm să selectezi cel puțin o secțiune pentru a genera raportul.');
+      Alert.alert(t('common.attention'), t('profile.export.selectAtLeastOne'));
       return;
     }
 
     setLoading(true);
     try {
       const logoSrc = OSACE_LOGO_SRC;
+      const isEnPdf = pdfLang === 'en';
+      const pdfDateLocale = isEnPdf ? enGB : ro;
 
       const yearQuery = selectedYear === 'all' ? 'all' : String(selectedYear);
       const [{ data }, presidentName] = await Promise.all([
@@ -121,8 +126,8 @@ export default function DataExportScreen() {
         getPresidentName(),
       ]);
 
-      const exportDate = format(new Date(String(data.exported_at).replace(' ', 'T')), 'dd.MM.yyyy', { locale: ro });
-      const joinDate = format(new Date(String(data.user.created_at).replace(' ', 'T')), 'dd.MM.yyyy', { locale: ro });
+      const exportDate = format(new Date(String(data.exported_at).replace(' ', 'T')), 'dd.MM.yyyy', { locale: pdfDateLocale });
+      const joinDate = format(new Date(String(data.user.created_at).replace(' ', 'T')), 'dd.MM.yyyy', { locale: pdfDateLocale });
 
       // Filtrare defensivă pe client după anul universitar (01.09.Y -> 01.09.(Y+1)),
       // utilă și înainte ca endpoint-ul de pe VPS să fie actualizat
@@ -146,41 +151,103 @@ export default function DataExportScreen() {
         ...(includeContributions ? filteredContributions : []),
       ].reduce((sum, e) => sum + (parseFloat(e.awarded_hours) || 0), 0);
 
-      const fullName = `${data.user.first_name || ''} ${data.user.last_name || ''}`.trim() || data.user.display_name || 'Voluntar';
+      const fallbackVolunteer = isEnPdf ? 'Volunteer' : 'Voluntar';
+      const fullName = `${data.user.first_name || ''} ${data.user.last_name || ''}`.trim() || data.user.display_name || fallbackVolunteer;
+
+      const pdfHourUnit = isEnPdf ? 'hrs' : 'ore';
+      const enBadgeItems = isEnPdf ? tStatic('badges.items', null, 'en') : null;
 
       // Construim lista de activități ca bullet points (HTML-escaped)
       const attendedEvents = filteredEvents.filter(e => e.confirmation_status === 'attended');
       const eventsBullets = attendedEvents.map(e => {
         const eventDate = e.start_time ? format(new Date(String(e.start_time).replace(' ', 'T')), 'dd.MM.yyyy') : '';
         const hours = parseFloat(e.awarded_hours || 0).toFixed(1);
-        return `<li><strong>${escapeHtml(e.title)}</strong>${e.category ? ` (${escapeHtml(e.category)})` : ''}${eventDate ? ` — ${eventDate}` : ''} — <em>${hours} ore</em></li>`;
+        const catKey = e.category ? `common.categories.${e.category}` : null;
+        const catTranslated = catKey ? tStatic(catKey, null, pdfLang) : '';
+        const catDisplay = catTranslated && catTranslated !== catKey ? catTranslated : e.category;
+        return `<li><strong>${escapeHtml(e.title)}</strong>${catDisplay ? ` (${escapeHtml(catDisplay)})` : ''}${eventDate ? ` — ${eventDate}` : ''} — <em>${hours} ${pdfHourUnit}</em></li>`;
       }).join('\n');
 
       const contribBullets = filteredContributions.map(c => {
         const cDate = format(new Date(String(c.created_at).replace(' ', 'T')), 'dd.MM.yyyy');
         const hours = parseFloat(c.awarded_hours || 0).toFixed(1);
-        return `<li><strong>${escapeHtml(c.title)}</strong>${c.description ? ` — ${escapeHtml(c.description)}` : ''} — ${cDate} — <em>${hours} ore</em></li>`;
+        return `<li><strong>${escapeHtml(c.title)}</strong>${c.description ? ` — ${escapeHtml(c.description)}` : ''} — ${cDate} — <em>${hours} ${pdfHourUnit}</em></li>`;
       }).join('\n');
 
       const badgeBullets = filteredBadges.map(b => {
         const bDate = format(new Date(String(b.earned_at).replace(' ', 'T')), 'dd.MM.yyyy');
-        return `<li><strong>${escapeHtml(b.name)}</strong>${b.description ? ` — ${escapeHtml(b.description)}` : ''} (${bDate})</li>`;
+        const mapped = isEnPdf && b.key && enBadgeItems?.[b.key] ? enBadgeItems[b.key] : null;
+        const bName = mapped?.name || b.name;
+        const bDesc = mapped?.description || b.description;
+        return `<li><strong>${escapeHtml(bName)}</strong>${bDesc ? ` — ${escapeHtml(bDesc)}` : ''} (${bDate})</li>`;
       }).join('\n');
 
-      const profileClause = includeProfile
-        ? `voluntarul <strong>${escapeHtml(fullName)}</strong>${data.user.email ? ` (${escapeHtml(data.user.email)})` : ''}, membru din data de <strong>${joinDate}</strong>,`
-        : `voluntarul înregistrat (ID #${escapeHtml(data.user.id || user?.id || '')}),`;
+      const profileClause = isEnPdf
+        ? (includeProfile
+            ? `volunteer <strong>${escapeHtml(fullName)}</strong>${data.user.email ? ` (${escapeHtml(data.user.email)})` : ''}, member since <strong>${joinDate}</strong>,`
+            : `registered volunteer (ID #${escapeHtml(data.user.id || user?.id || '')}),`)
+        : (includeProfile
+            ? `voluntarul <strong>${escapeHtml(fullName)}</strong>${data.user.email ? ` (${escapeHtml(data.user.email)})` : ''}, membru din data de <strong>${joinDate}</strong>,`
+            : `voluntarul înregistrat (ID #${escapeHtml(data.user.id || user?.id || '')}),`);
 
-      const periodClause = selectedYear === 'all'
-        ? 'în cadrul organizației'
-        : `în anul universitar <strong>${Number(selectedYear)}-${Number(selectedYear) + 1}</strong> (01.09.${Number(selectedYear)} – 31.08.${Number(selectedYear) + 1})`;
+      const periodClause = isEnPdf
+        ? (selectedYear === 'all'
+            ? 'within the organization'
+            : `during the <strong>${Number(selectedYear)}-${Number(selectedYear) + 1}</strong> academic year (01.09.${Number(selectedYear)} – 31.08.${Number(selectedYear) + 1})`)
+        : (selectedYear === 'all'
+            ? 'în cadrul organizației'
+            : `în anul universitar <strong>${Number(selectedYear)}-${Number(selectedYear) + 1}</strong> (01.09.${Number(selectedYear)} – 31.08.${Number(selectedYear) + 1})`);
+
+      const pdfCopy = isEnPdf
+        ? {
+            lang: 'en',
+            pageTitle: 'O.S.A.C.E. Volunteer Certificate',
+            orgTitle: 'STUDENT ORGANIZATION OF AUTOMATION, COMPUTERS AND ELECTRONICS (O.S.A.C.E.)',
+            country: 'DOLJ, ROMANIA',
+            docNr: `No. ________ / ${exportDate}`,
+            city: 'Craiova, Romania',
+            docTitle: 'VOLUNTEER CERTIFICATE',
+            attestationHtml: `This is to certify that the <strong>Student Organization of Automation, Computers and Electronics (O.S.A.C.E.)</strong> confirms ${profileClause} participated ${periodClause} in the following volunteering activities, accumulating a total of <strong>${totalHours.toFixed(1)} volunteer hours</strong>:`,
+            eventsHeader: `Volunteer Activities (${attendedEvents.length})`,
+            contribHeader: `Special Contributions & Projects (${filteredContributions.length})`,
+            badgesHeader: `Achievements & Badges (${filteredBadges.length})`,
+            totalLine: `Total volunteer hours accumulated${selectedYear !== 'all' ? ` (${Number(selectedYear)}-${Number(selectedYear) + 1})` : ''}: <strong>${totalHours.toFixed(1)} hours</strong>`,
+            sigRole: 'President of O.S.A.C.E.,',
+            sigLine: 'Signature & Official Stamp',
+            footerLine1: 'Document automatically generated by the OSACE App &nbsp;·&nbsp; www.osace.ro',
+            footerLine2: 'Tax ID (CUI): 14277339 &nbsp;·&nbsp; B-dul. Decebal Nr. 107, Craiova, Dolj',
+            dialogTitle: selectedYear === 'all'
+              ? 'O.S.A.C.E. Volunteer Certificate'
+              : `O.S.A.C.E. Certificate ${Number(selectedYear)}-${Number(selectedYear) + 1}`,
+          }
+        : {
+            lang: 'ro',
+            pageTitle: 'Adeverință Voluntariat OSACE',
+            orgTitle: 'ORGANIZAȚIA STUDENȚILOR DIN FACULTATEA DE AUTOMATICĂ, CALCULATOARE ȘI ELECTRONICĂ (O.S.A.C.E.)',
+            country: 'DOLJ, ROMÂNIA',
+            docNr: `Nr. ________ / ${exportDate}`,
+            city: 'Craiova, România',
+            docTitle: 'Adeverință Voluntariat',
+            attestationHtml: `Prin prezenta, <strong>Organizația Studenților din Facultatea de Automatică, Calculatoare și Electronică (O.S.A.C.E.)</strong> atestă că ${profileClause} a participat ${periodClause} la următoarele activități de voluntariat, acumulând un total de <strong>${totalHours.toFixed(1)} ore de voluntariat</strong>:`,
+            eventsHeader: `Activități de Voluntariat (${attendedEvents.length})`,
+            contribHeader: `Contribuții Speciale & Proiecte (${filteredContributions.length})`,
+            badgesHeader: `Realizări & Distincții (${filteredBadges.length})`,
+            totalLine: `Total ore de voluntariat acumulate${selectedYear !== 'all' ? ` (${Number(selectedYear)}-${Number(selectedYear) + 1})` : ''}: <strong>${totalHours.toFixed(1)} ore</strong>`,
+            sigRole: 'Președinte O.S.A.C.E.,',
+            sigLine: 'Semnătură și Ștampilă',
+            footerLine1: 'Document generat automat de aplicația OSACE &nbsp;·&nbsp; www.osace.ro',
+            footerLine2: 'CUI: 14277339 &nbsp;·&nbsp; B-dul. Decebal Nr. 107, Craiova, Dolj',
+            dialogTitle: selectedYear === 'all'
+              ? 'Adeverință Voluntariat OSACE'
+              : `Adeverință OSACE ${Number(selectedYear)}-${Number(selectedYear) + 1}`,
+          };
 
       const html = `
 <!DOCTYPE html>
-<html lang="ro">
+<html lang="${pdfCopy.lang}">
 <head>
   <meta charset="UTF-8"/>
-  <title>Adeverință Voluntariat OSACE</title>
+  <title>${pdfCopy.pageTitle}</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
 
@@ -307,7 +374,7 @@ export default function DataExportScreen() {
 <body>
 
   <div class="org-title">
-    ORGANIZAȚIA STUDENȚILOR DIN FACULTATEA DE AUTOMATICĂ, CALCULATOARE ȘI ELECTRONICĂ (O.S.A.C.E.)
+    ${pdfCopy.orgTitle}
   </div>
 
   <table class="header-table">
@@ -315,7 +382,7 @@ export default function DataExportScreen() {
       <td class="col-left">
         B-dul. Decebal Nr. 107<br/>
         CRAIOVA 200440<br/>
-        DOLJ, ROMÂNIA
+        ${pdfCopy.country}
       </td>
       <td class="col-center">
         <img src="${logoSrc}" alt="OSACE Logo" />
@@ -333,55 +400,54 @@ export default function DataExportScreen() {
   <hr class="header-divider-thin"/>
 
   <div class="doc-meta">
-    <div class="doc-nr">Nr. ________ / ${exportDate}</div>
-    <div>Craiova, România</div>
+    <div class="doc-nr">${pdfCopy.docNr}</div>
+    <div>${pdfCopy.city}</div>
   </div>
 
-  <div class="doc-title">Adeverință Voluntariat</div>
+  <div class="doc-title">${pdfCopy.docTitle}</div>
 
   <p class="attestation-text">
-    Prin prezenta, <strong>Organizația Studenților din Facultatea de Automatică, Calculatoare și Electronică (O.S.A.C.E.)</strong> atestă că ${profileClause}
-    a participat ${periodClause} la următoarele activități de voluntariat, acumulând un total de <strong>${totalHours.toFixed(1)} ore de voluntariat</strong>:
+    ${pdfCopy.attestationHtml}
   </p>
 
   ${includeEvents && attendedEvents.length > 0 ? `
-  <div class="section-label">Activități de Voluntariat (${attendedEvents.length})</div>
+  <div class="section-label">${pdfCopy.eventsHeader}</div>
   <ul class="activity-list">
     ${eventsBullets}
   </ul>
   ` : ''}
 
   ${includeContributions && filteredContributions.length > 0 ? `
-  <div class="section-label">Contribuții Speciale & Proiecte (${filteredContributions.length})</div>
+  <div class="section-label">${pdfCopy.contribHeader}</div>
   <ul class="activity-list">
     ${contribBullets}
   </ul>
   ` : ''}
 
   ${includeBadges && filteredBadges.length > 0 ? `
-  <div class="section-label">Realizări & Distincții (${filteredBadges.length})</div>
+  <div class="section-label">${pdfCopy.badgesHeader}</div>
   <ul class="activity-list">
     ${badgeBullets}
   </ul>
   ` : ''}
 
   <div class="total-box">
-    Total ore de voluntariat acumulate${selectedYear !== 'all' ? ` (${Number(selectedYear)}-${Number(selectedYear) + 1})` : ''}: <strong>${totalHours.toFixed(1)} ore</strong>
+    ${pdfCopy.totalLine}
   </div>
 
   ${includeSignature ? `
   <div class="sig-block">
     <div class="sig-inner">
-      <div class="sig-role">Președinte O.S.A.C.E.,</div>
+      <div class="sig-role">${pdfCopy.sigRole}</div>
       <div class="sig-name">${escapeHtml(presidentName)}</div>
-      <div class="sig-line">Semnătură și Ștampilă</div>
+      <div class="sig-line">${pdfCopy.sigLine}</div>
     </div>
   </div>
   ` : ''}
 
   <div class="footer">
-    Document generat automat de aplicația OSACE &nbsp;·&nbsp; www.osace.ro<br/>
-    CUI: 14277339 &nbsp;·&nbsp; B-dul. Decebal Nr. 107, Craiova, Dolj
+    ${pdfCopy.footerLine1}<br/>
+    ${pdfCopy.footerLine2}
   </div>
 
 </body>
@@ -392,17 +458,15 @@ export default function DataExportScreen() {
       if (await Sharing.isAvailableAsync()) {
         await Sharing.shareAsync(uri, {
           mimeType: 'application/pdf',
-          dialogTitle: selectedYear === 'all'
-            ? 'Adeverință Voluntariat OSACE'
-            : `Adeverință OSACE ${Number(selectedYear)}-${Number(selectedYear) + 1}`,
+          dialogTitle: pdfCopy.dialogTitle,
           UTI: 'com.adobe.pdf',
         });
       } else {
-        Alert.alert('Descărcat', `PDF salvat la: ${uri}`);
+        Alert.alert(t('profile.export.downloadedTitle'), t('profile.export.savedAt', { uri }));
       }
     } catch (err) {
       console.error('[DataExport] Eroare:', err);
-      Alert.alert('Eroare', 'Nu am putut genera PDF-ul. Încearcă din nou.');
+      Alert.alert(t('common.error'), t('profile.export.pdfError'));
     } finally {
       setLoading(false);
     }
@@ -414,40 +478,40 @@ export default function DataExportScreen() {
     {
       id: 'profile',
       icon: 'person-outline',
-      title: 'Informații Profil & Cont',
-      desc: 'Nume, email, username, rol și totalul de ore acumulate.',
+      title: t('profile.export.sections.profileTitle'),
+      desc: t('profile.export.sections.profileDesc'),
       state: includeProfile,
       setter: setIncludeProfile,
     },
     {
       id: 'events',
       icon: 'calendar-outline',
-      title: 'Activități de Voluntariat',
-      desc: 'Evenimentele la care ai participat, categorii și ore validate.',
+      title: t('profile.export.sections.eventsTitle'),
+      desc: t('profile.export.sections.eventsDesc'),
       state: includeEvents,
       setter: setIncludeEvents,
     },
     {
       id: 'contributions',
       icon: 'star-outline',
-      title: 'Contribuții Speciale & Task-uri',
-      desc: 'Ore și merite speciale acordate de conducere.',
+      title: t('profile.export.sections.contributionsTitle'),
+      desc: t('profile.export.sections.contributionsDesc'),
       state: includeContributions,
       setter: setIncludeContributions,
     },
     {
       id: 'badges',
       icon: 'ribbon-outline',
-      title: 'Insigne & Badge-uri',
-      desc: 'Toate distincțiile și realizările deblocate în asociație.',
+      title: t('profile.export.sections.badgesTitle'),
+      desc: t('profile.export.sections.badgesDesc'),
       state: includeBadges,
       setter: setIncludeBadges,
     },
     {
       id: 'signature',
       icon: 'shield-checkmark-outline',
-      title: 'Semnătură & Ștampilă Oficială',
-      desc: 'Bloc oficial de autentificare O.S.A.C.E. pentru dosare/adeverințe.',
+      title: t('profile.export.sections.signatureTitle'),
+      desc: t('profile.export.sections.signatureDesc'),
       state: includeSignature,
       setter: setIncludeSignature,
     },
@@ -460,18 +524,55 @@ export default function DataExportScreen() {
         <View style={s.heroIcon}>
           <Ionicons name="document-text" size={40} color={BLUE} />
         </View>
-        <Text style={s.heroTitle}>Exportul Datelor Tale</Text>
+        <Text style={s.heroTitle}>{t('profile.export.heroTitle')}</Text>
         <Text style={s.heroSub}>
-          Personalizează secțiunile pe care dorești să le incluzi în raportul oficial PDF.
+          {t('profile.export.heroSub')}
         </Text>
+      </View>
+
+      {/* Document Language Selector */}
+      <View style={s.card}>
+        <View style={s.cardHeader}>
+          <View>
+            <Text style={s.cardTitle}>{t('profile.export.docLanguageTitle')}</Text>
+            <Text style={s.cardSub}>{t('profile.export.docLanguageSub')}</Text>
+          </View>
+        </View>
+
+        <View style={s.divider} />
+
+        <View style={s.langSegmentRow}>
+          {[
+            { code: 'ro', label: t('profile.export.docLangRo'), flag: '🇷🇴' },
+            { code: 'en', label: t('profile.export.docLangEn'), flag: '🇬🇧' },
+          ].map((opt) => {
+            const active = pdfLang === opt.code;
+            return (
+              <TouchableOpacity
+                key={opt.code}
+                activeOpacity={0.8}
+                onPress={() => setPdfLang(opt.code)}
+                style={[
+                  s.langPill,
+                  active && { backgroundColor: BLUE, borderColor: BLUE },
+                ]}
+              >
+                <Text style={s.langFlag}>{opt.flag}</Text>
+                <Text style={[s.langPillText, active && { color: '#FFFFFF' }]}>
+                  {opt.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
       </View>
 
       {/* Perioadă Raport (An Universitar) */}
       <View style={s.card}>
         <View style={s.cardHeader}>
           <View>
-            <Text style={s.cardTitle}>Perioadă Raport</Text>
-            <Text style={s.cardSub}>Alege anul universitar pentru adeverință</Text>
+            <Text style={s.cardTitle}>{t('profile.export.periodTitle')}</Text>
+            <Text style={s.cardSub}>{t('profile.export.periodSub')}</Text>
           </View>
         </View>
 
@@ -480,20 +581,20 @@ export default function DataExportScreen() {
         <DropdownPicker
           options={[
             ...availableYears.map((y) => ({
-              label: `Anul universitar ${y.label}`,
+              label: t('profile.export.academicYearOption', { label: y.label }),
               value: y.startYear,
             })),
-            { label: 'Toată perioada (Toți anii)', value: 'all' },
+            { label: t('profile.export.allPeriodOption'), value: 'all' },
           ]}
           selectedValue={selectedYear}
           onValueChange={setSelectedYear}
-          placeholder="Selectează perioada"
+          placeholder={t('profile.export.selectPeriodPlaceholder')}
         />
 
         <Text style={s.periodHintText}>
           {selectedYear === 'all'
-            ? 'Interval selectat: De la data înscrierii până în prezent'
-            : `Interval selectat: 01.09.${Number(selectedYear)} – 31.08.${Number(selectedYear) + 1}`}
+            ? t('profile.export.periodHintAll')
+            : t('profile.export.periodHintYear', { start: Number(selectedYear), end: Number(selectedYear) + 1 })}
         </Text>
       </View>
 
@@ -501,16 +602,16 @@ export default function DataExportScreen() {
       <View style={s.card}>
         <View style={s.cardHeader}>
           <View>
-            <Text style={s.cardTitle}>Secțiuni Raport</Text>
-            <Text style={s.cardSub}>{selectedCount} din 5 secțiuni selectate</Text>
+            <Text style={s.cardTitle}>{t('profile.export.sectionsTitle')}</Text>
+            <Text style={s.cardSub}>{t('profile.export.sectionsSelectedCount', { count: selectedCount })}</Text>
           </View>
           <View style={s.quickActions}>
             <TouchableOpacity onPress={() => toggleAll(true)} style={s.quickBtn}>
-              <Text style={s.quickBtnText}>Toate</Text>
+              <Text style={s.quickBtnText}>{t('common.all')}</Text>
             </TouchableOpacity>
             <Text style={{ color: colors.textSecondary, opacity: 0.4 }}>|</Text>
             <TouchableOpacity onPress={() => toggleAll(false)} style={s.quickBtn}>
-              <Text style={s.quickBtnText}>Niciuna</Text>
+              <Text style={s.quickBtnText}>{t('common.none')}</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -547,7 +648,7 @@ export default function DataExportScreen() {
       <View style={s.gdprCard}>
         <Ionicons name="lock-closed-outline" size={20} color="#f39c12" />
         <Text style={s.gdprText}>
-          Documentul este generat securizat pe baza datelor tale active și conține marca temporală oficială O.S.A.C.E.
+          {t('profile.export.gdprNotice')}
         </Text>
       </View>
 
@@ -564,19 +665,19 @@ export default function DataExportScreen() {
         {loading ? (
           <>
             <ActivityIndicator color="white" />
-            <Text style={s.btnText}>Se generează PDF...</Text>
+            <Text style={s.btnText}>{t('profile.export.generatingBtn')}</Text>
           </>
         ) : (
           <>
             <Ionicons name="download-outline" size={22} color="white" />
-            <Text style={s.btnText}>Descarcă Raportul Personalizat</Text>
+            <Text style={s.btnText}>{t('profile.export.downloadBtn')}</Text>
           </>
         )}
       </TouchableOpacity>
 
       <Text style={s.legalNote}>
-        Conform Regulamentului (UE) 2016/679 (RGPD), Art. 15 — Dreptul de acces.{'\n'}
-        Document recunoscut oficial de asociația O.S.A.C.E.
+        {t('profile.export.legalNoteLine1')}{'\n'}
+        {t('profile.export.legalNoteLine2')}
       </Text>
     </ScrollView>
   );
@@ -651,5 +752,30 @@ const createStyles = (colors, isDark, insets, BLUE) => StyleSheet.create({
     color: colors.textSecondary,
     marginTop: 10,
     fontWeight: '600',
+  },
+  langSegmentRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  langPill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : '#f1f5f9',
+    borderWidth: 1,
+    borderColor: isDark ? 'rgba(255,255,255,0.09)' : '#e2e8f0',
+  },
+  langFlag: {
+    fontSize: 16,
+  },
+  langPillText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.textPrimary,
   },
 });

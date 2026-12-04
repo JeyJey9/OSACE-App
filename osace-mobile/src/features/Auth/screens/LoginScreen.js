@@ -19,6 +19,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import { Linking } from 'react-native';
 import AnnouncementBanner from '../../../components/AnnouncementBanner';
+import { useTranslation } from '../../../i18n/LanguageContext';
 
 export default function LoginScreen() {
   const [email, setEmail] = useState('');
@@ -52,13 +53,14 @@ export default function LoginScreen() {
   const navigation = useNavigation();
   const { login } = useAuth();
   const { colors, isDark } = useThemeColor();
+  const { t, language, setLanguage } = useTranslation();
   const insets = useSafeAreaInsets();
 
   const STANDARD_BLUE = isDark ? '#4A90E2' : '#1566B9';
 
   const handleLogin = async () => {
     if (!email || !password) {
-      setError('Te rog completează ambele câmpuri.');
+      setError(t('auth.login.missingFields'));
       return;
     }
     setLoading(true);
@@ -68,7 +70,7 @@ export default function LoginScreen() {
       const { token } = response.data;
       await login(token);
     } catch (err) {
-      setError(err.response?.data?.error || 'Email sau parolă incorectă.');
+      setError(err.response?.data?.error || t('auth.login.invalidCredentials'));
     } finally {
       setLoading(false);
     }
@@ -96,6 +98,27 @@ export default function LoginScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
+          {/* Top-right RO/EN Language Selector */}
+          <View style={styles.langRow}>
+            <View style={styles.langPillGroup}>
+              {['ro', 'en'].map((code) => {
+                const selected = language === code;
+                return (
+                  <TouchableOpacity
+                    key={code}
+                    style={[styles.langPillBtn, selected && { backgroundColor: STANDARD_BLUE }]}
+                    onPress={() => setLanguage(code)}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={[styles.langPillText, selected && { color: '#fff' }]}>
+                      {code.toUpperCase()}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+
           {/* Logo + Title section */}
           <View style={styles.heroSection}>
             <Image
@@ -103,7 +126,7 @@ export default function LoginScreen() {
               style={styles.logo}
             />
             <Text style={styles.appName}>OSACE</Text>
-            <Text style={styles.appTagline}>Platforma Voluntarilor</Text>
+            <Text style={styles.appTagline}>{t('navigation.header.tagline')}</Text>
           </View>
 
           {/* Banner Informativ Admin (pentru cei noi / vizitatori) */}
@@ -118,20 +141,20 @@ export default function LoginScreen() {
 
           {/* Glass Card */}
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Bine ai venit!</Text>
-            <Text style={styles.cardSubtitle}>Autentifică-te pentru a continua</Text>
+            <Text style={styles.cardTitle}>{t('auth.login.welcomeTitle')}</Text>
+            <Text style={styles.cardSubtitle}>{t('auth.login.welcomeSub')}</Text>
 
             {/* Email */}
             <View style={styles.fieldWrapper}>
-              <Text style={styles.fieldLabel}>EMAIL</Text>
+              <Text style={styles.fieldLabel}>{t('auth.login.emailLabel')}</Text>
               <View style={inputStyle('email')}>
                 <Ionicons name="mail-outline" size={18} color={focusedField === 'email' ? STANDARD_BLUE : colors.textSecondary} style={styles.inputIcon} />
                 <TextInput
                   style={styles.input}
-                  placeholder="adresa@email.com"
+                  placeholder={t('auth.login.emailPlaceholder')}
                   placeholderTextColor={colors.textSecondary + '80'}
                   value={email}
-                  onChangeText={(t) => { setEmail(t); setError(null); }}
+                  onChangeText={(tVal) => { setEmail(tVal); setError(null); }}
                   keyboardType="email-address"
                   autoCapitalize="none"
                   editable={!loading}
@@ -143,7 +166,7 @@ export default function LoginScreen() {
 
             {/* Password */}
             <View style={styles.fieldWrapper}>
-              <Text style={styles.fieldLabel}>PAROLĂ</Text>
+              <Text style={styles.fieldLabel}>{t('auth.login.passwordLabel')}</Text>
               <View style={inputStyle('password')}>
                 <Ionicons name="lock-closed-outline" size={18} color={focusedField === 'password' ? STANDARD_BLUE : colors.textSecondary} style={styles.inputIcon} />
                 <TextInput
@@ -151,7 +174,7 @@ export default function LoginScreen() {
                   placeholder="••••••••"
                   placeholderTextColor={colors.textSecondary + '80'}
                   value={password}
-                  onChangeText={(t) => { setPassword(t); setError(null); }}
+                  onChangeText={(tVal) => { setPassword(tVal); setError(null); }}
                   secureTextEntry={!showPassword}
                   editable={!loading}
                   onFocus={() => setFocusedField('password')}
@@ -176,7 +199,7 @@ export default function LoginScreen() {
               onPress={() => !loading && navigation.navigate('ForgotPassword')}
               style={styles.forgotBtn}
             >
-              <Text style={[styles.forgotText, { color: STANDARD_BLUE }]}>Mi-am uitat parola</Text>
+              <Text style={[styles.forgotText, { color: STANDARD_BLUE }]}>{t('auth.login.forgotPassword')}</Text>
             </TouchableOpacity>
 
             {/* Login Button */}
@@ -186,23 +209,23 @@ export default function LoginScreen() {
               </View>
             ) : (
               <TouchableOpacity style={[styles.primaryBtn, { backgroundColor: STANDARD_BLUE, shadowColor: STANDARD_BLUE }]} onPress={handleLogin}>
-                <Text style={styles.primaryBtnText}>Autentificare</Text>
+                <Text style={styles.primaryBtnText}>{t('auth.login.signInBtn')}</Text>
                 <Ionicons name="arrow-forward" size={18} color="white" style={{ marginLeft: 8 }} />
               </TouchableOpacity>
             )}
 
             {/* Register link */}
             <View style={styles.registerRow}>
-              <Text style={styles.registerLabel}>Nu ai cont? </Text>
+              <Text style={styles.registerLabel}>{t('auth.login.noAccount')}</Text>
               <TouchableOpacity onPress={() => !loading && navigation.navigate('Register')}>
-                <Text style={[styles.registerLink, { color: STANDARD_BLUE }]}>Creează unul acum</Text>
+                <Text style={[styles.registerLink, { color: STANDARD_BLUE }]}>{t('auth.login.createNow')}</Text>
               </TouchableOpacity>
             </View>
 
             {/* Divider */}
             <View style={styles.guestDivider}>
               <View style={[styles.guestDividerLine, { backgroundColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.08)' }]} />
-              <Text style={[styles.guestDividerText, { color: colors.textSecondary }]}>SAU</Text>
+              <Text style={[styles.guestDividerText, { color: colors.textSecondary }]}>{t('auth.login.orDivider')}</Text>
               <View style={[styles.guestDividerLine, { backgroundColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.08)' }]} />
             </View>
 
@@ -219,8 +242,8 @@ export default function LoginScreen() {
                 <Ionicons name="map-outline" size={20} color={STANDARD_BLUE} />
               </View>
               <View style={styles.guestMapContent}>
-                <Text style={[styles.guestMapTitle, { color: STANDARD_BLUE }]}>Explorează Harta Facultății</Text>
-                <Text style={[styles.guestMapSubtitle, { color: colors.textSecondary }]}>Navighează fără cont sau autentificare</Text>
+                <Text style={[styles.guestMapTitle, { color: STANDARD_BLUE }]}>{t('auth.login.guestMapTitle')}</Text>
+                <Text style={[styles.guestMapSubtitle, { color: colors.textSecondary }]}>{t('auth.login.guestMapSub')}</Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={STANDARD_BLUE} />
             </TouchableOpacity>
@@ -229,11 +252,11 @@ export default function LoginScreen() {
           {/* Legal footer */}
           <View style={styles.legalFooter}>
             <Text style={styles.legalText}>
-              <Text style={styles.legalLink} onPress={() => Linking.openURL('https://osace.ro/app#privacy-policy')}>Politică de Confidențialitate</Text>
+              <Text style={styles.legalLink} onPress={() => Linking.openURL('https://osace.ro/app#privacy-policy')}>{t('auth.login.privacyLink')}</Text>
               {'  ·  '}
-              <Text style={styles.legalLink} onPress={() => Linking.openURL('https://osace.ro/app#terms&conditions')}>Termeni și Condiții</Text>
+              <Text style={styles.legalLink} onPress={() => Linking.openURL('https://osace.ro/app#terms&conditions')}>{t('auth.login.termsLink')}</Text>
               {'  ·  '}
-              <Text style={styles.legalLink} onPress={() => Linking.openURL('https://osace.ro/app#account-deletion')}>Ștergere Cont</Text>
+              <Text style={styles.legalLink} onPress={() => Linking.openURL('https://osace.ro/app#account-deletion')}>{t('auth.login.deleteAccountLink')}</Text>
             </Text>
           </View>
         </ScrollView>
@@ -278,6 +301,28 @@ const createStyles = (colors, isDark, insets, STANDARD_BLUE) => StyleSheet.creat
   heroSection: {
     alignItems: 'center',
     marginBottom: 32,
+  },
+  langRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    marginBottom: 6,
+  },
+  langPillGroup: {
+    flexDirection: 'row',
+    backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#e2e8f0',
+    borderRadius: 12,
+    padding: 3,
+    gap: 2,
+  },
+  langPillBtn: {
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: 9,
+  },
+  langPillText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: colors.textSecondary,
   },
   logo: {
     width: 80,

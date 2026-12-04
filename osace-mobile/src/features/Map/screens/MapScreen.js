@@ -11,10 +11,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useThemeColor } from '../../../constants/useThemeColor';
+import { useTranslation } from '../../../i18n/LanguageContext';
 import { useAuth } from '../../Auth/AuthContext';
 import InteractiveMap from '../components/InteractiveMap';
-import FloorSelector from '../components/FloorSelector';
-import RoomSearchBar from '../components/RoomSearchBar';
+import FloorSelector, { getFloorLabel } from '../components/FloorSelector';
+import RoomSearchBar, { localizeRoomName } from '../components/RoomSearchBar';
 import RoomDetailsSheet from '../components/RoomDetailsSheet';
 import StairDetailsSheet from '../components/StairDetailsSheet';
 import NavigationBanner from '../components/NavigationBanner';
@@ -23,6 +24,7 @@ import { getRoomById, getRoomByCode } from '../data/buildingData';
 
 const MapScreen = ({ navigation }) => {
   const { colors, isDark } = useThemeColor();
+  const { t, language } = useTranslation();
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
   const [activeFloor, setActiveFloor] = useState('B');
@@ -177,7 +179,7 @@ const MapScreen = ({ navigation }) => {
           floors: result.floors,
           totalDistanceMeters: result.totalDistanceMeters,
           targetRoom: activeRoute.targetRoom,
-          startPoint: { id: 'room-GD04', code: 'GD04', name: 'Intrarea Principală', floor: 'B' },
+          startPoint: { id: 'room-GD04', code: 'GD04', name: t('map.mainEntrance'), floor: 'B' },
         });
         const startFloor = result.floors[0] || 'B';
         if (startFloor !== activeFloor) {
@@ -185,7 +187,7 @@ const MapScreen = ({ navigation }) => {
         }
       }
     }
-  }, [isNavigating, activeRoute, activeFloor]);
+  }, [isNavigating, activeRoute, activeFloor, t]);
 
   // Inversare sens de mers (Schimbă plecarea cu destinația)
   const handleSwapEndpoints = useCallback(() => {
@@ -227,7 +229,7 @@ const MapScreen = ({ navigation }) => {
     const effectiveStartPoint = startPoint || {
       id: 'room-GD04',
       code: 'GD04',
-      name: 'Intrarea Principală',
+      name: t('map.mainEntrance'),
       floor: 'B',
     };
     const startId = startPoint || 'GD04';
@@ -259,11 +261,11 @@ const MapScreen = ({ navigation }) => {
       }, 200);
     } else {
       Alert.alert(
-        'Rută Indisponibilă',
-        `Nu s-a putut calcula un traseu până la sala ${room.code}.`
+        t('map.routing.unavailableTitle'),
+        t('map.routing.unavailableMessage', { code: room.code })
       );
     }
-  }, [isNavigating, activeFloor, startPoint, scheduleFocus]);
+  }, [isNavigating, activeFloor, startPoint, scheduleFocus, t]);
 
   // Oprire navigație din banner
   const handleStopNavigation = useCallback(() => {
@@ -345,7 +347,11 @@ const MapScreen = ({ navigation }) => {
                 <View style={styles.startPointChip}>
                   <Ionicons name="flag" size={14} color="#10b981" style={{ marginRight: 6 }} />
                   <Text style={styles.startPointChipText} numberOfLines={1}>
-                    Plecare: <Text style={{ fontWeight: '700' }}>{startPoint.name || startPoint.code}</Text> ({startPoint.floor === 'B' ? 'Demisol' : startPoint.floor === 'P' ? 'Parter' : 'Etaj ' + startPoint.floor.replace('E', '')})
+                    {t('map.startChip.prefix')}{' '}
+                    <Text style={{ fontWeight: '700' }}>
+                      {startPoint.name ? localizeRoomName(startPoint, language, t) : startPoint.code}
+                    </Text>{' '}
+                    ({getFloorLabel(startPoint.floor, t)})
                   </Text>
                   <TouchableOpacity
                     onPress={handleResetStartPoint}
@@ -375,7 +381,7 @@ const MapScreen = ({ navigation }) => {
                     setDebugTapCoords(null);
                   }}
                   hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                  accessibilityLabel={showDebugGraph ? 'Ascunde debug graf' : 'Afișează debug graf'}
+                  accessibilityLabel={showDebugGraph ? t('map.a11y.hideDebugGraph') : t('map.a11y.showDebugGraph')}
                 >
                   <Ionicons
                     name={showDebugGraph ? 'git-network' : 'git-network-outline'}
@@ -398,7 +404,7 @@ const MapScreen = ({ navigation }) => {
                       }
                     }}
                     hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                    accessibilityLabel={showDebugNodes ? 'Ascunde noduri graf' : 'Afișează noduri graf'}
+                    accessibilityLabel={showDebugNodes ? t('map.a11y.hideDebugNodes') : t('map.a11y.showDebugNodes')}
                   >
                     <Ionicons
                       name={showDebugNodes ? 'eye' : 'eye-off'}
@@ -413,7 +419,7 @@ const MapScreen = ({ navigation }) => {
                   style={styles.floatingControlBtn}
                   onPress={() => setShowWalls((prev) => !prev)}
                   hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                  accessibilityLabel={showWalls ? 'Ascunde pereți' : 'Afișează pereți'}
+                  accessibilityLabel={showWalls ? t('map.a11y.hideWalls') : t('map.a11y.showWalls')}
                 >
                   <Ionicons
                     name={showWalls ? 'grid' : 'grid-outline'}
@@ -427,7 +433,7 @@ const MapScreen = ({ navigation }) => {
                   style={styles.floatingControlBtn}
                   onPress={() => setShowUnderlay((prev) => !prev)}
                   hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                  accessibilityLabel={showUnderlay ? 'Ascunde etaje inferioare' : 'Afișează etaje inferioare'}
+                  accessibilityLabel={showUnderlay ? t('map.a11y.hideUnderlay') : t('map.a11y.showUnderlay')}
                 >
                   <Ionicons
                     name={showUnderlay ? 'layers' : 'layers-outline'}
@@ -443,7 +449,7 @@ const MapScreen = ({ navigation }) => {
               style={styles.floatingControlBtn}
               onPress={() => mapRef.current?.resetView()}
               hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-              accessibilityLabel="Recentrare hartă"
+              accessibilityLabel={t('map.a11y.recenterMap')}
             >
               <Ionicons name="scan-outline" size={20} color={colors.primary} />
             </TouchableOpacity>
@@ -484,7 +490,7 @@ const MapScreen = ({ navigation }) => {
               <View style={styles.debugHeaderRow}>
                 <View style={styles.debugBadge}>
                   <Ionicons name="bug" size={12} color="#ffffff" style={{ marginRight: 4 }} />
-                  <Text style={styles.debugBadgeText}>DEBUG GRAF</Text>
+                  <Text style={styles.debugBadgeText}>{t('map.debug.badge')}</Text>
                 </View>
 
                 {/* Buton Toggle Noduri vs Doar Coordonate */}
@@ -514,7 +520,7 @@ const MapScreen = ({ navigation }) => {
                       { color: showDebugNodes ? '#10b981' : '#f59e0b' },
                     ]}
                   >
-                    {showDebugNodes ? 'Noduri ON' : 'Noduri OFF'}
+                    {showDebugNodes ? t('map.debug.nodesOn') : t('map.debug.nodesOff')}
                   </Text>
                 </TouchableOpacity>
 
@@ -533,29 +539,37 @@ const MapScreen = ({ navigation }) => {
               {selectedDebugNode ? (
                 <View style={styles.debugContent}>
                   <Text style={styles.debugNodeTitle}>
-                    Nod: <Text style={{ color: '#06b6d4', fontWeight: '800' }}>{selectedDebugNode.id}</Text>
+                    {t('map.debug.nodeLabel')}{' '}
+                    <Text style={{ color: '#06b6d4', fontWeight: '800' }}>{selectedDebugNode.id}</Text>
                   </Text>
                   <Text style={styles.debugNodeCoords}>
-                    Coordonate: <Text style={{ fontWeight: '800', color: colors.textPrimary }}>X: {Math.round(selectedDebugNode.x)}, Y: {Math.round(selectedDebugNode.y)}</Text> • Tip: {selectedDebugNode.type}
+                    {t('map.debug.coordsLabel')}{' '}
+                    <Text style={{ fontWeight: '800', color: colors.textPrimary }}>
+                      X: {Math.round(selectedDebugNode.x)}, Y: {Math.round(selectedDebugNode.y)}
+                    </Text>{' '}
+                    • {t('map.debug.typeLabel')} {selectedDebugNode.type}
                   </Text>
                   {selectedDebugNode.roomCode && (
-                    <Text style={styles.debugNodeSub}>Sală asociată: {selectedDebugNode.roomCode}</Text>
+                    <Text style={styles.debugNodeSub}>
+                      {t('map.debug.linkedRoom', { code: selectedDebugNode.roomCode })}
+                    </Text>
                   )}
                 </View>
               ) : debugTapCoords ? (
                 <View style={styles.debugContent}>
                   <Text style={styles.debugNodeTitle}>
-                    Punct Atins pe Hartă:
+                    {t('map.debug.tappedPoint')}
                   </Text>
                   <Text style={styles.debugNodeCoords}>
-                    Coordonate SVG: <Text style={{ fontWeight: '800', color: '#10b981' }}>X: {debugTapCoords.x}, Y: {debugTapCoords.y}</Text>
+                    {t('map.debug.svgCoords')}{' '}
+                    <Text style={{ fontWeight: '800', color: '#10b981' }}>
+                      X: {debugTapCoords.x}, Y: {debugTapCoords.y}
+                    </Text>
                   </Text>
                 </View>
               ) : (
                 <Text style={styles.debugHint}>
-                  {showDebugNodes
-                    ? 'Atinge un nod sau orice punct de pe hartă pentru a afla coordonatele X, Y.'
-                    : 'Nodurile sunt ascunse. Atinge orice punct de pe hartă pentru a afla coordonatele X, Y.'}
+                  {showDebugNodes ? t('map.debug.hintNodesOn') : t('map.debug.hintNodesOff')}
                 </Text>
               )}
             </View>

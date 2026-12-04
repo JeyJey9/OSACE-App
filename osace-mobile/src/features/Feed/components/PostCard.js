@@ -31,21 +31,21 @@ import api from '../../../services/api';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import * as Haptics from 'expo-haptics';
 import { formatDistanceToNowStrict, differenceInHours } from 'date-fns';
-import { ro } from 'date-fns/locale';
+import { useTranslation } from '../../../i18n/LanguageContext';
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
-const formatRelativeDate = (dateString) => {
+const formatRelativeDate = (dateString, dateLocale, t) => {
   const date = new Date(dateString ? dateString.replace(' ', 'T') : new Date());
   const diffHours = differenceInHours(new Date(), date);
 
-  if (diffHours < 1) return 'Acum câteva minute';
+  if (diffHours < 1) return t('feed.justNow');
   if (diffHours < 24) {
-    return formatDistanceToNowStrict(date, { addSuffix: true, locale: ro });
+    return formatDistanceToNowStrict(date, { addSuffix: true, locale: dateLocale });
   }
   if (diffHours < 24 * 7) {
-    // Within the past week: "3 zile în urmă"
-    return formatDistanceToNowStrict(date, { addSuffix: true, locale: ro });
+    // Within the past week
+    return formatDistanceToNowStrict(date, { addSuffix: true, locale: dateLocale });
   }
   // Older: show full date
   const day = date.getDate().toString().padStart(2, '0');
@@ -66,6 +66,7 @@ function PostCard({ item, onPostUpdate, onPostDelete, currentUserRole, isVisible
   const navigation = useNavigation();
   const { width } = useWindowDimensions();
   const { colors, isDark } = useThemeColor();
+  const { t, dateLocale } = useTranslation();
 
   const [isLiked, setIsLiked] = useState(Boolean(item.is_liked_by_me));
   const [likeCount, setLikeCount] = useState(parseInt(item.likes_count, 10) || 0);
@@ -163,24 +164,26 @@ function PostCard({ item, onPostUpdate, onPostDelete, currentUserRole, isVisible
         ? (item.description.length > 100 ? `${item.description.substring(0, 100)}...` : item.description)
         : '';
 
-      const shareMessage = `Uite o noutate din comunitatea de voluntari OSACE:${descriptionSnippet ? `\n\n"${descriptionSnippet}"` : ''} 🚀\n\nDescarcă și tu aplicația OSACE Voluntariat! ➡️ https://osace.ro/app`;
+      const shareMessage = descriptionSnippet
+        ? t('feed.shareMessageWithSnippet', { snippet: descriptionSnippet })
+        : t('feed.shareMessage');
 
       await Share.share({ message: shareMessage });
     } catch (error) {
-      Alert.alert('Eroare', 'Nu s-a putut partaja postarea.');
+      Alert.alert(t('common.error'), t('feed.shareError'));
     }
   };
 
   const handleDelete = () => {
-    Alert.alert('Confirmă Ștergerea', 'Ești sigur că vrei să ștergi această postare?', [
-      { text: 'Anulează', style: 'cancel' },
+    Alert.alert(t('feed.deleteTitle'), t('feed.deleteConfirm'), [
+      { text: t('common.cancel'), style: 'cancel' },
       {
-        text: 'Șterge', style: 'destructive', onPress: async () => {
+        text: t('common.delete'), style: 'destructive', onPress: async () => {
           try {
             await api.delete(`/api/posts/${item.id}`);
             onPostDelete?.(item.id);
           } catch {
-            Alert.alert('Eroare', 'Nu s-a putut șterge postarea.');
+            Alert.alert(t('common.error'), t('feed.deleteError'));
           }
         },
       },
@@ -220,7 +223,7 @@ function PostCard({ item, onPostUpdate, onPostDelete, currentUserRole, isVisible
   const handleOpenInstagram = () => {
     if (igMatch) {
       Linking.openURL(igMatch).catch(() => {
-        Alert.alert('Eroare', 'Nu s-a putut deschide link-ul Instagram.');
+        Alert.alert(t('common.error'), t('feed.instagramOpenError'));
       });
     }
   };
@@ -239,7 +242,7 @@ function PostCard({ item, onPostUpdate, onPostDelete, currentUserRole, isVisible
           </View>
           <View style={styles.headerTextContainer}>
             <Text style={styles.creatorName}>{displayName}</Text>
-            <Text style={styles.timestamp}>{formatRelativeDate(item.created_at)}</Text>
+            <Text style={styles.timestamp}>{formatRelativeDate(item.created_at, dateLocale, t)}</Text>
           </View>
         </View>
 
@@ -383,7 +386,7 @@ function PostCard({ item, onPostUpdate, onPostDelete, currentUserRole, isVisible
       <View style={styles.detailsContainer}>
         {likeCount > 0 && (
           <Text style={styles.likeCount}>
-            {likeCount} {likeCount === 1 ? 'apreciere' : 'aprecieri'}
+            {likeCount} {likeCount === 1 ? t('feed.likeSingular') : t('feed.likePlural')}
           </Text>
         )}
 
@@ -398,7 +401,7 @@ function PostCard({ item, onPostUpdate, onPostDelete, currentUserRole, isVisible
             {isLongText && (
               <TouchableOpacity onPress={() => setIsExpanded((v) => !v)}>
                 <Text style={styles.showMoreButton}>
-                  {isExpanded ? 'Afișează mai puțin' : 'Mai mult'}
+                  {isExpanded ? t('feed.showLess') : t('feed.showMore')}
                 </Text>
               </TouchableOpacity>
             )}
@@ -408,8 +411,8 @@ function PostCard({ item, onPostUpdate, onPostDelete, currentUserRole, isVisible
         <TouchableOpacity onPress={handleGoToComments}>
           <Text style={styles.commentButtonText}>
             {commentCount > 0
-              ? `Vezi toate cele ${commentCount} comentarii`
-              : 'Adaugă un comentariu...'}
+              ? (commentCount === 1 ? t('feed.viewSingleComment') : t('feed.viewComments', { count: commentCount }))
+              : t('feed.addCommentPrompt')}
           </Text>
         </TouchableOpacity>
       </View>

@@ -7,17 +7,18 @@ import FormCard from '../../../../components/forms/FormCard';
 import FormInput from '../../../../components/forms/FormInput';
 import FormButton from '../../../../components/forms/FormButton';
 import { useThemeColor } from '../../../../constants/useThemeColor';
+import { useTranslation } from '../../../../i18n/LanguageContext';
 
-const RULE_TYPES = [
-  { value: 'manual', label: 'Manual (Acordat de Admin)' },
-  { value: 'total_events', label: 'Număr Total Evenimente' },
-  { value: 'total_hours', label: 'Număr Total Ore' },
-  { value: 'category_count', label: 'Nr. Evenimente (sedinta/social/proiect)' },
-  { value: 'category_hours', label: 'Nr. Ore pe Categorie' },
-  { value: 'monthly_events', label: 'Evenimente într-o lună' },
-  { value: 'weekly_hours', label: 'Ore într-o săptămână' },
-  { value: 'perfect_streak', label: 'Evenimente Consecutive (Streak)' },
-  { value: 'evening_events', label: 'Evenimente de Seară' }
+const RULE_TYPE_KEYS = [
+  'manual',
+  'total_events',
+  'total_hours',
+  'category_count',
+  'category_hours',
+  'monthly_events',
+  'weekly_hours',
+  'perfect_streak',
+  'evening_events',
 ];
 
 const PREDEFINED_ICONS = [
@@ -34,6 +35,7 @@ export default function BadgeFormScreen({ route, navigation }) {
   const { badge, onGoBack } = route.params || {};
   const isEditing = !!badge;
   const { colors } = useThemeColor();
+  const { t } = useTranslation();
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -63,11 +65,11 @@ export default function BadgeFormScreen({ route, navigation }) {
 
   const handleSubmit = async () => {
     if (!name || !description || !iconName || !key) {
-      Alert.alert("Eroare", "Câmpurile Nume, Descriere, Iconiță și Cheie sunt obligatorii.");
+      Alert.alert(t('common.error'), t('admin.badges.form.missingFields'));
       return;
     }
     if (ruleType !== 'manual' && !ruleValue) {
-      Alert.alert("Eroare", "Trebuie să introduci o valoare pentru regula selectată.");
+      Alert.alert(t('common.error'), t('admin.badges.form.missingRuleValue'));
       return;
     }
 
@@ -88,11 +90,11 @@ export default function BadgeFormScreen({ route, navigation }) {
       } else {
         await api.post('/api/admin/badges', badgeData);
       }
-      Alert.alert("Succes", `Badge-ul a fost ${isEditing ? 'actualizat' : 'creat'}.`);
+      Alert.alert(t('common.success'), isEditing ? t('admin.badges.form.updatedMsg') : t('admin.badges.form.createdMsg'));
       if (onGoBack) onGoBack();
       navigation.goBack();
     } catch (error) {
-      Alert.alert("Eroare la salvare", error.response?.data?.error || "A apărut o problemă.");
+      Alert.alert(t('admin.badges.form.saveErrorTitle'), error.response?.data?.error || t('admin.badges.form.saveErrorFallback'));
     } finally {
       setLoading(false);
     }
@@ -100,15 +102,15 @@ export default function BadgeFormScreen({ route, navigation }) {
 
   const renderRuleTypeSelector = () => (
     <View style={styles.pickerContainer}>
-      <Text style={styles.label}>Tip Regulă</Text>
+      <Text style={styles.label}>{t('admin.badges.form.ruleTypeLabel')}</Text>
       <View style={styles.buttonGroup}>
-        {RULE_TYPES.map(rt => (
+        {RULE_TYPE_KEYS.map(rtKey => (
           <Text 
-            key={rt.value}
-            style={[styles.typeButton, ruleType === rt.value && styles.typeButtonSelected]}
-            onPress={() => setRuleType(rt.value)}
+            key={rtKey}
+            style={[styles.typeButton, ruleType === rtKey && styles.typeButtonSelected]}
+            onPress={() => setRuleType(rtKey)}
           >
-            {rt.label}
+            {t(`admin.badges.form.ruleOptions.${rtKey}`)}
           </Text>
         ))}
       </View>
@@ -117,7 +119,7 @@ export default function BadgeFormScreen({ route, navigation }) {
 
   const renderIconPicker = () => (
     <View style={styles.iconPickerContainer}>
-      <Text style={styles.label}>Alege o Iconiță</Text>
+      <Text style={styles.label}>{t('admin.badges.form.chooseIconLabel')}</Text>
       <View style={styles.selectedIconDisplay}>
         <Ionicons name={iconName} size={40} color={colors.primary} />
         <Text style={[styles.selectedIconText, { color: colors.textSecondary }]}>{iconName}</Text>
@@ -140,56 +142,56 @@ export default function BadgeFormScreen({ route, navigation }) {
 
   return (
     <FormContainer scrollable={true}>
-      <FormCard title={isEditing ? "Editează Badge" : "Badge Nou"}>
+      <FormCard title={isEditing ? t('admin.badges.form.cardEditTitle') : t('admin.badges.form.cardCreateTitle')}>
         <FormInput
-          label="Nume Badge"
+          label={t('admin.badges.form.nameLabel')}
           value={name}
           onChangeText={setName}
-          placeholder="Ex: Primii Pași"
+          placeholder={t('admin.badges.form.namePlaceholder')}
         />
         <FormInput
-          label="Descriere"
+          label={t('admin.badges.form.descriptionLabel')}
           value={description}
           onChangeText={setDescription}
-          placeholder="Descrierea badge-ului"
+          placeholder={t('admin.badges.form.descriptionPlaceholder')}
           multiline={true}
         />
         
         {renderIconPicker()}
 
         <FormInput
-          label="Cheie Unică (KEY)"
+          label={t('admin.badges.form.keyLabel')}
           value={key}
           onChangeText={setKey}
-          placeholder="ex: FIRST_EVENT"
+          placeholder={t('admin.badges.form.keyPlaceholder')}
           autoCapitalize="none"
           editable={!isEditing}
           style={isEditing && styles.inputDisabled}
         />
         {isEditing && (
-          <Text style={styles.note}>Cheia (KEY) nu poate fi modificată după creare.</Text>
+          <Text style={styles.note}>{t('admin.badges.form.keyImmutableNote')}</Text>
         )}
 
         <View style={styles.divider} />
-        <Text style={styles.sectionTitle}>Reguli Gamification</Text>
+        <Text style={styles.sectionTitle}>{t('admin.badges.form.gamificationTitle')}</Text>
         
         {renderRuleTypeSelector()}
 
         {ruleType !== 'manual' && (
           <FormInput
-            label="Valoare Regulă"
+            label={t('admin.badges.form.ruleValueLabel')}
             value={ruleValue}
             onChangeText={setRuleValue}
-            placeholder={ruleType.includes('category') ? "ex: sedinta:5" : "ex: 50"}
+            placeholder={ruleType.includes('category') ? t('admin.badges.form.ruleValuePlaceholderCategory') : t('admin.badges.form.ruleValuePlaceholderNumber')}
             autoCapitalize="none"
           />
         )}
         {ruleType.includes('category') && (
-          <Text style={styles.note}>Format: categorie:număr (ex: sedinta:5, social:10)</Text>
+          <Text style={styles.note}>{t('admin.badges.form.categoryFormatNote')}</Text>
         )}
 
         <FormButton
-          title={isEditing ? "Actualizează" : "Creează"}
+          title={isEditing ? t('admin.badges.form.submitUpdate') : t('admin.badges.form.submitCreate')}
           iconName={isEditing ? "save-outline" : "add-outline"}
           onPress={handleSubmit}
           loading={loading}

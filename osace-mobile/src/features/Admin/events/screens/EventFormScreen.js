@@ -9,6 +9,7 @@ import FormContainer from '../../../../components/layout/ScreenContainer';
 import FormInput from '../../../../components/forms/FormInput';
 import FormButton from '../../../../components/forms/FormButton';
 import { useThemeColor } from '../../../../constants/useThemeColor';
+import { useTranslation } from '../../../../i18n/LanguageContext';
 import screenCache from '../../../../services/screenCache';
 
 const parseSafeDate = (val) => {
@@ -17,9 +18,9 @@ const parseSafeDate = (val) => {
 };
 
 const CATEGORY_OPTIONS = {
-  sedinta: { label: 'Ședință', icon: 'briefcase', activeColor: '#3498db' },
-  social: { label: 'Social', icon: 'people', activeColor: '#27ae60' },
-  proiect: { label: 'Proiect', icon: 'bulb', activeColor: '#f39c12' },
+  sedinta: { icon: 'briefcase', activeColor: '#3498db' },
+  social: { icon: 'people', activeColor: '#27ae60' },
+  proiect: { icon: 'bulb', activeColor: '#f39c12' },
 };
 
 export default function EventFormScreen() {
@@ -27,6 +28,7 @@ export default function EventFormScreen() {
   const route = useRoute();
   const isFocused = useIsFocused();
   const { colors, isDark } = useThemeColor();
+  const { t, intlLocale } = useTranslation();
 
   const eventToEdit = route.params?.eventToEdit;
   const eventToDuplicate = route.params?.eventToDuplicate;
@@ -47,9 +49,9 @@ export default function EventFormScreen() {
   const [pickerVisible, setPickerVisible] = useState(null); 
 
   useLayoutEffect(() => {
-    let headerTitle = 'Activitate Nouă';
-    if (isEditMode) headerTitle = 'Editează Activitate';
-    if (isDuplicateMode) headerTitle = 'Duplică Activitate';
+    let headerTitle = t('admin.events.form.navCreate');
+    if (isEditMode) headerTitle = t('admin.events.form.navEdit');
+    if (isDuplicateMode) headerTitle = t('admin.events.form.navDuplicate');
 
     navigation.setOptions({
       title: headerTitle,
@@ -63,7 +65,7 @@ export default function EventFormScreen() {
         </TouchableOpacity>
       ),
     });
-  }, [navigation, colors.textPrimary, isEditMode, isDuplicateMode]);
+  }, [navigation, colors.textPrimary, isEditMode, isDuplicateMode, t]);
 
   useEffect(() => { if (!isFocused) setPickerVisible(null); }, [isFocused]);
 
@@ -122,16 +124,16 @@ export default function EventFormScreen() {
 
   const handleSubmit = async () => {
     if (!title.trim() || !description.trim() || !location.trim() || !duration || !category) {
-      Alert.alert('Eroare', 'Toate câmpurile marcate sunt obligatorii.');
+      Alert.alert(t('common.error'), t('admin.events.form.missingFields'));
       return;
     }
     if (endTime <= startTime) {
-      Alert.alert('Eroare', 'Data de sfârșit trebuie să fie după data de început.');
+      Alert.alert(t('common.error'), t('admin.events.form.invalidDates'));
       return;
     }
     const parsedDuration = parseFloat(String(duration).trim().replace(',', '.'));
     if (isNaN(parsedDuration) || parsedDuration <= 0) {
-      Alert.alert('Eroare', 'Durata trebuie să fie un număr pozitiv de ore.');
+      Alert.alert(t('common.error'), t('admin.events.form.invalidDuration'));
       return;
     }
 
@@ -150,13 +152,13 @@ export default function EventFormScreen() {
     try {
       if (isEditMode) {
         await api.put(`/api/events/${eventToEdit.id}`, eventData);
-        Toast.show({ type: 'success', text1: 'Modificat! ✅', text2: 'Modificările au fost salvate.' });
+        Toast.show({ type: 'success', text1: t('admin.events.form.editedToastTitle'), text2: t('admin.events.form.editedToastBody') });
       } else {
         await api.post('/api/events', eventData);
         Toast.show({ 
           type: 'success', 
-          text1: isDuplicateMode ? 'Duplicat! 📋' : 'Creat! 🎉', 
-          text2: isDuplicateMode ? 'Noua activitate a fost duplicată cu succes.' : 'Activitatea a fost publicată.' 
+          text1: isDuplicateMode ? t('admin.events.form.duplicatedToastTitle') : t('admin.events.form.createdToastTitle'), 
+          text2: isDuplicateMode ? t('admin.events.form.duplicatedToastBody') : t('admin.events.form.createdToastBody') 
         });
       }
       screenCache.invalidate('home_events');
@@ -164,7 +166,7 @@ export default function EventFormScreen() {
       navigation.goBack();
     } catch (error) {
       console.error("Eroare salvare event:", error.response?.data);
-      Alert.alert('Eroare', error.response?.data?.error || 'Salvarea a eșuat. Verifică datele.');
+      Alert.alert(t('common.error'), error.response?.data?.error || t('admin.events.form.saveError'));
     } finally {
       setLoading(false);
     }
@@ -172,17 +174,17 @@ export default function EventFormScreen() {
 
   const renderHeroHeader = () => {
     let iconName = "add-circle-outline";
-    let heroTitle = "Creează o Activitate Nouă";
-    let heroSub = "Completează detaliile mai jos pentru a publica activitatea voluntarilor.";
+    let heroTitle = t('admin.events.form.heroCreateTitle');
+    let heroSub = t('admin.events.form.heroCreateSub');
 
     if (isEditMode) {
       iconName = "pencil-outline";
-      heroTitle = "Editează Activitatea";
-      heroSub = "Modifică orele, descrierea sau programul activității existente.";
+      heroTitle = t('admin.events.form.heroEditTitle');
+      heroSub = t('admin.events.form.heroEditSub');
     } else if (isDuplicateMode) {
       iconName = "copy-outline";
-      heroTitle = "Duplică Activitatea";
-      heroSub = "Se creează o copie nouă cu datele pre-completate (+1 zi decalaj).";
+      heroTitle = t('admin.events.form.heroDuplicateTitle');
+      heroSub = t('admin.events.form.heroDuplicateSub');
     }
 
     return (
@@ -200,9 +202,9 @@ export default function EventFormScreen() {
 
   const renderCategorySelector = () => (
     <View style={styles.inputGroup}>
-      <Text style={styles.label}>Categorie Activitate</Text>
+      <Text style={styles.label}>{t('admin.events.form.categoryLabel')}</Text>
       <View style={styles.categoryOptions}>
-        {Object.entries(CATEGORY_OPTIONS).map(([key, { label, icon, activeColor }]) => {
+        {Object.entries(CATEGORY_OPTIONS).map(([key, { icon, activeColor }]) => {
           const isSelected = category === key;
           return (
             <TouchableOpacity
@@ -225,7 +227,7 @@ export default function EventFormScreen() {
               <Text style={[
                 styles.categoryButtonText,
                 { color: isSelected ? activeColor : colors.textSecondary, fontWeight: isSelected ? '800' : '600' }
-              ]}>{label}</Text>
+              ]}>{t(`common.categories.${key}`)}</Text>
             </TouchableOpacity>
           );
         })}
@@ -241,32 +243,32 @@ export default function EventFormScreen() {
       <View style={styles.card}>
         <View style={styles.cardHeaderRow}>
           <Ionicons name="information-circle-outline" size={18} color={colors.primary} />
-          <Text style={styles.cardHeaderTitle}>Informații Generale</Text>
+          <Text style={styles.cardHeaderTitle}>{t('admin.events.form.sectionGeneral')}</Text>
         </View>
 
         <FormInput 
-          label="Titlu Activitate" 
+          label={t('admin.events.form.titleLabel')} 
           value={title} 
           onChangeText={setTitle} 
-          placeholder="Ex: Ecologizare Parc Tineretului" 
+          placeholder={t('admin.events.form.titlePlaceholder')} 
         />
         
         {renderCategorySelector()}
         
         <FormInput 
-          label="Descriere & Obiective" 
+          label={t('admin.events.form.descriptionLabel')} 
           value={description} 
           onChangeText={setDescription} 
-          placeholder="Scrie ce vom face, ce responsabilități au voluntarii..." 
+          placeholder={t('admin.events.form.descriptionPlaceholder')} 
           multiline={true} 
           numberOfLines={4}
         />
         
         <FormInput 
-          label="Locație" 
+          label={t('admin.events.form.locationLabel')} 
           value={location} 
           onChangeText={setLocation} 
-          placeholder="Ex: Corpul S, Sala S01 / Parc Tineretului" 
+          placeholder={t('admin.events.form.locationPlaceholder')} 
         />
       </View>
 
@@ -274,35 +276,35 @@ export default function EventFormScreen() {
       <View style={styles.card}>
         <View style={styles.cardHeaderRow}>
           <Ionicons name="time-outline" size={18} color={colors.primary} />
-          <Text style={styles.cardHeaderTitle}>Program & Durată</Text>
+          <Text style={styles.cardHeaderTitle}>{t('admin.events.form.sectionSchedule')}</Text>
         </View>
 
         <View style={styles.dateRow}>
           <View style={styles.dateCol}>
-            <Text style={styles.label}>Început</Text>
+            <Text style={styles.label}>{t('admin.events.form.startLabel')}</Text>
             <TouchableOpacity onPress={() => setPickerVisible('start')} style={styles.dateButton} activeOpacity={0.7}>
               <Ionicons name="calendar-outline" size={18} color={colors.primary} style={styles.dateIcon} />
               <View>
                 <Text style={styles.dateText}>
-                  {startTime.toLocaleString('ro-RO', { day: '2-digit', month: 'short', year: '2-digit' })}
+                  {startTime.toLocaleString(intlLocale, { day: '2-digit', month: 'short', year: '2-digit' })}
                 </Text>
                 <Text style={styles.timeSubText}>
-                  {startTime.toLocaleString('ro-RO', { hour: '2-digit', minute: '2-digit' })}
+                  {startTime.toLocaleString(intlLocale, { hour: '2-digit', minute: '2-digit' })}
                 </Text>
               </View>
             </TouchableOpacity>
           </View>
           
           <View style={styles.dateCol}>
-            <Text style={styles.label}>Sfârșit</Text>
+            <Text style={styles.label}>{t('admin.events.form.endLabel')}</Text>
             <TouchableOpacity onPress={() => setPickerVisible('end')} style={styles.dateButton} activeOpacity={0.7}>
               <Ionicons name="flag-outline" size={18} color="#e74c3c" style={styles.dateIcon} />
               <View>
                 <Text style={styles.dateText}>
-                  {endTime.toLocaleString('ro-RO', { day: '2-digit', month: 'short', year: '2-digit' })}
+                  {endTime.toLocaleString(intlLocale, { day: '2-digit', month: 'short', year: '2-digit' })}
                 </Text>
                 <Text style={styles.timeSubText}>
-                  {endTime.toLocaleString('ro-RO', { hour: '2-digit', minute: '2-digit' })}
+                  {endTime.toLocaleString(intlLocale, { hour: '2-digit', minute: '2-digit' })}
                 </Text>
               </View>
             </TouchableOpacity>
@@ -310,11 +312,11 @@ export default function EventFormScreen() {
         </View>
 
         <FormInput 
-          label="Durată Calculată (Ore)" 
+          label={t('admin.events.form.durationLabel')} 
           value={duration} 
           onChangeText={setDuration} 
           keyboardType="numeric" 
-          placeholder="Ex: 2" 
+          placeholder={t('admin.events.form.durationPlaceholder')} 
         />
       </View>
 
@@ -323,14 +325,14 @@ export default function EventFormScreen() {
         <View style={styles.card}>
           <View style={styles.cardHeaderRow}>
             <Ionicons name="notifications-outline" size={18} color={colors.primary} />
-            <Text style={styles.cardHeaderTitle}>Notificări</Text>
+            <Text style={styles.cardHeaderTitle}>{t('admin.events.form.sectionNotifications')}</Text>
           </View>
 
           <View style={styles.switchRow}>
             <View style={styles.switchTextContainer}>
-              <Text style={styles.switchTitle}>Notifică Voluntarii</Text>
+              <Text style={styles.switchTitle}>{t('admin.events.form.notifyTitle')}</Text>
               <Text style={styles.switchDescription}>
-                Trimite o notificare push tuturor voluntarilor pentru a-i anunța despre această activitate.
+                {t('admin.events.form.notifyDesc')}
               </Text>
             </View>
             <Switch
@@ -345,7 +347,7 @@ export default function EventFormScreen() {
 
       <View style={styles.buttonWrapper}>
         <FormButton
-          title={isEditMode ? "Salvează Modificările" : isDuplicateMode ? "Duplică & Salvează" : "Creează Activitatea"}
+          title={isEditMode ? t('admin.events.form.submitEdit') : isDuplicateMode ? t('admin.events.form.submitDuplicate') : t('admin.events.form.submitCreate')}
           iconName={isEditMode ? "save-outline" : isDuplicateMode ? "copy-outline" : "add-circle-outline"}
           onPress={handleSubmit}
           loading={loading}

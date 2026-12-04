@@ -7,11 +7,22 @@ export const PATCH_NOTES = [
   {
     version: '3.1.0',
     items: [
+      'Secret Santa O.S.A.C.E.: înscriere, listă de dorințe, extragere anonimă și dezvăluire interactivă (activat sezonier din Admin pentru conturile verificate).',
+      'Sondaje (Polls) direct în pagina de Noutăți: vot unic sau multiplu, rezultate live și notificări opționale.',
+      'Suport complet Română / Engleză: comutare instant din meniu sau Profil, inclusiv export PDF bilingv.',
       'Legitimație Digitală O.S.A.C.E. în stil Google/Apple Wallet direct din Profil, cu cod QR scanabil către profilul public și adaptare automată la orice ecran.',
       'Export Adeverință PDF cu selecție pe an universitar (sau „Toată perioada”) și nume al președintelui configurabil din panoul Admin.',
       'Clasament îmbunătățit: „Voluntarul Lunii” afișează automat câștigătorul ultimei luni încheiate din anul universitar selectat.',
-      'Sincronizare în timp real a rolurilor și permisiunilor fără relogare, sesiune stabilă offline și navigare directă din notificările push.',
-      'Suport complet Dark Mode pentru alerte și mesaje, plus remedieri pe Hartă, Feed, Istoric, Participanți și securitate extinsă.',
+      'Sincronizare în timp real a rolurilor și permisiunilor fără relogare, plus suport complet Dark Mode și remedieri de stabilitate.',
+    ],
+    itemsEn: [
+      'O.S.A.C.E. Secret Santa: registration, wishlist & dislikes, anonymous draw, and interactive reveal (enabled seasonally by Admins for verified accounts).',
+      'NewsFeed Polls: single or multi-choice voting, live results, and optional push notifications.',
+      'Full Romanian & English support: switch languages instantly from the menu or Profile, including bilingual PDF certificates.',
+      'Digital Volunteer Card (Wallet style) right from your Profile, with a scannable QR code to your public profile and responsive sizing on all screens.',
+      'PDF Activity Certificate export with academic year filtering (or "All time") and configurable President name from the Admin panel.',
+      'Improved Leaderboard: "Volunteer of the Month" shows the winner of the latest completed month for the selected academic year.',
+      'Real-time role and permission sync without re-logging, full Dark Mode alert styling, and stability fixes.',
     ],
   },
   {

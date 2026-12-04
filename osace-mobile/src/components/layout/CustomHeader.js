@@ -21,51 +21,40 @@ import { DrawerActions, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import api from '../../services/api';
 import { useTutorial } from '../../features/Tutorial/TutorialContext';
+import { useTranslation } from '../../i18n/LanguageContext';
 
-// Returns a time-appropriate Romanian greeting, cached so it doesn't flicker on tab changes
 let cachedGreeting = null;
 let lastHour = null;
+let lastGreetingLang = null;
 
-const getGreeting = () => {
+const getGreeting = (t, language) => {
   const date = new Date();
   const hour = date.getHours();
   const day = date.getDate();
   const month = date.getMonth() + 1;
 
-  if (cachedGreeting && lastHour === hour) return cachedGreeting;
+  if (cachedGreeting && lastHour === hour && lastGreetingLang === language) return cachedGreeting;
 
   lastHour = hour;
-  let msgs = [];
+  lastGreetingLang = language;
+  let key = 'afternoon';
 
-  if (month === 1 && day === 1) {
-    msgs = ['Un an nou fericit!', 'La mulți ani!', 'This is your year,', 'Time to lock in.'];
-  } else if (month === 3 && day === 8) {
-    msgs = ['La mulți ani de 8 Martie!', 'O primăvară frumoasă!'];
-  } else if (month === 4 && day === 1) {
-    msgs = ['Ziua păcălelilor...'];
-  } else if (month === 12 && day === 25) {
-    msgs = ['Crăciun Fericit!'];
-  } else if (month === 12 && day === 31) {
-    msgs = ['Ultima zi din an!', 'Pregătit de Revelion?'];
-  } else {
-    if (hour >= 0 && hour < 5) {
-      msgs = ['Noapte Albă?', 'E târziu...', 'Încă o cafea?', 'Doomscrolling?'];
-    } else if (hour >= 5 && hour < 9) {
-      msgs = ['Bună dimineața,', 'O zi frumoasă,', 'Spor la cafeluță,'];
-    } else if (hour >= 9 && hour < 12) {
-      msgs = ['Spor la cafeluță,', 'Salut,', 'Hei,', 'Bine ai venit,'];
-    } else if (hour >= 12 && hour < 14) {
-      msgs = ['Pauza de masă?', 'Salut,', 'Capul sus, cade coroana,'];
-    } else if (hour >= 14 && hour < 18) {
-      msgs = ['Salut,', 'Bună,', 'Hei,', 'Bine ai venit,'];
-    } else if (hour >= 18 && hour < 21) {
-      msgs = ['Bună seara,', 'Seară bună,', 'Seară faină,'];
-    } else {
-      msgs = ['Seară faină,', 'Noapte bună,'];
-    }
-  }
+  if (month === 1 && day === 1) key = 'newYear';
+  else if (month === 3 && day === 8) key = 'womensDay';
+  else if (month === 4 && day === 1) key = 'aprilFools';
+  else if (month === 12 && day === 25) key = 'christmas';
+  else if (month === 12 && day === 31) key = 'newYearsEve';
+  else if (hour >= 0 && hour < 5) key = 'lateNight';
+  else if (hour >= 5 && hour < 9) key = 'earlyMorning';
+  else if (hour >= 9 && hour < 12) key = 'morning';
+  else if (hour >= 12 && hour < 14) key = 'noon';
+  else if (hour >= 14 && hour < 18) key = 'afternoon';
+  else if (hour >= 18 && hour < 21) key = 'evening';
+  else key = 'night';
 
-  cachedGreeting = msgs[Math.floor(Math.random() * msgs.length)];
+  const msgs = t(`navigation.header.greetings.${key}`);
+  const list = Array.isArray(msgs) && msgs.length > 0 ? msgs : ['Hello,'];
+  cachedGreeting = list[Math.floor(Math.random() * list.length)];
   return cachedGreeting;
 };
 
@@ -87,6 +76,7 @@ export default function CustomHeader({
   const { user } = useAuth();
   const isGuest = isGuestMode || !user;
   const { colors, isDark } = useThemeColor();
+  const { t, language } = useTranslation();
   const STANDARD_BLUE = colors.primary;
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
@@ -104,16 +94,8 @@ export default function CustomHeader({
 
   const handleSendFeedback = async () => {
     const email = 'developers@osace.ro';
-    const subject = encodeURIComponent('[Feedback Hartă OSACE] Raportare problemă / Sugestie');
-    const body = encodeURIComponent(
-      `Salutare echipei de dezvoltare OSACE,\n\n` +
-      `Doresc să raportez o problemă sau să trimit o sugestie legată de Harta Facultății:\n\n` +
-      `1. Etajul pe care se află problema (Demisol / Parter / Etaj 1 / Etaj 2 / Etaj 3):\n\n` +
-      `2. Sala sau zona exactă (ex: Corp K, Sala K010, Amfiteatru etc.):\n\n` +
-      `3. Descrierea detaliată a problemei întâmpinate (te rugăm să explici cât mai clar posibil):\n\n\n` +
-      `4. Dispozitiv folosit (opțional - ex: iPhone 13, Samsung Galaxy S22 etc.):\n\n` +
-      `Mulțumesc!`
-    );
+    const subject = encodeURIComponent(t('map.feedback.subject'));
+    const body = encodeURIComponent(t('map.feedback.body'));
 
     const mailtoUrl = `mailto:${email}?subject=${subject}&body=${body}`;
 
@@ -123,16 +105,16 @@ export default function CustomHeader({
         await Linking.openURL(mailtoUrl);
       } else {
         Alert.alert(
-          'Feedback Hartă',
-          `Nu s-a putut deschide automat aplicația de email.\n\nTe rugăm să trimiți feedback-ul direct la:\n${email}`,
-          [{ text: 'OK' }]
+          t('map.feedback.alertTitle'),
+          t('map.feedback.noMailBody', { email }),
+          [{ text: t('common.ok') }]
         );
       }
     } catch (err) {
       Alert.alert(
-        'Feedback Hartă',
-        `Ne poți trimite feedback direct la adresa:\n${email}`,
-        [{ text: 'OK' }]
+        t('map.feedback.alertTitle'),
+        t('map.feedback.fallbackMailBody', { email }),
+        [{ text: t('common.ok') }]
       );
     }
   };
@@ -140,10 +122,10 @@ export default function CustomHeader({
   const isAdmin = user?.role === 'admin';
   const isCoordonator = user?.role === 'coordonator';
 
-  let roleText = 'Voluntar';
+  let roleText = t('common.roles.voluntar');
   let roleColor = STANDARD_BLUE;
-  if (isAdmin) { roleText = 'Admin'; roleColor = '#E74C3C'; }
-  else if (isCoordonator) { roleText = 'Coordonator'; roleColor = '#F39C12'; }
+  if (isAdmin) { roleText = t('common.roles.admin'); roleColor = '#E74C3C'; }
+  else if (isCoordonator) { roleText = t('common.roles.coordonator'); roleColor = '#F39C12'; }
 
   // Track network connectivity
   const [isConnected, setIsConnected] = useState(true);
@@ -252,7 +234,7 @@ export default function CustomHeader({
                 <Ionicons name="arrow-back" size={20} color={colors.textPrimary} />
               </TouchableOpacity>
               <Text style={[styles.headerTitleBig, { color: colors.textPrimary, marginLeft: 10 }]}>
-                {title || 'Harta Facultății'}
+                {title || t('navigation.screens.map')}
               </Text>
             </View>
 
@@ -267,7 +249,7 @@ export default function CustomHeader({
                 activeOpacity={0.7}
               >
                 <Ionicons name="mail-outline" size={17} color={STANDARD_BLUE} style={{ marginRight: 6 }} />
-                <Text style={[styles.feedbackBtnText, { color: STANDARD_BLUE }]}>Feedback</Text>
+                <Text style={[styles.feedbackBtnText, { color: STANDARD_BLUE }]}>{t('navigation.header.feedbackBtn')}</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -290,7 +272,7 @@ export default function CustomHeader({
                     }]}
                     activeOpacity={0.7}
                     hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                    accessibilityLabel="Deschide meniul lateral"
+                    accessibilityLabel={t('navigation.header.openDrawerLabel')}
                   >
                     <Ionicons name="menu-outline" size={22} color={colors.textPrimary} />
                   </TouchableOpacity>
@@ -303,11 +285,11 @@ export default function CustomHeader({
                   <View style={styles.greetingRow}>
                     <Ionicons name={getTimeIcon()} size={12} color={roleColor} style={{ marginRight: 5 }} />
                     <Text style={[styles.greetingText, { color: roleColor }]}>
-                      {getGreeting().toUpperCase()}
+                      {getGreeting(t, language).toUpperCase()}
                     </Text>
                   </View>
                   <Text style={[styles.headerTitleBig, { color: colors.textPrimary }]} numberOfLines={1}>
-                    {user?.display_name || user?.first_name || 'Utilizator'}
+                    {user?.display_name || user?.first_name || t('common.userFallback')}
                   </Text>
                   {showRole && (
                     <View style={[styles.roleTag, {

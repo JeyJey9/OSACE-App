@@ -18,9 +18,11 @@ import { useThemeColor } from '../../../constants/useThemeColor';
 import EmptyState from '../../../components/EmptyState';
 
 import { useAuth } from '../../Auth/AuthContext';
+import { useTranslation } from '../../../i18n/LanguageContext';
 
 export default function MyEventsScreen() {
   const navigation = useNavigation();
+  const { t, intlLocale } = useTranslation();
 
   // ─── Cache: date afișate instant la swipe, fără skeleton ───
   const CACHE_KEY = 'my_events';
@@ -34,10 +36,10 @@ export default function MyEventsScreen() {
   const hasLoadedOnce = useRef(cached !== null);
 
   const CATEGORY_TAGS = {
-    sedinta: { label: 'Ședință', color: '#3498db' },
-    social: { label: 'Social', color: '#27ae60' },
-    proiect: { label: 'Proiect', color: '#f39c12' },
-    default: { label: 'Activitate', color: colors.textSecondary }
+    sedinta: { label: t('common.categories.sedinta'), color: '#3498db' },
+    social: { label: t('common.categories.social'), color: '#27ae60' },
+    proiect: { label: t('common.categories.proiect'), color: '#f39c12' },
+    default: { label: t('events.categoryDefault'), color: colors.textSecondary }
   };
 
   const STANDARD_BLUE = colors.primary;
@@ -50,7 +52,7 @@ export default function MyEventsScreen() {
       setMyEvents(response.data);
     } catch (error) {
       console.error("Eroare la preluarea evenimentelor mele:", error);
-      if (!silent) Alert.alert("Eroare", "Nu am putut prelua evenimentele.");
+      if (!silent) Alert.alert(t('common.error'), t('events.myEvents.loadError'));
     } finally {
       setLoading(false);
       hasLoadedOnce.current = true;
@@ -107,10 +109,10 @@ export default function MyEventsScreen() {
             <View style={styles.dateRow}>
               <View style={[styles.dateDot, { backgroundColor: '#2ecc71' }]} />
               {isOngoing ? (
-                <Text style={styles.ongoingText}>În desfășurare</Text>
+                <Text style={styles.ongoingText}>{t('events.myEvents.ongoing')}</Text>
               ) : (
                 <Text style={[styles.eventDetails, { flex: 1 }]} numberOfLines={1} adjustsFontSizeToFit>
-                  {startTime ? startTime.toLocaleString('ro-RO', { dateStyle: 'medium', timeStyle: 'short' }) : 'N/A'}
+                  {startTime ? startTime.toLocaleString(intlLocale, { dateStyle: 'medium', timeStyle: 'short' }) : t('events.na')}
                 </Text>
               )}
             </View>
@@ -118,7 +120,7 @@ export default function MyEventsScreen() {
             <View style={styles.dateRow}>
               <View style={[styles.dateDot, { backgroundColor: '#e74c3c' }]} />
               <Text style={[styles.eventDetails, { flex: 1 }]} numberOfLines={1} adjustsFontSizeToFit>
-                {item.end_time ? new Date(item.end_time.replace(' ', 'T')).toLocaleString('ro-RO', { dateStyle: 'medium', timeStyle: 'short' }) : 'N/A'}
+                {item.end_time ? new Date(item.end_time.replace(' ', 'T')).toLocaleString(intlLocale, { dateStyle: 'medium', timeStyle: 'short' }) : t('events.na')}
               </Text>
             </View>
           </View>
@@ -134,17 +136,17 @@ export default function MyEventsScreen() {
           {isAttended ? (
             <View style={[styles.statusBadge, { backgroundColor: isDark ? 'rgba(46, 204, 113, 0.15)' : '#E8F8F5', borderColor: isDark ? 'rgba(46, 204, 113, 0.3)' : 'rgba(46, 204, 113, 0.2)' }]}>
               <Ionicons name="checkmark-circle" size={16} color="#27ae60" />
-              <Text style={[styles.statusText, { color: '#27ae60' }]}>Prezență Confirmată</Text>
+              <Text style={[styles.statusText, { color: '#27ae60' }]}>{t('events.myEvents.statusAttended')}</Text>
             </View>
           ) : isCheckedIn ? (
             <View style={[styles.statusBadge, { backgroundColor: isDark ? 'rgba(52, 152, 219, 0.15)' : '#EBF5FB', borderColor: isDark ? 'rgba(52, 152, 219, 0.3)' : 'rgba(52, 152, 219, 0.2)' }]}>
               <Ionicons name="time" size={16} color="#3498db" />
-              <Text style={[styles.statusText, { color: '#3498db' }]}>În Sală (Check-in)</Text>
+              <Text style={[styles.statusText, { color: '#3498db' }]}>{t('events.myEvents.statusCheckedIn')}</Text>
             </View>
           ) : (
             <View style={[styles.statusBadge, { backgroundColor: isDark ? 'rgba(243, 156, 18, 0.15)' : '#FEF9E7', borderColor: isDark ? 'rgba(243, 156, 18, 0.3)' : 'rgba(243, 156, 18, 0.2)' }]}>
               <Ionicons name="calendar-outline" size={16} color="#f39c12" />
-              <Text style={[styles.statusText, { color: '#f39c12' }]}>Înscris la activitate</Text>
+              <Text style={[styles.statusText, { color: '#f39c12' }]}>{t('events.myEvents.statusRegistered')}</Text>
             </View>
           )}
         </View>
@@ -176,13 +178,13 @@ export default function MyEventsScreen() {
         }
 
         ListHeaderComponent={() => (
-          <Text style={styles.listHeader}>Activitățile Mele</Text>
+          <Text style={styles.listHeader}>{t('events.myEvents.header')}</Text>
         )}
         ListEmptyComponent={() => (
           <EmptyState
             illustration="no_registered"
-            title="Nicio activitate înregistrată"
-            subtitle="Nu ești înscris la nicio activitate. Explorează evenimentele din tab-ul Activități!"
+            title={t('events.myEvents.emptyTitle')}
+            subtitle={t('events.myEvents.emptySubtitle')}
           />
         )}
       />

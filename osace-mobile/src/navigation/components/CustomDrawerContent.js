@@ -11,21 +11,25 @@ import { useThemeColor } from '../../constants/useThemeColor';
 import ThemeToggleSwitch from '../../components/ThemeToggleSwitch';
 import { APP_VERSION, PATCH_NOTES, LEGACY_PATCH_NOTES } from '../../constants/Version';
 import { useTutorial } from '../../features/Tutorial/TutorialContext';
+import { useTranslation } from '../../i18n/LanguageContext';
+import { useAppConfig } from '../../features/Config/AppConfigContext';
 
 export default function CustomDrawerContent(props) {
   const { user, logout } = useAuth();
   const { colors, isDark, toggleTheme } = useThemeColor();
   const { restart: restartTutorial } = useTutorial() || {};
+  const { t, language, setLanguage } = useTranslation();
+  const { features } = useAppConfig();
 
   const STANDARD_BLUE = isDark ? '#4A90E2' : '#1566B9';
 
   const ROLE_MAP = {
-    admin: { label: 'Admin', color: '#E74C3C' },
-    coordonator: { label: 'Coordonator', color: '#F39C12' },
-    voluntar: { label: 'Voluntar', color: STANDARD_BLUE },
-    user: { label: 'Voluntar', color: STANDARD_BLUE }, // "user" is the raw DB value for regular members
+    admin: { label: t('common.roles.admin'), color: '#E74C3C' },
+    coordonator: { label: t('common.roles.coordonator'), color: '#F39C12' },
+    voluntar: { label: t('common.roles.voluntar'), color: STANDARD_BLUE },
+    user: { label: t('common.roles.voluntar'), color: STANDARD_BLUE },
   };
-  const roleInfo = ROLE_MAP[user?.role] || { label: 'Voluntar', color: STANDARD_BLUE };
+  const roleInfo = ROLE_MAP[user?.role] || { label: t('common.roles.voluntar'), color: STANDARD_BLUE };
 
   const styles = React.useMemo(() => createStyles(colors, isDark, STANDARD_BLUE), [colors, isDark, STANDARD_BLUE]);
 
@@ -213,48 +217,43 @@ export default function CustomDrawerContent(props) {
 
   const handleLogout = () => {
     Alert.alert(
-      "Deconectare",
-      "Ești sigur că vrei să te deconectezi?",
+      t('navigation.drawer.logoutTitle'),
+      t('navigation.drawer.logoutConfirm'),
       [
-        { text: "Anulează", style: "cancel" },
-        { text: "Deconectare", onPress: () => logout(), style: "destructive" }
+        { text: t('common.cancel'), style: "cancel" },
+        { text: t('navigation.drawer.logout'), onPress: () => logout(), style: "destructive" }
       ]
     );
   };
 
   const handleFeedback = (type) => {
-    const isAndroid = Platform.OS === 'android';
     const osInfo = `${Platform.OS} ${Platform.Version}`;
     const email = 'developers@osace.ro';
 
     let subject, body;
 
     if (type === 'bug') {
-      subject = `[BUG V${APP_VERSION}] - Descriere scurtă a problemei`;
+      subject = t('navigation.feedback.bugSubject', { version: APP_VERSION });
       body = [
-        '--- Informații Tehnice (te rugăm să nu ștergi) ---',
-        `Versiune Aplicație: ${APP_VERSION}`,
-        `Sistem de operare: ${osInfo}`,
-        `Utilizator: @${user?.display_name || 'necunoscut'}`,
-        '---------------------------------------------------',
+        '--- Technical Info ---',
+        `App Version: ${APP_VERSION}`,
+        `OS: ${osInfo}`,
+        `User: @${user?.display_name || 'unknown'}`,
+        '----------------------',
         '',
-        'Ce s-a întâmplat:',
-        '[Scrie aici problema întâmpinată...]',
+        language === 'en' ? 'What happened:' : 'Ce s-a întâmplat:',
         '',
-        'Pași pentru reproducere:',
-        '1. Am deschis ecranul...',
-        '2. Am apăsat pe...',
-        '',
-        '(Opțional: Poți atașa capturi de ecran la acest email)',
+        language === 'en' ? 'Steps to reproduce:' : 'Pași pentru reproducere:',
+        '1. ',
+        '2. ',
       ].join('\n');
     } else {
-      subject = `[SUGESTIE V${APP_VERSION}] - Ideea mea pentru OSACE App`;
+      subject = t('navigation.feedback.featureSubject', { version: APP_VERSION });
       body = [
-        'Descrierea ideii / funcționalității dorite:',
-        '[Ce ți-ar plăcea să adăugăm în aplicație?]',
+        language === 'en' ? 'Idea / Feature description:' : 'Descrierea ideii / funcționalității dorite:',
         '',
-        'De ce crezi că ar fi utilă:',
-        '[Cum ar ajuta voluntarii sau asociația?]',
+        language === 'en' ? 'Why it would help:' : 'De ce crezi că ar fi utilă:',
+        '',
       ].join('\n');
     }
 
@@ -265,9 +264,9 @@ export default function CustomDrawerContent(props) {
         Linking.openURL(mailto);
       } else {
         Alert.alert(
-          'Nicio aplicație de email',
-          `Trimite manual un email la ${email}`,
-          [{ text: 'OK' }]
+          t('navigation.feedback.noMailTitle'),
+          t('navigation.feedback.noMailBody', { email }),
+          [{ text: t('common.ok') }]
         );
       }
     });
@@ -326,7 +325,7 @@ export default function CustomDrawerContent(props) {
               </View>
             )}
             <View style={styles.profileInfo}>
-              <Text style={styles.headerName} numberOfLines={1}>{user?.display_name || 'Utilizator'}</Text>
+              <Text style={styles.headerName} numberOfLines={1}>{user?.display_name || t('common.userFallback')}</Text>
               <Text style={styles.headerEmail} numberOfLines={1}>{user?.email}</Text>
               <View style={[styles.roleBadge, { backgroundColor: roleInfo.color + '20', borderColor: roleInfo.color + '40' }]}>
                 <Text style={[styles.roleText, { color: roleInfo.color }]}>{roleInfo.label.toUpperCase()}</Text>
@@ -339,9 +338,42 @@ export default function CustomDrawerContent(props) {
         <View style={styles.themeRow}>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
             <Ionicons name={isDark ? "moon" : "sunny"} size={18} color={colors.textSecondary} />
-            <Text style={styles.themeText}>Aspect Aplicație</Text>
+            <Text style={styles.themeText}>{t('navigation.drawer.appearance')}</Text>
           </View>
           <ThemeToggleSwitch isDark={isDark} onToggle={toggleTheme} colors={colors} />
+        </View>
+
+        {/* Language Toggle Strip */}
+        <View style={[styles.themeRow, { marginTop: 10 }]}>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <Ionicons name="language-outline" size={18} color={colors.textSecondary} />
+            <Text style={styles.themeText}>{t('navigation.drawer.language')}</Text>
+          </View>
+          <View style={styles.langPillGroup}>
+            {['ro', 'en'].map((code) => {
+              const selected = language === code;
+              return (
+                <TouchableOpacity
+                  key={code}
+                  style={[
+                    styles.langPillBtn,
+                    selected && { backgroundColor: STANDARD_BLUE },
+                  ]}
+                  onPress={() => {
+                    try {
+                      Haptics.selectionAsync();
+                    } catch {}
+                    setLanguage(code);
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <Text style={[styles.langPillText, selected && { color: '#fff' }]}>
+                    {code.toUpperCase()}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
         </View>
       </View>
 
@@ -350,29 +382,42 @@ export default function CustomDrawerContent(props) {
 
         {/* Navigare */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>NAVIGARE</Text>
-          <CustomDrawerItem label="Acasă" icon="home" navigateTo="HomeTabs" activeIconColor={colors.primary} />
-          <CustomDrawerItem label="Profilul Meu" icon="person" navigateTo="Profile" activeIconColor={colors.primary} />
+          <Text style={styles.sectionTitle}>{t('navigation.drawer.navigation')}</Text>
+          <CustomDrawerItem label={t('navigation.drawer.home')} icon="home" navigateTo="HomeTabs" activeIconColor={colors.primary} />
+          <CustomDrawerItem label={t('navigation.drawer.profile')} icon="person" navigateTo="Profile" activeIconColor={colors.primary} />
         </View>
 
         {/* Comunitate */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>COMUNITATE</Text>
-          <CustomDrawerItem label="Clasament" icon="trophy" navigateTo="Leaderboard" activeIconColor="#f39c12" />
-          <CustomDrawerItem label="Catalog Realizări" icon="ribbon" navigateTo="BadgeCatalog" activeIconColor="#e74c3c" />
-          <CustomDrawerItem label="Harta Facultății" icon="map" navigateTo="Map" activeIconColor="#27ae60" />
+          <Text style={styles.sectionTitle}>{t('navigation.drawer.community')}</Text>
+          <CustomDrawerItem label={t('navigation.drawer.leaderboard')} icon="trophy" navigateTo="Leaderboard" activeIconColor="#f39c12" />
+          <CustomDrawerItem label={t('navigation.drawer.badges')} icon="ribbon" navigateTo="BadgeCatalog" activeIconColor="#e74c3c" />
+          <CustomDrawerItem label={t('navigation.drawer.map')} icon="map" navigateTo="Map" activeIconColor="#27ae60" />
         </View>
+
+        {/* Sezonier (doar când e activat din Admin) */}
+        {features?.secret_santa_enabled && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>{t('navigation.drawer.seasonal')}</Text>
+            <CustomDrawerItem
+              label={t('navigation.drawer.secretSanta')}
+              icon="gift"
+              navigateTo="SecretSanta"
+              activeIconColor="#dc2626"
+            />
+          </View>
+        )}
 
         {/* Administrare (DOAR PENTRU ADMIN/COORDONATOR) */}
         {(user?.role === 'admin' || user?.role === 'coordonator') && (
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>ADMINISTRARE</Text>
-            <CustomDrawerItem label="Dashboard Statistici" icon="stats-chart" navigateTo="Statistics" activeIconColor="#8e44ad" />
+            <Text style={styles.sectionTitle}>{t('navigation.drawer.administration')}</Text>
+            <CustomDrawerItem label={t('navigation.drawer.statsDashboard')} icon="stats-chart" navigateTo="Statistics" activeIconColor="#8e44ad" />
           </View>
         )}
         {/* Feedback & Asistență */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>ASISTENȚĂ & FEEDBACK</Text>
+          <Text style={styles.sectionTitle}>{t('navigation.drawer.support')}</Text>
           <TouchableOpacity
             style={styles.drawerItem}
             onPress={() => {
@@ -386,7 +431,7 @@ export default function CustomDrawerContent(props) {
             <View style={[styles.iconContainer, { backgroundColor: isDark ? 'rgba(56, 189, 248, 0.15)' : 'rgba(2, 132, 199, 0.1)' }]}>
               <Ionicons name="school-outline" size={20} color={colors.primary} />
             </View>
-            <Text style={styles.drawerItemLabel}>Tutorial aplicație</Text>
+            <Text style={styles.drawerItemLabel}>{t('navigation.drawer.tutorial')}</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -396,7 +441,7 @@ export default function CustomDrawerContent(props) {
             <View style={[styles.iconContainer, { backgroundColor: isDark ? 'rgba(39, 174, 96, 0.15)' : 'rgba(39, 174, 96, 0.1)' }]}>
               <Ionicons name="chatbubble-ellipses-outline" size={20} color="#27ae60" />
             </View>
-            <Text style={styles.drawerItemLabel}>Help 🥹</Text>
+            <Text style={styles.drawerItemLabel}>{t('navigation.drawer.help')}</Text>
           </TouchableOpacity>
         </View>
       </ScrollView>
@@ -418,7 +463,7 @@ export default function CustomDrawerContent(props) {
                 <View style={{ backgroundColor: isDark ? 'rgba(39, 174, 96, 0.2)' : '#DCFCE7', padding: 6, borderRadius: 10 }}>
                   <Ionicons name="chatbubble-ellipses" size={20} color={isDark ? '#4ADE80' : '#16A34A'} />
                 </View>
-                <Text style={styles.feedbackHeaderTitle}>Feedback</Text>
+                <Text style={styles.feedbackHeaderTitle}>{t('navigation.feedback.title')}</Text>
               </View>
               <TouchableOpacity onPress={() => setShowFeedbackMenu(false)} hitSlop={12}>
                 <Ionicons name="close-circle" size={24} color={isDark ? '#71717A' : '#94A3B8'} />
@@ -426,7 +471,7 @@ export default function CustomDrawerContent(props) {
             </View>
 
             <Text style={styles.feedbackSubtitle}>
-              Se va deschide aplicația de email cu un template pregătit.
+              {t('navigation.feedback.subtitle')}
             </Text>
 
             <TouchableOpacity
@@ -438,8 +483,8 @@ export default function CustomDrawerContent(props) {
                 <Ionicons name="bug" size={20} color={isDark ? '#F87171' : '#DC2626'} />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.feedbackBugTitle}>Raportează o problemă</Text>
-                <Text style={styles.feedbackBugDesc}>Erori, crash-uri...</Text>
+                <Text style={styles.feedbackBugTitle}>{t('navigation.feedback.bugTitle')}</Text>
+                <Text style={styles.feedbackBugDesc}>{t('navigation.feedback.bugDesc')}</Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={isDark ? '#FCA5A5' : '#DC2626'} />
             </TouchableOpacity>
@@ -453,8 +498,8 @@ export default function CustomDrawerContent(props) {
                 <Ionicons name="bulb" size={20} color={isDark ? '#60A5FA' : '#2563EB'} />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.feedbackFeatureTitle}>Sugerează o idee</Text>
-                <Text style={styles.feedbackFeatureDesc}>Orice idei sunt bine venite :)</Text>
+                <Text style={styles.feedbackFeatureTitle}>{t('navigation.feedback.featureTitle')}</Text>
+                <Text style={styles.feedbackFeatureDesc}>{t('navigation.feedback.featureDesc')}</Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={isDark ? '#93C5FD' : '#2563EB'} />
             </TouchableOpacity>
@@ -468,7 +513,7 @@ export default function CustomDrawerContent(props) {
           <View style={[styles.iconContainer, { backgroundColor: 'rgba(192, 57, 43, 0.1)' }]}>
             <Ionicons name="log-out" size={20} color="#C0392B" />
           </View>
-          <Text style={styles.logoutText}>Deconectare</Text>
+          <Text style={styles.logoutText}>{t('navigation.drawer.logout')}</Text>
         </TouchableOpacity>
 
         {/* PATCH NOTES TRIGGER */}
@@ -500,10 +545,10 @@ export default function CustomDrawerContent(props) {
               fontWeight: '600',
               letterSpacing: 0.5
             }}>
-              Versiune: V{APP_VERSION}
+              {t('navigation.drawer.versionLabel', { version: APP_VERSION })}
             </Text>
             <View style={{ backgroundColor: STANDARD_BLUE + '20', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
-              <Text style={{ color: STANDARD_BLUE, fontSize: 10, fontWeight: '700' }}>PATCH NOTES</Text>
+              <Text style={{ color: STANDARD_BLUE, fontSize: 10, fontWeight: '700' }}>{t('navigation.drawer.patchNotesPill')}</Text>
             </View>
           </View>
         </TouchableOpacity>
@@ -525,8 +570,8 @@ export default function CustomDrawerContent(props) {
                   <Ionicons name="rocket-outline" size={20} color={STANDARD_BLUE} />
                 </View>
                 <View>
-                  <Text style={styles.modalTitle}>Ce este nou în V{APP_VERSION}</Text>
-                  <Text style={{ fontSize: 11, color: colors.textSecondary }}>Patch Notes & Schimbări Recente</Text>
+                  <Text style={styles.modalTitle}>{t('navigation.drawer.whatsNewTitle', { version: APP_VERSION })}</Text>
+                  <Text style={{ fontSize: 11, color: colors.textSecondary }}>{t('navigation.drawer.whatsNewSub')}</Text>
                 </View>
               </View>
               <TouchableOpacity onPress={() => setShowDevNotes(false)} hitSlop={10}>
@@ -570,10 +615,10 @@ export default function CustomDrawerContent(props) {
                           style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 12 }}
                         >
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                            <Text style={{ fontSize: 14, fontWeight: '700', color: STANDARD_BLUE }}>Versiunea {patch.version}</Text>
+                            <Text style={{ fontSize: 14, fontWeight: '700', color: STANDARD_BLUE }}>{t('navigation.drawer.versionNumber', { version: patch.version })}</Text>
                             {pIdx === 0 && (
                               <View style={{ backgroundColor: '#10B98120', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 }}>
-                                <Text style={{ color: '#10B981', fontSize: 9, fontWeight: '800' }}>CURENTĂ</Text>
+                                <Text style={{ color: '#10B981', fontSize: 9, fontWeight: '800' }}>{t('navigation.drawer.currentBadge')}</Text>
                               </View>
                             )}
                           </View>
@@ -586,7 +631,7 @@ export default function CustomDrawerContent(props) {
 
                         {isExpanded && (
                           <View style={{ paddingHorizontal: 12, paddingBottom: 12, paddingTop: 2 }}>
-                            {patch.items.map((item, iIdx) => (
+                            {(language === 'en' && patch.itemsEn ? patch.itemsEn : patch.items).map((item, iIdx) => (
                               <Text key={iIdx} style={{ fontSize: 12, color: colors.textSecondary, lineHeight: 18, marginBottom: 4 }}>
                                 • {item}
                               </Text>
@@ -684,7 +729,7 @@ export default function CustomDrawerContent(props) {
                         <Text style={styles.minecraftTitle}>🧍 </Text>
                       </Text>
                       <Text style={styles.minecraftSubtitle} numberOfLines={1}>
-                        Patch notes mai vechi de V2.3
+                        {t('navigation.drawer.olderNotesSub')}
                       </Text>
                     </View>
 
@@ -700,7 +745,7 @@ export default function CustomDrawerContent(props) {
                               activeOpacity={0.7}
                             >
                               <Text style={styles.minecraftVersionText}>
-                                Versiunea {patch.version}
+                                {t('navigation.drawer.versionNumber', { version: patch.version })}
                               </Text>
                               <Ionicons
                                 name={isExpanded ? "chevron-up" : "chevron-down"}
@@ -818,6 +863,23 @@ const createStyles = (colors, isDark, STANDARD_BLUE) => StyleSheet.create({
     marginLeft: 8,
     fontSize: 13,
     fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  langPillGroup: {
+    flexDirection: 'row',
+    backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#e2e8f0',
+    borderRadius: 10,
+    padding: 2,
+    gap: 2,
+  },
+  langPillBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  langPillText: {
+    fontSize: 11,
+    fontWeight: '800',
     color: colors.textSecondary,
   },
   scrollContainer: {

@@ -18,6 +18,7 @@ import Toast from 'react-native-toast-message';
 // ▼▼▼ NOU: Importăm insets și temă ▼▼▼
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useThemeColor } from '../../../constants/useThemeColor';
+import { useTranslation } from '../../../i18n/LanguageContext';
 
 export default function ForgotPasswordScreen({ navigation }) {
   const [email, setEmail] = useState('');
@@ -26,6 +27,7 @@ export default function ForgotPasswordScreen({ navigation }) {
 
   // ▼▼▼ NOU: Preluăm culorile și insets ▼▼▼
   const { colors, isDark } = useThemeColor();
+  const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   
   // Generăm stilurile dinamic
@@ -39,7 +41,7 @@ export default function ForgotPasswordScreen({ navigation }) {
 
   const handleRequestReset = async () => {
     if (!email || email.trim() === '') {
-      Alert.alert('Eroare', 'Te rugăm să introduci o adresă de email.');
+      Alert.alert(t('common.error'), t('auth.forgotPassword.emptyEmail'));
       return;
     }
     
@@ -50,14 +52,14 @@ export default function ForgotPasswordScreen({ navigation }) {
       setIsSent(true); 
       Toast.show({
         type: 'success',
-        text1: 'Verifică Email-ul',
+        text1: t('auth.forgotPassword.checkEmailToast'),
         text2: response.data.message
       });
 
       navigation.navigate('ResetPassword', { email: email.trim() });
     } catch (error) {
       console.error("Eroare la cererea de resetare:", error.response?.data);
-      Alert.alert('Eroare', 'A apărut o problemă. Te rugăm să încerci mai târziu.');
+      Alert.alert(t('common.error'), t('auth.forgotPassword.errGeneric'));
     } finally {
       setLoading(false);
     }
@@ -71,16 +73,16 @@ export default function ForgotPasswordScreen({ navigation }) {
         style={styles.content}
       >
         <Ionicons name="lock-closed-outline" size={60} color={colors.primary} style={styles.icon} />
-        <Text style={styles.title}>Ți-ai uitat parola?</Text>
+        <Text style={styles.title}>{t('auth.forgotPassword.title')}</Text>
         <Text style={styles.subtitle}>
-          Nicio problemă. Introdu adresa ta de email și îți vom trimite un cod de 6 cifre pentru a o reseta.
+          {t('auth.forgotPassword.subtitle')}
         </Text>
 
         <TextInput
           style={styles.input}
           value={email}
           onChangeText={setEmail}
-          placeholder="email@exemplu.com"
+          placeholder={t('auth.forgotPassword.emailPlaceholder')}
           keyboardType="email-address"
           autoCapitalize="none"
           textContentType="emailAddress"
@@ -97,7 +99,7 @@ export default function ForgotPasswordScreen({ navigation }) {
             <ActivityIndicator color="white" />
           ) : (
             <Text style={styles.buttonText}>
-              {isSent ? 'Cod Trimis!' : 'Trimite Codul'}
+              {isSent ? t('auth.forgotPassword.sentBtn') : t('auth.forgotPassword.sendBtn')}
             </Text>
           )}
         </TouchableOpacity>
@@ -106,7 +108,7 @@ export default function ForgotPasswordScreen({ navigation }) {
           style={styles.backButton} 
           onPress={() => navigation.goBack()}
         >
-          <Text style={styles.backButtonText}>Înapoi la Autentificare</Text>
+          <Text style={styles.backButtonText}>{t('auth.forgotPassword.backBtn')}</Text>
         </TouchableOpacity>
         
       </KeyboardAvoidingView>

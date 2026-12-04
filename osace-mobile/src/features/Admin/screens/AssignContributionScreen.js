@@ -20,6 +20,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import Toast from 'react-native-toast-message';
 import ScreenContainer from '../../../components/layout/ScreenContainer';
 import { useThemeColor } from '../../../constants/useThemeColor';
+import { useTranslation } from '../../../i18n/LanguageContext';
 
 export default function AssignContributionScreen() {
   const [users, setUsers] = useState([]);
@@ -39,6 +40,7 @@ export default function AssignContributionScreen() {
 
   const navigation = useNavigation();
   const { colors, isDark } = useThemeColor();
+  const { t, intlLocale } = useTranslation();
   const { width, height, fontScale } = useWindowDimensions();
 
   const isCompact = height < 720;
@@ -69,7 +71,7 @@ export default function AssignContributionScreen() {
       setEvents(eventsRes.data || []);
     } catch (error) {
       console.error("Eroare la preluare date contributie:", error);
-      Toast.show({ type: 'error', text1: 'Eroare la încărcarea datelor.' });
+      Toast.show({ type: 'error', text1: t('admin.contributions.assign.loadError') });
     } finally {
       setLoading(false);
     }
@@ -80,15 +82,15 @@ export default function AssignContributionScreen() {
   const handleSubmit = async () => {
     const numericHours = parseFloat(hoursToGrant.replace(',', '.'));
     if (selectedUserIds.length === 0) {
-      Alert.alert('Eroare', 'Selectează cel puțin un voluntar.');
+      Alert.alert(t('common.error'), t('admin.contributions.assign.selectVolunteerError'));
       return;
     }
     if (!title.trim() || !description.trim()) {
-      Alert.alert('Eroare', 'Introdu titlul și descrierea contribuției.');
+      Alert.alert(t('common.error'), t('admin.contributions.assign.missingDetailsError'));
       return;
     }
     if (isNaN(numericHours) || numericHours <= 0) {
-      Alert.alert('Eroare', 'Introdu un număr valid de ore.');
+      Alert.alert(t('common.error'), t('admin.contributions.assign.invalidHoursError'));
       return;
     }
 
@@ -101,11 +103,11 @@ export default function AssignContributionScreen() {
         awarded_hours: numericHours,
         event_id: selectedEvent ? selectedEvent.id : null
       });
-      Toast.show({ type: 'success', text1: 'Cereri trimise!', text2: 'Așteaptă aprobarea unui admin.' });
+      Toast.show({ type: 'success', text1: t('admin.contributions.assign.sentTitle'), text2: t('admin.contributions.assign.sentSub') });
       navigation.goBack();
     } catch (error) {
       console.error(error.response?.data || error);
-      Alert.alert('Eroare', error.response?.data?.error || 'Nu am putut trimite cererile.');
+      Alert.alert(t('common.error'), error.response?.data?.error || t('admin.contributions.assign.sendError'));
     } finally {
       setSubmitLoading(false);
     }
@@ -173,7 +175,7 @@ export default function AssignContributionScreen() {
             {item.role && item.role !== 'user' && (
               <View style={[styles.miniRoleBadge, { backgroundColor: item.role === 'admin' ? '#fdf2f1' : '#eafaf1' }]}>
                 <Text style={{ fontSize: 10, fontWeight: '700', color: item.role === 'admin' ? '#c0392b' : '#27ae60' }}>
-                  {item.role === 'admin' ? 'Admin' : 'Coordonator'}
+                  {item.role === 'admin' ? t('common.roles.admin') : t('common.roles.coordonator')}
                 </Text>
               </View>
             )}
@@ -193,10 +195,10 @@ export default function AssignContributionScreen() {
           {/* HEADER */}
           <View style={styles.headerInfo}>
             <Text style={styles.headerTitle} maxFontSizeMultiplier={1.3}>
-              Cerere Contribuție Specială
+              {t('admin.contributions.assign.headerTitle')}
             </Text>
             <Text style={styles.headerSubtitle} maxFontSizeMultiplier={1.3}>
-              Alege voluntarii și detaliile activității deosebite (ex: Design Poster, Logistică, IT etc.).
+              {t('admin.contributions.assign.headerSubtitle')}
             </Text>
           </View>
 
@@ -204,11 +206,11 @@ export default function AssignContributionScreen() {
           <View style={styles.sectionCard}>
             <View style={styles.sectionHeaderRow}>
               <Text style={styles.sectionTitle} maxFontSizeMultiplier={1.3}>
-                Voluntari Vizați
+                {t('admin.contributions.assign.targetVolunteers')}
               </Text>
               <View style={[styles.badgeCount, { backgroundColor: selectedUserIds.length > 0 ? colors.primary + '20' : colors.border }]}>
                 <Text style={[styles.badgeCountText, { color: selectedUserIds.length > 0 ? colors.primary : colors.textSecondary }]} maxFontSizeMultiplier={1.2}>
-                  {selectedUserIds.length} selectați
+                  {t('admin.contributions.assign.selectedCount', { count: selectedUserIds.length })}
                 </Text>
               </View>
             </View>
@@ -222,7 +224,7 @@ export default function AssignContributionScreen() {
               <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
                 <Ionicons name="people-outline" size={22} color={colors.primary} style={{ marginRight: 10 }} />
                 <Text style={styles.pickerButtonText} maxFontSizeMultiplier={1.3}>
-                  {selectedUserIds.length === 0 ? "Apasă pentru a căuta și alege voluntari..." : "Modifică selecția voluntarilor"}
+                  {selectedUserIds.length === 0 ? t('admin.contributions.assign.pickVolunteersEmpty') : t('admin.contributions.assign.pickVolunteersEdit')}
                 </Text>
               </View>
               <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
@@ -247,7 +249,7 @@ export default function AssignContributionScreen() {
                 ))}
                 {selectedUserIds.length > 5 && (
                   <TouchableOpacity onPress={() => setVolunteerModalVisible(true)} style={styles.moreChip}>
-                    <Text style={styles.moreChipText}>+{selectedUserIds.length - 5} alții</Text>
+                    <Text style={styles.moreChipText}>{t('admin.contributions.assign.moreCount', { count: selectedUserIds.length - 5 })}</Text>
                   </TouchableOpacity>
                 )}
               </View>
@@ -257,7 +259,7 @@ export default function AssignContributionScreen() {
           {/* SECȚIUNE FORMULAR CONTRIBUȚIE */}
           <View style={styles.formCard}>
             <Text style={styles.sectionTitle} maxFontSizeMultiplier={1.3}>
-              Detalii Contribuție
+              {t('admin.contributions.assign.detailsSection')}
             </Text>
 
             {/* ASOCIERE EVENIMENT (OPȚIONAL) */}
@@ -267,9 +269,9 @@ export default function AssignContributionScreen() {
               activeOpacity={0.7}
             >
               <View style={{ flex: 1, marginRight: 8 }}>
-                <Text style={styles.inputLabel} maxFontSizeMultiplier={1.2}>Eveniment Asociat (Opțional)</Text>
+                <Text style={styles.inputLabel} maxFontSizeMultiplier={1.2}>{t('admin.contributions.assign.associatedEventLabel')}</Text>
                 <Text style={{ color: selectedEvent ? colors.textPrimary : colors.textSecondary, fontSize: 15 }} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                  {selectedEvent ? selectedEvent.title : "Fără eveniment asociat"}
+                  {selectedEvent ? selectedEvent.title : t('admin.contributions.assign.noEventSelected')}
                 </Text>
               </View>
               <Ionicons name="chevron-down" size={20} color={colors.textSecondary} />
@@ -277,10 +279,10 @@ export default function AssignContributionScreen() {
 
             {/* TITLU */}
             <View style={styles.inputWrapper}>
-              <Text style={styles.inputLabel} maxFontSizeMultiplier={1.2}>Titlu Contribuție *</Text>
+              <Text style={styles.inputLabel} maxFontSizeMultiplier={1.2}>{t('admin.contributions.assign.titleLabel')}</Text>
               <TextInput
                 style={styles.input}
-                placeholder="ex: Design Grafic Poster"
+                placeholder={t('admin.contributions.assign.titlePlaceholder')}
                 placeholderTextColor={colors.textSecondary}
                 value={title}
                 onChangeText={setTitle}
@@ -291,10 +293,10 @@ export default function AssignContributionScreen() {
 
             {/* DESCRIERE */}
             <View style={styles.inputWrapper}>
-              <Text style={styles.inputLabel} maxFontSizeMultiplier={1.2}>Descriere Activitate *</Text>
+              <Text style={styles.inputLabel} maxFontSizeMultiplier={1.2}>{t('admin.contributions.assign.descriptionLabel')}</Text>
               <TextInput
                 style={[styles.input, styles.textArea]}
-                placeholder="Explică ce sarcini a îndeplinit voluntarul..."
+                placeholder={t('admin.contributions.assign.descriptionPlaceholder')}
                 placeholderTextColor={colors.textSecondary}
                 value={description}
                 onChangeText={setDescription}
@@ -305,10 +307,10 @@ export default function AssignContributionScreen() {
 
             {/* ORE ACORDATE */}
             <View style={styles.inputWrapper}>
-              <Text style={styles.inputLabel} maxFontSizeMultiplier={1.2}>Număr Ore Acordate *</Text>
+              <Text style={styles.inputLabel} maxFontSizeMultiplier={1.2}>{t('admin.contributions.assign.hoursLabel')}</Text>
               <TextInput
                 style={styles.input}
-                placeholder="ex: 4.5"
+                placeholder={t('admin.contributions.assign.hoursPlaceholder')}
                 placeholderTextColor={colors.textSecondary}
                 value={hoursToGrant}
                 onChangeText={setHoursToGrant}
@@ -333,7 +335,7 @@ export default function AssignContributionScreen() {
                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
                   <Ionicons name="send" size={18} color="#fff" />
                   <Text style={styles.submitButtonText} maxFontSizeMultiplier={1.3}>
-                    Trimite Cererea ({selectedUserIds.length} voluntari)
+                    {t('admin.contributions.assign.submitBtn', { count: selectedUserIds.length })}
                   </Text>
                 </View>
               )}
@@ -356,9 +358,9 @@ export default function AssignContributionScreen() {
             {/* MODAL HEADER */}
             <View style={styles.modalHeader}>
               <View style={{ flex: 1, marginRight: 10 }}>
-                <Text style={styles.modalTitle} maxFontSizeMultiplier={1.3}>Selectează Voluntari</Text>
+                <Text style={styles.modalTitle} maxFontSizeMultiplier={1.3}>{t('admin.contributions.assign.volunteerModalTitle')}</Text>
                 <Text style={styles.modalSubtitle} maxFontSizeMultiplier={1.3}>
-                  Caută și bifează persoanele vizate de contribuție.
+                  {t('admin.contributions.assign.volunteerModalSub')}
                 </Text>
               </View>
               <TouchableOpacity onPress={() => setVolunteerModalVisible(false)} style={styles.modalCloseBtn}>
@@ -371,7 +373,7 @@ export default function AssignContributionScreen() {
               <Ionicons name="search-outline" size={20} color={colors.textSecondary} style={{ marginRight: 10 }} />
               <TextInput
                 style={styles.modalSearchInput}
-                placeholder="Caută după nume, prenume sau email..."
+                placeholder={t('admin.contributions.assign.searchPlaceholder')}
                 placeholderTextColor={colors.textSecondary}
                 value={searchQuery}
                 onChangeText={setSearchQuery}
@@ -389,14 +391,14 @@ export default function AssignContributionScreen() {
             {/* RÂND BUTOANE ACȚIUNE RAPIDĂ */}
             <View style={styles.quickActionsRow}>
               <Text style={styles.quickStatsText} maxFontSizeMultiplier={1.2}>
-                {filteredUsers.length} găsiți • {selectedUserIds.length} selectați
+                {t('admin.contributions.assign.foundAndSelected', { found: filteredUsers.length, selected: selectedUserIds.length })}
               </Text>
               <View style={{ flexDirection: 'row', gap: 8 }}>
                 <TouchableOpacity onPress={selectAllFiltered} style={styles.actionPill}>
-                  <Text style={styles.actionPillTextPrimary} maxFontSizeMultiplier={1.2}>Select Toți</Text>
+                  <Text style={styles.actionPillTextPrimary} maxFontSizeMultiplier={1.2}>{t('admin.contributions.assign.selectAllBtn')}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity onPress={deselectAllFiltered} style={styles.actionPill}>
-                  <Text style={styles.actionPillTextSecondary} maxFontSizeMultiplier={1.2}>Deselect</Text>
+                  <Text style={styles.actionPillTextSecondary} maxFontSizeMultiplier={1.2}>{t('admin.contributions.assign.deselectAllBtn')}</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -413,7 +415,7 @@ export default function AssignContributionScreen() {
                 <View style={{ padding: 30, alignItems: 'center' }}>
                   <Ionicons name="search" size={40} color={colors.textSecondary} style={{ opacity: 0.5, marginBottom: 10 }} />
                   <Text style={styles.emptyText} maxFontSizeMultiplier={1.3}>
-                    {searchQuery ? "Niciun voluntar găsit pentru căutare." : "Nu există voluntari disponibili."}
+                    {searchQuery ? t('admin.contributions.assign.emptySearch') : t('admin.contributions.assign.emptyUsers')}
                   </Text>
                 </View>
               }
@@ -427,7 +429,7 @@ export default function AssignContributionScreen() {
             >
               <Ionicons name="checkmark-done" size={20} color="#fff" style={{ marginRight: 8 }} />
               <Text style={styles.confirmSelectionButtonText} maxFontSizeMultiplier={1.3}>
-                Confirmă Selecția ({selectedUserIds.length} voluntari)
+                {t('admin.contributions.assign.confirmSelectionBtn', { count: selectedUserIds.length })}
               </Text>
             </TouchableOpacity>
           </View>
@@ -441,7 +443,7 @@ export default function AssignContributionScreen() {
         <SafeAreaView style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle} maxFontSizeMultiplier={1.3}>Selectează Evenimentul</Text>
+              <Text style={styles.modalTitle} maxFontSizeMultiplier={1.3}>{t('admin.contributions.assign.eventModalTitle')}</Text>
               <TouchableOpacity onPress={() => setEventModalVisible(false)} style={styles.modalCloseBtn}>
                 <Ionicons name="close" size={26} color={colors.textPrimary} />
               </TouchableOpacity>
@@ -451,7 +453,7 @@ export default function AssignContributionScreen() {
               onPress={() => { setSelectedEvent(null); setEventModalVisible(false); }}
             >
               <Text style={{ color: colors.textSecondary, fontStyle: 'italic', fontSize: 15 }} maxFontSizeMultiplier={1.3}>
-                Fără eveniment asociat (Contribuție generală)
+                {t('admin.contributions.assign.noEventOption')}
               </Text>
             </TouchableOpacity>
             <FlatList
@@ -466,7 +468,7 @@ export default function AssignContributionScreen() {
                     {item.title}
                   </Text>
                   <Text style={{ color: colors.textSecondary, fontSize: 13, marginTop: 3 }} maxFontSizeMultiplier={1.2}>
-                    {new Date(item.start_time.replace(' ', 'T')).toLocaleDateString('ro-RO', { dateStyle: 'long' })}
+                    {new Date(item.start_time.replace(' ', 'T')).toLocaleDateString(intlLocale, { dateStyle: 'long' })}
                   </Text>
                 </TouchableOpacity>
               )}

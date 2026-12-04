@@ -37,6 +37,8 @@ import UpdateModal from './src/components/layout/UpdateModal';
 import api from './src/services/api';
 
 import { ThemeProvider, useThemeColor } from './src/constants/useThemeColor';
+import { LanguageProvider, useTranslation } from './src/i18n/LanguageContext';
+import { AppConfigProvider } from './src/features/Config/AppConfigContext';
 import GlassAlert, { setCustomAlertRef, CustomAlert } from './src/components/layout/GlassAlert';
 
 // Monkey patch global Alert.alert to use our custom GlassAlert system
@@ -100,6 +102,7 @@ function createToastConfig(colors, isDark) {
 function AppNavigator() {
   const { colors, isDark } = useThemeColor();
   const { user, loading: authLoading } = useAuth();
+  const { t } = useTranslation();
 
   if (authLoading) {
     return <LoadingScreen />;
@@ -132,13 +135,13 @@ function AppNavigator() {
           <Stack.Screen
             name="NotificationHistory"
             component={NotificationHistoryScreen}
-            options={{ title: 'Istoric Notificări', headerShown: true }}
+            options={{ title: t('navigation.screens.notificationHistory'), headerShown: true }}
           />
           <Stack.Screen
             name="ScanScreen"
             component={ScanScreen}
             options={{
-              title: 'Scanează Prezența',
+              title: t('navigation.screens.scanPresence'),
               headerShown: true,
               headerStyle: {
                 backgroundColor: '#000000',
@@ -178,7 +181,7 @@ function AppNavigator() {
             component={MapScreen}
             options={{
               headerShown: true,
-              header: () => <CustomHeader title="Harta Facultății" isGuestMode={true} />,
+              header: () => <CustomHeader title={t('navigation.screens.map')} isGuestMode={true} />,
             }}
           />
         </>
@@ -224,6 +227,10 @@ function ThemeWrapper() {
           screen: 'AppTabs',
           params: { screen: 'Noutăți' },
         },
+      });
+    } else if (data.screen === 'SecretSanta') {
+      navigationRef.navigate('Main', {
+        screen: 'SecretSanta',
       });
     } else if (data.screen === 'NotificationHistory') {
       navigationRef.navigate('NotificationHistory');
@@ -330,13 +337,17 @@ export default function App() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <ThemeProvider>
-          <AuthProvider>
-            <PermissionProvider>
-              <TutorialProvider>
-                <ThemeWrapper />
-              </TutorialProvider>
-            </PermissionProvider>
-          </AuthProvider>
+          <LanguageProvider>
+            <AuthProvider>
+              <AppConfigProvider>
+                <PermissionProvider>
+                  <TutorialProvider>
+                    <ThemeWrapper />
+                  </TutorialProvider>
+                </PermissionProvider>
+              </AppConfigProvider>
+            </AuthProvider>
+          </LanguageProvider>
         </ThemeProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

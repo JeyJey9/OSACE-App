@@ -17,21 +17,17 @@ import screenCache from '../../../services/screenCache';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import EmptyState from '../../../components/EmptyState';
 import Ionicons from '@expo/vector-icons/Ionicons';
-
-const SECTION_TITLES = {
-  sedinta: 'Ședințe',
-  social: 'Activități Sociale',
-  proiect: 'Proiecte',
-};
+import { useTranslation } from '../../../i18n/LanguageContext';
 
 // Formatare dată safe — returnează 'N/A' dacă isoString e null/undefined
-const safeDate = (isoString, opts) => {
-  if (!isoString) return 'N/A';
-  return new Date(isoString.replace(' ', 'T')).toLocaleString('ro-RO', opts);
+const safeDate = (isoString, opts, intlLocale, fallback = 'N/A') => {
+  if (!isoString) return fallback;
+  return new Date(isoString.replace(' ', 'T')).toLocaleString(intlLocale, opts);
 };
 
 export default function HomeScreen({ navigation }) {
   const { user, reloadUser } = useAuth();
+  const { t, intlLocale } = useTranslation();
 
   // ─── Cache: date afișate instant la swipe, fără skeleton ───
   const CACHE_KEY = 'home_events';
@@ -45,10 +41,10 @@ export default function HomeScreen({ navigation }) {
   const { colors, isDark } = useThemeColor();
 
   const CATEGORY_TAGS = {
-    sedinta: { label: 'Ședință', color: '#3498db' },
-    social: { label: 'Social', color: '#27ae60' },
-    proiect: { label: 'Proiect', color: '#f39c12' },
-    default: { label: 'Activitate', color: colors.textSecondary }
+    sedinta: { label: t('common.categories.sedinta'), color: '#3498db' },
+    social: { label: t('common.categories.social'), color: '#27ae60' },
+    proiect: { label: t('common.categories.proiect'), color: '#f39c12' },
+    default: { label: t('events.categoryDefault'), color: colors.textSecondary }
   };
 
   const STANDARD_BLUE = colors.primary;
@@ -62,7 +58,7 @@ export default function HomeScreen({ navigation }) {
       setEvents(response.data);
     } catch (error) {
       console.error("Eroare la preluarea activităților:", error);
-      if (!silent) Alert.alert("Eroare", "Nu s-au putut încărca activitățile.");
+      if (!silent) Alert.alert(t('common.error'), t('events.home.loadError'));
     } finally {
       setLoading(false);
       hasLoadedOnce.current = true;
@@ -107,20 +103,20 @@ export default function HomeScreen({ navigation }) {
     const sectionData = [];
 
     if (grouped.sedinta.length > 0) {
-      sectionData.push({ title: SECTION_TITLES.sedinta, data: grouped.sedinta });
+      sectionData.push({ title: t('events.sections.sedinta'), data: grouped.sedinta });
     }
     if (grouped.social.length > 0) {
-      sectionData.push({ title: SECTION_TITLES.social, data: grouped.social });
+      sectionData.push({ title: t('events.sections.social'), data: grouped.social });
     }
     if (grouped.proiect.length > 0) {
-      sectionData.push({ title: SECTION_TITLES.proiect, data: grouped.proiect });
+      sectionData.push({ title: t('events.sections.proiect'), data: grouped.proiect });
     }
     if (grouped.other.length > 0) {
-      sectionData.push({ title: 'Altele', data: grouped.other });
+      sectionData.push({ title: t('events.sections.other'), data: grouped.other });
     }
 
     return sectionData;
-  }, [events]);
+  }, [events, t]);
 
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
 
@@ -147,7 +143,7 @@ export default function HomeScreen({ navigation }) {
               <Ionicons name="calendar-outline" size={14} color={colors.textSecondary} />
             </View>
             <Text style={styles.eventDetails}>
-              {safeDate(item.start_time, { dateStyle: 'medium', timeStyle: 'short' })}
+              {safeDate(item.start_time, { dateStyle: 'medium', timeStyle: 'short' }, intlLocale, t('events.na'))}
             </Text>
           </View>
           <View style={styles.infoRow}>
@@ -180,7 +176,7 @@ export default function HomeScreen({ navigation }) {
                 )}
               </View>
             ) : (
-              <Text style={styles.noAttendeesText}>Fii primul!</Text>
+              <Text style={styles.noAttendeesText}>{t('events.home.beFirst')}</Text>
             )}
           </View>
 
@@ -188,7 +184,7 @@ export default function HomeScreen({ navigation }) {
             style={[styles.detailsButton, { backgroundColor: STANDARD_BLUE + '15', borderColor: STANDARD_BLUE + '40', borderWidth: 1 }]}
             onPress={() => navigation.navigate('EventDetail', { eventId: item.id, eventTitle: item.title })}
           >
-            <Text style={[styles.detailsButtonText, { color: STANDARD_BLUE }]}>Detalii</Text>
+            <Text style={[styles.detailsButtonText, { color: STANDARD_BLUE }]}>{t('events.home.detailsBtn')}</Text>
             <Ionicons name="chevron-forward" size={16} color={STANDARD_BLUE} />
           </TouchableOpacity>
         </View>
@@ -228,8 +224,8 @@ export default function HomeScreen({ navigation }) {
           ListEmptyComponent={() => (
             <EmptyState
               illustration="no_events"
-              title="Nicio activitate planificată"
-              subtitle="Momentan nu există activităţi viitoare. Revino curând!"
+              title={t('events.home.emptyTitle')}
+              subtitle={t('events.home.emptySubtitle')}
             />
           )}
         />

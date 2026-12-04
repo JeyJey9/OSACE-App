@@ -18,7 +18,6 @@ import api from '../../../services/api';
 import screenCache from '../../../services/screenCache';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { format } from 'date-fns';
-import { ro } from 'date-fns/locale';
 import RenderHtml from 'react-native-render-html';
 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -26,6 +25,7 @@ import { useThemeColor } from '../../../constants/useThemeColor';
 import ScreenContainer from '../../../components/layout/ScreenContainer';
 import * as Haptics from 'expo-haptics';
 import { BlurView } from 'expo-blur';
+import { useTranslation } from '../../../i18n/LanguageContext';
 
 const SkeletonAvatar = ({ colors }) => {
   const opacity = useRef(new Animated.Value(0.3)).current;
@@ -68,6 +68,7 @@ export default function EventDetailScreen() {
   
   const insets = useSafeAreaInsets();
   const { colors, isDark } = useThemeColor();
+  const { t, dateLocale } = useTranslation();
 
   const [eventData, setEventData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -77,15 +78,15 @@ export default function EventDetailScreen() {
   const [showVerifyPrompt, setShowVerifyPrompt] = useState(false);
 
   const CATEGORY_TAGS = {
-    sedinta: { label: 'Ședință', color: '#3498db' },
-    social: { label: 'Social', color: '#27ae60' },
-    proiect: { label: 'Proiect', color: '#f39c12' },
-    default: { label: 'Activitate', color: colors.textSecondary }
+    sedinta: { label: t('common.categories.sedinta'), color: '#3498db' },
+    social: { label: t('common.categories.social'), color: '#27ae60' },
+    proiect: { label: t('common.categories.proiect'), color: '#f39c12' },
+    default: { label: t('events.categoryDefault'), color: colors.textSecondary }
   };
 
   const memoizedDescription = useMemo(() => ({
-    html: eventData?.description || "<p><i>Fără descriere.</i></p>"
-  }), [eventData?.description]);
+    html: eventData?.description || t('events.detail.noDescriptionHtml')
+  }), [eventData?.description, t]);
 
   const handleAttend = async () => {
     try {
@@ -99,8 +100,8 @@ export default function EventDetailScreen() {
       }));
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
       Toast.show({
-        type: 'success', text1: 'Înscriere Confirmată!',
-        text2: 'Te-ai înscris cu succes la această activitate.', visibilityTime: 3000,
+        type: 'success', text1: t('events.detail.registerSuccessTitle'),
+        text2: t('events.detail.registerSuccessBody'), visibilityTime: 3000,
       });
       screenCache.invalidate('home_events');
       screenCache.invalidate('my_events');
@@ -111,8 +112,8 @@ export default function EventDetailScreen() {
         // Show a non-disruptive in-screen notification instead of a blocking alert
         setShowVerifyPrompt(true);
       } else {
-        const errMsg = error.response?.data?.error || error.response?.data?.message || 'Nu s-a putut realiza înscrierea.';
-        Alert.alert('Eroare', errMsg);
+        const errMsg = error.response?.data?.error || error.response?.data?.message || t('events.detail.registerError');
+        Alert.alert(t('common.error'), errMsg);
       }
     } finally {
       setActionLoading(false);
@@ -121,11 +122,11 @@ export default function EventDetailScreen() {
 
   const handleUnattend = async () => {
     Alert.alert(
-      "Confirmare", "Ești sigur că vrei să te retragi de la această activitate?",
+      t('events.detail.unattendTitle'), t('events.detail.unattendConfirm'),
       [
-        { text: "Anulează", style: "cancel" },
+        { text: t('common.cancel'), style: "cancel" },
         { 
-          text: "Retrage-mă", style: "destructive",
+          text: t('events.detail.unattendAction'), style: "destructive",
           onPress: async () => {
             try {
               setActionLoading(true);
@@ -136,13 +137,13 @@ export default function EventDetailScreen() {
                 participant_count: Math.max(0, prev.participant_count - 1),
                 confirmation_status: null 
               }));
-              Toast.show({ type: 'info', text1: 'Retragere', text2: 'Te-ai retras de la activitate cu succes.', visibilityTime: 3000 });
+              Toast.show({ type: 'info', text1: t('events.detail.unattendSuccessTitle'), text2: t('events.detail.unattendSuccessBody'), visibilityTime: 3000 });
               screenCache.invalidate('home_events');
               screenCache.invalidate('my_events');
               fetchAttendees();
             } catch (error) {
-              const errorMessage = error.response?.data?.message || error.response?.data?.error || "Eroare de la server.";
-              Alert.alert("Eroare", errorMessage);
+              const errorMessage = error.response?.data?.message || error.response?.data?.error || t('events.detail.serverError');
+              Alert.alert(t('common.error'), errorMessage);
             } finally {
               setActionLoading(false);
             }
@@ -157,7 +158,7 @@ export default function EventDetailScreen() {
       const response = await api.get(`/api/events/${eventId}`);
       setEventData(response.data);
     } catch (error) {
-      Alert.alert("Eroare", "Nu s-au putut încărca detaliile.");
+      Alert.alert(t('common.error'), t('events.detail.loadError'));
       navigation.goBack();
     }
   };
@@ -207,41 +208,41 @@ export default function EventDetailScreen() {
   const { title, location, category, coordinator_name, coordinator_avatar, is_attending, confirmation_status } = eventData;
   const tag = CATEGORY_TAGS[category] || CATEGORY_TAGS.default;
   const isEventOver = new Date(safeEndTime) < new Date();
-  const startTimeFmt = format(new Date(safeStartTime), 'dd MMM, HH:mm', { locale: ro });
-  const endTimeFmt = format(new Date(safeEndTime), 'HH:mm', { locale: ro });
+  const startTimeFmt = format(new Date(safeStartTime), 'dd MMM, HH:mm', { locale: dateLocale });
+  const endTimeFmt = format(new Date(safeEndTime), 'HH:mm', { locale: dateLocale });
 
   let bannerStyle = styles.statusPending;
   let bannerIcon = "time";
   let bannerColor = "#f39c12";
-  let bannerText = "Înscris (aștepți scanarea la sosire)";
+  let bannerText = t('events.detail.statusPending');
 
   if (confirmation_status === 'checked_in') {
     if (isEventOver) {
       bannerStyle = styles.statusCheckedIn;
       bannerIcon = "checkmark-circle-outline";
       bannerColor = "#27ae60";
-      bannerText = "ACTIVITATE ÎNCHEIATĂ: Prezența ta este înregistrată, orele sunt în curs de finalizare.";
+      bannerText = t('events.detail.statusCheckedInOver');
     } else {
       bannerStyle = styles.statusCheckedIn;
       bannerIcon = "walk";
       bannerColor = "#3498db";
-      bannerText = "EȘTI PREZENT: Prezența ta a fost înregistrată cu succes.";
+      bannerText = t('events.detail.statusCheckedIn');
     }
   } else if (confirmation_status === 'absent') {
     bannerStyle = styles.statusMissed;
     bannerIcon = "close-circle";
     bannerColor = "#e74c3c";
-    bannerText = "ABSENT: Nu ai confirmat prezența la această activitate.";
+    bannerText = t('events.detail.statusAbsent');
   } else if (confirmation_status === 'attended') {
     bannerStyle = styles.statusAttended;
     bannerIcon = "checkmark-done-circle";
     bannerColor = "#27ae60";
-    bannerText = "ACTIVITATE FINALIZATĂ: Ore confirmate.";
+    bannerText = t('events.detail.statusAttended');
   } else if (isEventOver) {
     bannerStyle = styles.statusMissed;
     bannerIcon = "close-circle";
     bannerColor = "#e74c3c";
-    bannerText = "ABSENT: Activitate încheiată.";
+    bannerText = t('events.detail.statusMissedOver');
   }
 
   return (
@@ -277,8 +278,8 @@ export default function EventDetailScreen() {
                 <View style={[styles.timelineDot, { backgroundColor: '#27ae60' }]} />
               </View>
               <View style={styles.timelineContent}>
-                <Text style={styles.timelineLabel}>Începe</Text>
-                <Text style={styles.timelineValue}>{format(new Date(safeStartTime), 'dd MMM yyyy, HH:mm', { locale: ro })}</Text>
+                <Text style={styles.timelineLabel}>{t('events.detail.startsLabel')}</Text>
+                <Text style={styles.timelineValue}>{format(new Date(safeStartTime), 'dd MMM yyyy, HH:mm', { locale: dateLocale })}</Text>
               </View>
             </View>
             
@@ -295,8 +296,8 @@ export default function EventDetailScreen() {
                 <View style={[styles.timelineDot, { backgroundColor: '#e74c3c' }]} />
               </View>
               <View style={styles.timelineContent}>
-                <Text style={styles.timelineLabel}>Se termină</Text>
-                <Text style={styles.timelineValue}>{format(new Date(safeEndTime), 'dd MMM yyyy, HH:mm', { locale: ro })}</Text>
+                <Text style={styles.timelineLabel}>{t('events.detail.endsLabel')}</Text>
+                <Text style={styles.timelineValue}>{format(new Date(safeEndTime), 'dd MMM yyyy, HH:mm', { locale: dateLocale })}</Text>
               </View>
             </View>
           </View>
@@ -304,17 +305,21 @@ export default function EventDetailScreen() {
           <View style={styles.horizontalDivider} />
           
           <View style={styles.infoRow}>
-            <InfoCardItem icon="location-outline" label="Unde" value={location} />
+            <InfoCardItem icon="location-outline" label={t('events.detail.whereLabel')} value={location} />
             <View style={styles.verticalDivider} />
-            <InfoCardItem icon="person-circle-outline" label="Coordonator" value={coordinator_name} avatarUrl={coordinator_avatar} />
+            <InfoCardItem icon="person-circle-outline" label={t('events.detail.coordinatorLabel')} value={coordinator_name} avatarUrl={coordinator_avatar} />
           </View>
         </View>
 
         {/* Overlapping Avatar Stack for Attendees */}
         <View style={styles.attendeesBlock}>
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Cine participă?</Text>
-            <Text style={styles.attendeesCount}>{eventData.participant_count} înscriși</Text>
+            <Text style={styles.sectionTitle}>{t('events.detail.whoAttending')}</Text>
+            <Text style={styles.attendeesCount}>
+              {eventData.participant_count === 1
+                ? t('events.detail.registeredSingle')
+                : t('events.detail.registeredCount', { count: eventData.participant_count })}
+            </Text>
           </View>
           
           <View style={styles.avatarStackContainer}>
@@ -351,13 +356,13 @@ export default function EventDetailScreen() {
                 )}
               </View>
             ) : (
-              <Text style={styles.noAttendeesText}>Fii primul care se înscrie!</Text>
+              <Text style={styles.noAttendeesText}>{t('events.detail.beFirst')}</Text>
             )}
           </View>
         </View>
 
         <View style={styles.descriptionBlock}>
-          <Text style={styles.sectionTitle}>Despre Activitate</Text>
+          <Text style={styles.sectionTitle}>{t('events.detail.aboutTitle')}</Text>
           <View style={{ width: '100%' }}>
             <RenderHtml
               contentWidth={width - 40}
@@ -393,16 +398,16 @@ export default function EventDetailScreen() {
           <View style={[styles.floatingCard, { backgroundColor: isDark ? 'rgba(230,126,34,0.18)' : '#FEF3E2', borderWidth: 1, borderColor: 'rgba(230,126,34,0.35)', marginBottom: 12 }]}>
             <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
               <Ionicons name="shield-half-outline" size={20} color="#E67E22" />
-              <Text style={[styles.statusBannerText, { color: '#E67E22' }]}>Cont neverificat</Text>
+              <Text style={[styles.statusBannerText, { color: '#E67E22' }]}>{t('common.verificationGate.title')}</Text>
             </View>
             <Text style={{ fontSize: 13, color: isDark ? '#f0c080' : '#7D4E0A', lineHeight: 19, marginBottom: 12 }}>
-              Trebuie să îți verifici legitimația de student înainte de a te putea înscrie la activități.
+              {t('events.detail.verifyDescription')}
             </Text>
             <TouchableOpacity
               style={{ backgroundColor: '#E67E22', borderRadius: 12, paddingVertical: 10, alignItems: 'center' }}
               onPress={() => { setShowVerifyPrompt(false); navigation.navigate('StudentVerification'); }}
             >
-              <Text style={{ color: 'white', fontWeight: '800', fontSize: 14 }}>Verifică-ți contul</Text>
+              <Text style={{ color: 'white', fontWeight: '800', fontSize: 14 }}>{t('events.detail.verifyCta')}</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -428,7 +433,7 @@ export default function EventDetailScreen() {
               <>
                 <Ionicons name={is_attending ? "close" : "calendar-clear"} size={22} color={is_attending ? "#e74c3c" : "white"} />
                 <Text style={[styles.actionButtonText, is_attending && { color: '#e74c3c' }]}>
-                  {is_attending ? 'Retrage-te din activitate' : 'Înscrie-te la activitate'}
+                  {is_attending ? t('events.detail.leaveButton') : t('events.detail.joinButton')}
                 </Text>
               </>
             )}

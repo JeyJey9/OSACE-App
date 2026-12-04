@@ -21,10 +21,11 @@ import ScreenContainer from '../../../components/layout/ScreenContainer';
 import DropdownPicker from '../../../components/DropdownPicker';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import {
-  ACADEMIC_MONTH_OPTIONS,
+  getAcademicMonthOptions,
   getDefaultAcademicYear,
   buildPeriodQuery,
 } from '../../../constants/periodFilters';
+import { useTranslation } from '../../../i18n/LanguageContext';
 
 const RANK_COLORS = {
   1: '#FFD700', // Gold
@@ -69,7 +70,9 @@ export default function LeaderboardScreen() {
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const { colors, isDark } = useThemeColor();
+  const { t } = useTranslation();
   const { user, reloadUser } = useAuth();
+  const monthOptions = useMemo(() => getAcademicMonthOptions(t), [t]);
 
   const fetchLeaderboard = async (yearParam, monthParam) => {
     try {
@@ -220,7 +223,7 @@ export default function LeaderboardScreen() {
         </TouchableOpacity>
         {isMe && (
           <View style={[styles.youBadgePodium, { backgroundColor: colors.primary }]}>
-            <Text style={styles.youBadgeText}>Tu</Text>
+            <Text style={styles.youBadgeText}>{t('leaderboard.you')}</Text>
           </View>
         )}
         <TouchableOpacity onPress={() => openPublicProfile(podiumUser.id)}>
@@ -231,14 +234,14 @@ export default function LeaderboardScreen() {
             {!!podiumUser.year_champion_label && (
               <View style={[styles.podiumChampChip, { backgroundColor: isDark ? 'rgba(142, 68, 173, 0.22)' : '#f3e8ff' }]}>
                 <Text style={[styles.podiumChampText, { color: isDark ? '#c084fc' : '#7e22ce' }]} numberOfLines={1}>
-                  👑 An
+                  {t('leaderboard.yearBadgeShort')}
                 </Text>
               </View>
             )}
             {!!singleMonthLabel && (
               <View style={styles.podiumChampChip}>
                 <Text style={styles.podiumChampText} numberOfLines={1}>
-                  🏆 {shortMonth || 'Lună'}
+                  🏆 {shortMonth || t('leaderboard.monthFallback')}
                 </Text>
               </View>
             )}
@@ -247,9 +250,9 @@ export default function LeaderboardScreen() {
         <View style={styles.podiumHoursContainer}>
           <Text style={[styles.podiumHours, { color: rankColor }]}>
             {getDisplayHours(podiumUser).toFixed(1)}
-            <Text style={styles.podiumHoursLabel}> ore</Text>
+            <Text style={styles.podiumHoursLabel}> {t('common.hoursUnit')}</Text>
           </Text>
-          <Text style={styles.podiumActivities}>{actCount} act.</Text>
+          <Text style={styles.podiumActivities}>{t('leaderboard.activitiesShort', { count: actCount })}</Text>
         </View>
       </View>
     );
@@ -260,6 +263,7 @@ export default function LeaderboardScreen() {
     const actCount = getDisplayActivities(item);
     const singleMonthLabel = formatSinglePeriodLabel(item.month_champion_label);
     const shortMonth = getShortMonthLabel(singleMonthLabel);
+    const actLabel = actCount === 1 ? t('leaderboard.activitySingular') : t('leaderboard.activityPlural');
     return (
       <TouchableOpacity
         style={[
@@ -288,25 +292,25 @@ export default function LeaderboardScreen() {
             </Text>
             {!!item.year_champion_label && (
               <View style={[styles.rowChampPill, { backgroundColor: 'rgba(142, 68, 173, 0.16)' }]}>
-                <Text style={[styles.rowChampText, { color: '#9b59b6' }]} numberOfLines={1}>👑 Vol. Anului</Text>
+                <Text style={[styles.rowChampText, { color: '#9b59b6' }]} numberOfLines={1}>{t('leaderboard.yearChampPill')}</Text>
               </View>
             )}
             {!!singleMonthLabel && (
               <View style={[styles.rowChampPill, { backgroundColor: 'rgba(245, 158, 11, 0.16)' }]}>
                 <Text style={[styles.rowChampText, { color: '#d97706' }]} numberOfLines={1}>
-                  🏆 {shortMonth || 'Vol. Lunii'}
+                  🏆 {shortMonth || t('leaderboard.monthChampPill')}
                 </Text>
               </View>
             )}
           </View>
           <Text style={styles.itemMeta} numberOfLines={1}>
-            {actCount} {actCount === 1 ? 'activitate' : 'activități'}{isMe ? ' · Tu' : ''}
+            {actCount} {actLabel}{isMe ? ` · ${t('leaderboard.you')}` : ''}
           </Text>
         </View>
         <View style={styles.hoursContainer}>
           <Text style={[styles.hours, isMe && { color: colors.primary }]}>
             {getDisplayHours(item).toFixed(1)}
-            <Text style={styles.hoursLabel}> ore</Text>
+            <Text style={styles.hoursLabel}> {t('common.hoursUnit')}</Text>
           </Text>
         </View>
       </TouchableOpacity>
@@ -336,20 +340,20 @@ export default function LeaderboardScreen() {
                 <DropdownPicker
                   style={{ flex: 1 }}
                   options={[
-                    ...availableYears.map((y) => ({ label: `Anul ${y.label}`, value: y.startYear })),
-                    { label: 'Din Toate Timpurile', value: 'all' },
+                    ...availableYears.map((y) => ({ label: t('leaderboard.academicYearOption', { label: y.label }), value: y.startYear })),
+                    { label: t('leaderboard.allTime'), value: 'all' },
                   ]}
                   selectedValue={selectedYear}
                   onValueChange={handleYearChange}
-                  placeholder="Selectează anul"
+                  placeholder={t('leaderboard.selectYearPlaceholder')}
                 />
                 {selectedYear !== 'all' && (
                   <DropdownPicker
                     style={{ flex: 1 }}
-                    options={ACADEMIC_MONTH_OPTIONS}
+                    options={monthOptions}
                     selectedValue={selectedMonth}
                     onValueChange={setSelectedMonth}
-                    placeholder="Luna"
+                    placeholder={t('leaderboard.monthPlaceholder')}
                   />
                 )}
               </View>
@@ -379,11 +383,11 @@ export default function LeaderboardScreen() {
                   </TouchableOpacity>
 
                   {[
-                    { key: 'general', label: 'General', color: colors.primary },
-                    { key: 'social', label: 'Social', color: '#27ae60' },
-                    { key: 'proiect', label: 'Proiecte', color: '#f39c12' },
-                    { key: 'sedinta', label: 'Ședințe', color: '#3498db' },
-                    { key: 'contributie', label: 'Contribuții', color: '#8e44ad' },
+                    { key: 'general', label: t('leaderboard.categories.general'), color: colors.primary },
+                    { key: 'social', label: t('leaderboard.categories.social'), color: '#27ae60' },
+                    { key: 'proiect', label: t('leaderboard.categories.proiect'), color: '#f39c12' },
+                    { key: 'sedinta', label: t('leaderboard.categories.sedinta'), color: '#3498db' },
+                    { key: 'contributie', label: t('leaderboard.categories.contributie'), color: '#8e44ad' },
                   ].map((cat) => {
                     const isActive = selectedCategory === cat.key;
                     return (
@@ -405,7 +409,7 @@ export default function LeaderboardScreen() {
                       style={styles.searchInput}
                       value={searchQuery}
                       onChangeText={setSearchQuery}
-                      placeholder="Caută voluntar după nume..."
+                      placeholder={t('leaderboard.searchPlaceholder')}
                       placeholderTextColor={colors.textSecondary}
                       autoFocus
                       returnKeyType="search"
@@ -436,9 +440,9 @@ export default function LeaderboardScreen() {
                         />
                       ) : null}
                       <Text style={styles.spotlightText} numberOfLines={1}>
-                        <Text style={styles.spotlightLabel}>Voluntarul lunii {spotlights.previousMonth.label}: </Text>
+                        <Text style={styles.spotlightLabel}>{t('leaderboard.volunteerOfMonth', { label: spotlights.previousMonth.label })}</Text>
                         <Text style={styles.spotlightWinner}>{prevMonthWinner.display_name}</Text>
-                        <Text style={styles.spotlightHours}> · {parseFloat(prevMonthWinner.total_hours).toFixed(1)}h</Text>
+                        <Text style={styles.spotlightHours}> · {parseFloat(prevMonthWinner.total_hours).toFixed(1)}{t('common.hoursShort')}</Text>
                       </Text>
                       <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
                     </TouchableOpacity>
@@ -458,9 +462,9 @@ export default function LeaderboardScreen() {
                         />
                       ) : null}
                       <Text style={styles.spotlightText} numberOfLines={1}>
-                        <Text style={styles.spotlightLabelYear}>Voluntarul anului {spotlights.academicYear.label}: </Text>
+                        <Text style={styles.spotlightLabelYear}>{t('leaderboard.volunteerOfYear', { label: spotlights.academicYear.label })}</Text>
                         <Text style={styles.spotlightWinner}>{yearWinner.display_name}</Text>
-                        <Text style={styles.spotlightHoursYear}> · {parseFloat(yearWinner.total_hours).toFixed(1)}h</Text>
+                        <Text style={styles.spotlightHoursYear}> · {parseFloat(yearWinner.total_hours).toFixed(1)}{t('common.hoursShort')}</Text>
                       </Text>
                       <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
                     </TouchableOpacity>
@@ -479,14 +483,14 @@ export default function LeaderboardScreen() {
 
               {displayedList.length > 0 && (
                 <Text style={styles.listTitle}>
-                  {isSearching ? `Rezultate căutare (${displayedList.length})` : 'Clasament'}
+                  {isSearching ? t('leaderboard.searchResults', { count: displayedList.length }) : t('leaderboard.rankingTitle')}
                 </Text>
               )}
               {displayedList.length === 0 && top3.length === 0 && (
                 <Text style={[styles.listTitle, { textAlign: 'center', marginTop: 40, color: colors.textSecondary, fontWeight: 'normal' }]}>
                   {isSearching
-                    ? 'Niciun voluntar găsit pentru căutarea introdusă.'
-                    : 'Nu există voluntari cu ore în această perioadă/categorie.'}
+                    ? t('leaderboard.emptySearch')
+                    : t('leaderboard.emptyPeriod')}
                 </Text>
               )}
             </>
@@ -525,13 +529,13 @@ export default function LeaderboardScreen() {
                 {myRankInfo.entry.display_name}
               </Text>
               <Text style={styles.stickySubtitle}>
-                Poziția ta · {getDisplayActivities(myRankInfo.entry)} act.
+                {t('leaderboard.yourPosition', { count: getDisplayActivities(myRankInfo.entry) })}
               </Text>
             </View>
           </View>
           <Text style={[styles.stickyHours, { color: colors.primary }]}>
             {getDisplayHours(myRankInfo.entry).toFixed(1)}
-            <Text style={styles.stickyHoursLabel}> ore</Text>
+            <Text style={styles.stickyHoursLabel}> {t('common.hoursUnit')}</Text>
           </Text>
         </TouchableOpacity>
       )}

@@ -18,14 +18,14 @@ import { useRoute, useFocusEffect, useNavigation } from '@react-navigation/nativ
 import api from '../../../services/api';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { formatDistanceToNow } from 'date-fns';
-import { ro } from 'date-fns/locale';
 import { useAuth } from '../../Auth/AuthContext';
+import { useTranslation } from '../../../i18n/LanguageContext';
 
 import { useThemeColor } from '../../../constants/useThemeColor';
 import ScreenContainer from '../../../components/layout/ScreenContainer';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-const CommentItem = React.memo(function CommentItem({ item, styles, colors, onProfilePress, onMenuPress }) {
+const CommentItem = React.memo(function CommentItem({ item, styles, colors, onProfilePress, onMenuPress, dateLocale, t }) {
   return (
     <View style={styles.commentContainer}>
       <TouchableOpacity onPress={() => onProfilePress(item.user_id)}>
@@ -48,7 +48,7 @@ const CommentItem = React.memo(function CommentItem({ item, styles, colors, onPr
               <Text style={styles.commentName} numberOfLines={1}>{item.display_name}</Text>
             </TouchableOpacity>
             <Text style={styles.commentTime} numberOfLines={1}>
-              • {item.created_at ? formatDistanceToNow(new Date(String(item.created_at).replace(' ', 'T')), { addSuffix: true, locale: ro }) : 'acum'}
+              • {item.created_at ? formatDistanceToNow(new Date(String(item.created_at).replace(' ', 'T')), { addSuffix: true, locale: dateLocale }) : t('feed.comments.now')}
             </Text>
           </View>
           <TouchableOpacity
@@ -72,6 +72,7 @@ export default function CommentsScreen() {
   const { user } = useAuth();
 
   const { colors, isDark } = useThemeColor();
+  const { t, dateLocale } = useTranslation();
   const insets = useSafeAreaInsets();
 
   useLayoutEffect(() => {
@@ -103,7 +104,7 @@ export default function CommentsScreen() {
       const response = await api.get(`/api/posts/${postId}/comments`);
       setComments(response.data);
     } catch (error) {
-      Alert.alert("Eroare", "Nu s-au putut încărca comentariile.");
+      Alert.alert(t('common.error'), t('feed.comments.loadError'));
       navigation.goBack();
     } finally {
       setLoading(false);
@@ -124,7 +125,7 @@ export default function CommentsScreen() {
       if (onCommentAdded) onCommentAdded();
       setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 200);
     } catch (error) {
-      Alert.alert("Eroare", "Comentariul tău nu a putut fi trimis.");
+      Alert.alert(t('common.error'), t('feed.comments.sendError'));
     } finally {
       setSending(false);
     }
@@ -144,17 +145,17 @@ export default function CommentsScreen() {
   const handleDeleteComment = () => {
     closeMenu();
     Alert.alert(
-      'Confirmă Ștergerea',
-      'Ești sigur că vrei să ștergi acest comentariu?',
+      t('feed.comments.deleteTitle'),
+      t('feed.comments.deleteConfirm'),
       [
-        { text: 'Anulează', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: 'Șterge', style: 'destructive', onPress: async () => {
+          text: t('common.delete'), style: 'destructive', onPress: async () => {
             try {
               await api.delete(`/api/posts/comments/${selectedComment.id}`);
               setComments(prev => prev.filter(c => c.id !== selectedComment.id));
             } catch {
-              Alert.alert('Eroare', 'Nu s-a putut șterge comentariul.');
+              Alert.alert(t('common.error'), t('feed.comments.deleteError'));
             }
           }
         },
@@ -166,33 +167,33 @@ export default function CommentsScreen() {
     closeMenu();
     try {
       await api.post(`/api/posts/comments/${selectedComment.id}/report`);
-      Alert.alert('Raport trimis', 'Comentariul a fost raportat. Echipa de administrare va analiza raportul.');
+      Alert.alert(t('feed.comments.reportSuccessTitle'), t('feed.comments.reportSuccessBody'));
     } catch (error) {
       if (error.response?.status === 400) {
-        Alert.alert('Info', error.response.data.error);
+        Alert.alert(t('feed.comments.infoTitle'), error.response.data.error);
       } else {
-        Alert.alert('Eroare', 'Nu s-a putut trimite raportul.');
+        Alert.alert(t('common.error'), t('feed.comments.reportError'));
       }
     }
   };
 
   const handleBlockUser = () => {
     closeMenu();
-    const userName = selectedComment.display_name || 'acest utilizator';
+    const userName = selectedComment.display_name || t('feed.comments.thisUserFallback');
     Alert.alert(
-      'Blochează Utilizator',
-      `Ești sigur că vrei să blochezi pe ${userName}? Nu vei mai vedea comentariile acestui utilizator.`,
+      t('feed.comments.blockTitle'),
+      t('feed.comments.blockConfirm', { name: userName }),
       [
-        { text: 'Anulează', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: 'Blochează', style: 'destructive', onPress: async () => {
+          text: t('feed.comments.blockAction'), style: 'destructive', onPress: async () => {
             try {
               await api.post(`/api/posts/users/${selectedComment.user_id}/block`);
               // Re-fetch comments so blocked user's comments disappear
               fetchComments();
-              Alert.alert('Utilizator blocat', `${userName} a fost blocat.`);
+              Alert.alert(t('feed.comments.blockSuccessTitle'), t('feed.comments.blockSuccessBody', { name: userName }));
             } catch {
-              Alert.alert('Eroare', 'Nu s-a putut bloca utilizatorul.');
+              Alert.alert(t('common.error'), t('feed.comments.blockError'));
             }
           }
         },
@@ -232,6 +233,8 @@ export default function CommentsScreen() {
               colors={colors}
               onProfilePress={handleProfilePress}
               onMenuPress={handleMenuPress}
+              dateLocale={dateLocale}
+              t={t}
             />
           )}
           keyExtractor={(item) => item.id.toString()}
@@ -239,7 +242,7 @@ export default function CommentsScreen() {
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
               <Ionicons name="chatbubbles-outline" size={48} color={colors.border} style={{ marginBottom: 10 }} />
-              <Text style={styles.emptyText}>Fii primul care comentează!</Text>
+              <Text style={styles.emptyText}>{t('feed.comments.empty')}</Text>
             </View>
           }
         />
@@ -250,7 +253,7 @@ export default function CommentsScreen() {
               style={styles.textInput}
               value={newComment}
               onChangeText={setNewComment}
-              placeholder="Adaugă un comentariu..."
+              placeholder={t('feed.comments.placeholder')}
               placeholderTextColor={colors.textSecondary}
               multiline
               maxLength={500}
@@ -293,7 +296,7 @@ export default function CommentsScreen() {
                   <View style={[styles.modalIconWrap, { backgroundColor: 'rgba(231, 76, 60, 0.1)' }]}>
                     <Ionicons name="trash-outline" size={20} color="#E74C3C" />
                   </View>
-                  <Text style={[styles.modalOptionText, { color: '#E74C3C' }]}>Șterge comentariul</Text>
+                  <Text style={[styles.modalOptionText, { color: '#E74C3C' }]}>{t('feed.comments.deleteOption')}</Text>
                 </TouchableOpacity>
                 <View style={styles.modalDivider} />
               </>
@@ -306,7 +309,7 @@ export default function CommentsScreen() {
                   <View style={[styles.modalIconWrap, { backgroundColor: 'rgba(243, 156, 18, 0.1)' }]}>
                     <Ionicons name="flag-outline" size={20} color="#f39c12" />
                   </View>
-                  <Text style={styles.modalOptionText}>Raportează comentariul</Text>
+                  <Text style={styles.modalOptionText}>{t('feed.comments.reportOption')}</Text>
                 </TouchableOpacity>
                 <View style={styles.modalDivider} />
               </>
@@ -320,7 +323,7 @@ export default function CommentsScreen() {
                     <Ionicons name="ban-outline" size={20} color="#C0392B" />
                   </View>
                   <Text style={styles.modalOptionText}>
-                    Blochează pe {selectedComment?.display_name || 'utilizator'}
+                    {t('feed.comments.blockOption', { name: selectedComment?.display_name || t('feed.comments.userFallback') })}
                   </Text>
                 </TouchableOpacity>
                 <View style={styles.modalDivider} />
@@ -332,7 +335,7 @@ export default function CommentsScreen() {
               <View style={[styles.modalIconWrap, { backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : '#f0f0f5' }]}>
                 <Ionicons name="close" size={20} color={colors.textSecondary} />
               </View>
-              <Text style={[styles.modalOptionText, { color: colors.textSecondary }]}>Anulează</Text>
+              <Text style={[styles.modalOptionText, { color: colors.textSecondary }]}>{t('common.cancel')}</Text>
             </TouchableOpacity>
           </View>
         </Pressable>

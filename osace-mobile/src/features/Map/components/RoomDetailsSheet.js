@@ -3,7 +3,15 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import BottomSheet, { BottomSheetView } from '@gorhom/bottom-sheet';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useThemeColor } from '../../../constants/useThemeColor';
+import { useTranslation } from '../../../i18n/LanguageContext';
 import { getRoomCategory } from '../data/buildingData';
+import { getFloorLabel } from './FloorSelector';
+import {
+  localizeRoomName,
+  localizeWing,
+  localizeBadge,
+  localizeTagLabel,
+} from './RoomSearchBar';
 
 const RoomDetailsSheet = ({
   room,
@@ -13,6 +21,7 @@ const RoomDetailsSheet = ({
   isNavigating = false,
 }) => {
   const { colors, isDark } = useThemeColor();
+  const { t, language } = useTranslation();
   const bottomSheetRef = useRef(null);
 
   const snapPoints = useMemo(() => ['25%', '42%'], []);
@@ -27,19 +36,14 @@ const RoomDetailsSheet = ({
 
   if (!room) return null;
 
-  const floorLabel =
-    room.floor === 'B'
-      ? 'Demisol'
-      : room.floor === 'P'
-      ? 'Parter'
-      : `Etaj ${room.floor.replace('E', '')}`;
+  const floorLabel = getFloorLabel(room.floor, t);
 
   const categoryInfo = getRoomCategory(room);
   const styles = createStyles(colors, isDark);
 
   const isEntrance = room.type === 'entrance' || room.code === 'GD04';
   const badgeBg = categoryInfo.color || colors.primary;
-  const badgeLabel = categoryInfo.badge;
+  const badgeLabel = localizeBadge(categoryInfo.badge, t);
 
   return (
     <BottomSheet
@@ -68,12 +72,12 @@ const RoomDetailsSheet = ({
           </View>
           <View style={styles.titleContainer}>
             <Text style={styles.roomName} numberOfLines={1}>
-              {room.name || 'Sală'}
+              {localizeRoomName(room, language, t)}
             </Text>
             <Text style={styles.roomSub}>
               {isEntrance
-                ? 'Corp Central • Demisol (4 uși acces exterior)'
-                : `${room.wing} • ${floorLabel}`}
+                ? t('map.roomSheet.entranceSub')
+                : `${localizeWing(room.wing, t)} • ${floorLabel}`}
             </Text>
           </View>
           <TouchableOpacity
@@ -114,7 +118,7 @@ const RoomDetailsSheet = ({
                   tagItem.isPrimary && { color: colors.primary, fontWeight: '700' },
                 ]}
               >
-                {tagItem.label}
+                {localizeTagLabel(tagItem.label, t)}
               </Text>
             </View>
           ))}
@@ -134,7 +138,7 @@ const RoomDetailsSheet = ({
               style={{ marginRight: 6 }}
             />
             <Text style={[styles.actionBtnText, { color: colors.primary }]}>
-              Plecare
+              {t('map.roomSheet.setStart')}
             </Text>
           </TouchableOpacity>
 
@@ -154,7 +158,7 @@ const RoomDetailsSheet = ({
               style={{ marginRight: 6 }}
             />
             <Text style={[styles.actionBtnText, { color: '#ffffff' }]}>
-              {isNavigating ? 'Oprește' : 'Navighează Aici'}
+              {isNavigating ? t('map.roomSheet.stopNavigation') : t('map.roomSheet.navigateHere')}
             </Text>
           </TouchableOpacity>
         </View>

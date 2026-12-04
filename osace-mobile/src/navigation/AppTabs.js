@@ -19,6 +19,7 @@ import NewsFeedScreen from '../features/Feed/screens/NewsFeedScreen';
 import ManagementNavigator from './ManagementNavigator';
 
 import { useThemeColor } from '../constants/useThemeColor';
+import { useTranslation } from '../i18n/LanguageContext';
 import CustomHeader from '../components/layout/CustomHeader';
 
 const Tab = createMaterialTopTabNavigator();
@@ -69,7 +70,7 @@ async function registerForPushNotificationsAsync() {
 
 // ─── FloatingTabBar ─────────────────────────────────────────────────────────
 // React.memo previne re-render-uri inutile când pager-ul se actualizează
-const FloatingTabBar = React.memo(function FloatingTabBar({ state, descriptors, navigation, colors, isDark, bottomInset }) {
+const FloatingTabBar = React.memo(function FloatingTabBar({ state, descriptors, navigation, colors, isDark, bottomInset, t }) {
   const { registerTarget, onTabChange, registerNavigation } = useTutorial() || {};
   const tabBarRef = useRef(null);
   const activeTabNameRef = useRef(state.routes[state.index]?.name);
@@ -140,18 +141,25 @@ const FloatingTabBar = React.memo(function FloatingTabBar({ state, descriptors, 
         };
 
         let iconName;
+        let displayLabel = route.name;
         if (route.name === 'Activități') {
           iconName = isFocused ? 'list-circle' : 'list-circle-outline';
+          displayLabel = t ? t('navigation.tabs.events') : route.name;
         } else if (route.name === 'Activitățile Mele') {
           iconName = isFocused ? 'person-circle' : 'person-circle-outline';
+          displayLabel = t ? t('navigation.tabs.myEvents') : route.name;
         } else if (route.name === 'Istoric') {
           iconName = isFocused ? 'archive' : 'archive-outline';
+          displayLabel = t ? t('navigation.tabs.history') : route.name;
         } else if (route.name === 'Coordonare') {
           iconName = isFocused ? 'build' : 'build-outline';
+          displayLabel = t ? t('navigation.tabs.coordination') : route.name;
         } else if (route.name === 'Admin') {
           iconName = isFocused ? 'shield' : 'shield-outline';
+          displayLabel = t ? t('navigation.tabs.admin') : route.name;
         } else if (route.name === 'Noutăți') {
           iconName = isFocused ? 'newspaper' : 'newspaper-outline';
+          displayLabel = t ? t('navigation.tabs.news') : route.name;
         }
 
         const color = isFocused
@@ -171,8 +179,8 @@ const FloatingTabBar = React.memo(function FloatingTabBar({ state, descriptors, 
             activeOpacity={0.7}
           >
             <Ionicons name={iconName} size={24} color={color} />
-            <Text style={[styles.tabLabel, { color }]}>
-              {route.name}
+            <Text style={[styles.tabLabel, { color }]} numberOfLines={1}>
+              {displayLabel}
             </Text>
           </TouchableOpacity>
         );
@@ -244,6 +252,7 @@ export default function AppTabs() {
   const { user } = useAuth();
   const { hasManagementAccess } = usePermissions();
   const { colors, theme } = useThemeColor();
+  const { t } = useTranslation();
   const isDark = theme === 'dark';
   const hideHeader = useIsInsideAdminSubScreen();
   const navigation = useNavigation();
@@ -292,8 +301,8 @@ export default function AppTabs() {
 
   // tabBar callback stabil — nu recrea FloatingTabBar la fiecare render al AppTabs
   const renderTabBar = useCallback(
-    (props) => <FloatingTabBar {...props} colors={colors} isDark={isDark} bottomInset={insets?.bottom} />,
-    [colors, isDark, insets?.bottom]
+    (props) => <FloatingTabBar {...props} colors={colors} isDark={isDark} bottomInset={insets?.bottom} t={t} />,
+    [colors, isDark, insets?.bottom, t]
   );
 
   const currentUserId = user?.id || user?.userId || null;

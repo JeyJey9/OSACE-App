@@ -17,11 +17,13 @@ import Toast from 'react-native-toast-message';
 import api from '../../../services/api';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import { useAuth } from '../AuthContext';
+import { useTranslation } from '../../../i18n/LanguageContext';
 
 export default function ConfirmEmailScreen({ route, navigation }) {
   const email = route.params?.email || '';
   const { login } = useAuth();
   const { colors, isDark } = useThemeColor();
+  const { t } = useTranslation();
   const insets = useSafeAreaInsets();
 
   const [code, setCode] = useState('');
@@ -52,7 +54,7 @@ export default function ConfirmEmailScreen({ route, navigation }) {
   const handleVerify = async () => {
     const cleanCode = code.trim();
     if (!cleanCode || cleanCode.length < 6) {
-      Alert.alert('Cod incomplet', 'Te rugăm să introduci codul complet de 6 cifre primit pe email.');
+      Alert.alert(t('auth.confirmEmail.incompleteTitle'), t('auth.confirmEmail.incompleteBody'));
       return;
     }
 
@@ -67,8 +69,8 @@ export default function ConfirmEmailScreen({ route, navigation }) {
 
       Toast.show({
         type: 'success',
-        text1: 'Email Confirmat! 🎉',
-        text2: `Bun venit, ${user?.first_name || 'în OSACE'}!`,
+        text1: t('auth.confirmEmail.confirmedTitle'),
+        text2: t('auth.confirmEmail.confirmedSub', { name: user?.first_name || t('auth.confirmEmail.welcomeFallback') }),
         visibilityTime: 4000,
       });
 
@@ -80,8 +82,8 @@ export default function ConfirmEmailScreen({ route, navigation }) {
       }
     } catch (error) {
       console.error('[ConfirmEmail] Eroare la verificarea codului:', error.response?.data || error.message);
-      const errMsg = error.response?.data?.error || 'A apărut o problemă la verificarea codului.';
-      Alert.alert('Verificare eșuată', errMsg);
+      const errMsg = error.response?.data?.error || t('auth.confirmEmail.failedBody');
+      Alert.alert(t('auth.confirmEmail.failedTitle'), errMsg);
     } finally {
       setLoading(false);
     }
@@ -98,8 +100,8 @@ export default function ConfirmEmailScreen({ route, navigation }) {
 
       Toast.show({
         type: 'info',
-        text1: 'Cod Retrimis!',
-        text2: 'Am trimis un nou cod de verificare pe adresa ta de email.',
+        text1: t('auth.confirmEmail.resentTitle'),
+        text2: t('auth.confirmEmail.resentBody'),
         visibilityTime: 4000,
       });
 
@@ -118,8 +120,8 @@ export default function ConfirmEmailScreen({ route, navigation }) {
 
     } catch (error) {
       console.error('[ConfirmEmail] Eroare la retrimitere cod:', error.response?.data || error.message);
-      const errMsg = error.response?.data?.error || 'Nu am putut retrimite codul. Încearcă din nou.';
-      Alert.alert('Eroare', errMsg);
+      const errMsg = error.response?.data?.error || t('auth.confirmEmail.resendError');
+      Alert.alert(t('common.error'), errMsg);
     } finally {
       setResendLoading(false);
     }
@@ -157,27 +159,29 @@ export default function ConfirmEmailScreen({ route, navigation }) {
               <Ionicons name="mail-unread-outline" size={48} color={STANDARD_BLUE} />
             </View>
 
-            <Text style={styles.title}>Confirmă Email-ul</Text>
+            <Text style={styles.title}>{t('auth.confirmEmail.title')}</Text>
 
             <Text style={styles.subtitle}>
-              Am trimis un cod de verificare de 6 cifre la adresa:
+              {t('auth.confirmEmail.subtitle')}
             </Text>
-            <Text style={styles.emailHighlight}>{email || 'adresa ta de email'}</Text>
+            <Text style={styles.emailHighlight}>{email || t('auth.confirmEmail.emailFallback')}</Text>
 
             {/* Casetă informativă Spam / Junk */}
             <View style={styles.spamNoticeBox}>
               <View style={styles.spamNoticeHeader}>
                 <Ionicons name="alert-circle" size={17} color="#f59e0b" style={{ marginRight: 6 }} />
-                <Text style={styles.spamNoticeTitle}>Nu găsești email-ul în Inbox?</Text>
+                <Text style={styles.spamNoticeTitle}>{t('auth.confirmEmail.spamTitle')}</Text>
               </View>
               <Text style={styles.spamNoticeText}>
-                Verifică neapărat și folderul de <Text style={styles.spamNoticeBold}>Spam</Text>.
+                {t('auth.confirmEmail.spamPrefix')}
+                <Text style={styles.spamNoticeBold}>{t('auth.confirmEmail.spamBold')}</Text>
+                {t('auth.confirmEmail.spamSuffix')}
               </Text>
             </View>
 
             {/* Input Cod */}
             <View style={styles.codeContainer}>
-              <Text style={styles.inputLabel}>COD DE VERIFICARE</Text>
+              <Text style={styles.inputLabel}>{t('auth.confirmEmail.codeLabel')}</Text>
               <TextInput
                 style={styles.codeInput}
                 value={code}
@@ -190,7 +194,7 @@ export default function ConfirmEmailScreen({ route, navigation }) {
                 editable={!loading}
                 autoFocus={true}
               />
-              <Text style={styles.hintText}>Codul este valabil timp de 15 minute.</Text>
+              <Text style={styles.hintText}>{t('auth.confirmEmail.codeHint')}</Text>
             </View>
 
             {/* Buton Verificare */}
@@ -208,14 +212,14 @@ export default function ConfirmEmailScreen({ route, navigation }) {
               ) : (
                 <>
                   <Ionicons name="shield-checkmark-outline" size={20} color="#fff" style={{ marginRight: 8 }} />
-                  <Text style={styles.verifyButtonText}>Confirmă și Intră în Cont</Text>
+                  <Text style={styles.verifyButtonText}>{t('auth.confirmEmail.verifyBtn')}</Text>
                 </>
               )}
             </TouchableOpacity>
 
             {/* Secțiune Retrimitere Cod */}
             <View style={styles.resendSection}>
-              <Text style={styles.resendQuestion}>Nu ai primit codul? </Text>
+              <Text style={styles.resendQuestion}>{t('auth.confirmEmail.noCode')}</Text>
               <TouchableOpacity
                 onPress={handleResend}
                 disabled={countdown > 0 || resendLoading}
@@ -230,7 +234,9 @@ export default function ConfirmEmailScreen({ route, navigation }) {
                       countdown > 0 && styles.resendTextDisabled,
                     ]}
                   >
-                    {countdown > 0 ? `Retrimite codul (${countdown}s)` : 'Retrimite codul'}
+                    {countdown > 0
+                      ? t('auth.confirmEmail.resendWait', { seconds: countdown })
+                      : t('auth.confirmEmail.resendBtn')}
                   </Text>
                 )}
               </TouchableOpacity>
@@ -243,7 +249,7 @@ export default function ConfirmEmailScreen({ route, navigation }) {
               disabled={loading}
             >
               <Ionicons name="create-outline" size={16} color={colors.textSecondary} style={{ marginRight: 4 }} />
-              <Text style={styles.changeEmailText}>Ai greșit email-ul? Modifică datele</Text>
+              <Text style={styles.changeEmailText}>{t('auth.confirmEmail.changeEmail')}</Text>
             </TouchableOpacity>
           </View>
         </ScrollView>

@@ -3,12 +3,13 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useThemeColor } from '../../../constants/useThemeColor';
+import { useTranslation } from '../../../i18n/LanguageContext';
 
 const CATEGORY_SEGMENTS = [
-  { key: 'social',      label: 'Social',      color: '#27ae60' },
-  { key: 'proiect',     label: 'Proiecte',    color: '#f39c12' },
-  { key: 'sedinta',     label: 'Ședințe',     color: '#1C748C' },
-  { key: 'contributie', label: 'Contribuții', color: '#8e44ad' },
+  { key: 'social',      color: '#27ae60' },
+  { key: 'proiect',     color: '#f39c12' },
+  { key: 'sedinta',     color: '#1C748C' },
+  { key: 'contributie', color: '#8e44ad' },
 ];
 
 export default function ProfileStats({
@@ -20,6 +21,7 @@ export default function ProfileStats({
   hoursByCategory = null,
 }) {
   const { colors, isDark } = useThemeColor();
+  const { t } = useTranslation();
   const STANDARD_BLUE = colors.primary;
   const styles = createStyles(colors, isDark, STANDARD_BLUE);
 
@@ -27,6 +29,7 @@ export default function ProfileStats({
   const segments = hoursByCategory
     ? CATEGORY_SEGMENTS.map((seg) => ({
         ...seg,
+        label: t(`profile.stats.categories.${seg.key}`),
         hours: parseFloat(hoursByCategory[seg.key]) || 0,
       })).filter((seg) => seg.hours > 0)
     : [];
@@ -38,7 +41,7 @@ export default function ProfileStats({
         {/* Total Hours Card */}
         <View style={styles.hoursCard}>
           <Text style={styles.hoursValue}>{safeTotal.toFixed(1)}</Text>
-          <Text style={styles.hoursLabel}>Ore Acumulate</Text>
+          <Text style={styles.hoursLabel}>{t('profile.stats.totalHours')}</Text>
         </View>
 
         {/* Info Card */}
@@ -57,7 +60,7 @@ export default function ProfileStats({
             <Ionicons name="trophy-outline" size={16} color="#f59e0b" style={{ marginRight: 8 }} />
             <View>
               <Text style={styles.miniValue}>{rank ? `#${rank}` : '—'}</Text>
-              <Text style={styles.miniLabel}>Loc Clasament</Text>
+              <Text style={styles.miniLabel}>{t('profile.stats.rank')}</Text>
             </View>
           </View>
 
@@ -65,7 +68,7 @@ export default function ProfileStats({
             <Ionicons name="checkmark-done-circle-outline" size={16} color={STANDARD_BLUE} style={{ marginRight: 8 }} />
             <View>
               <Text style={styles.miniValue}>{eventsCount ?? 0}</Text>
-              <Text style={styles.miniLabel}>Activități</Text>
+              <Text style={styles.miniLabel}>{t('profile.stats.activities')}</Text>
             </View>
           </View>
         </View>
@@ -91,7 +94,7 @@ export default function ProfileStats({
               <View key={seg.key} style={styles.legendItem}>
                 <View style={[styles.legendDot, { backgroundColor: seg.color }]} />
                 <Text style={styles.legendText}>
-                  {seg.label}: <Text style={styles.legendHours}>{seg.hours.toFixed(1)}h</Text>
+                  {seg.label}: <Text style={styles.legendHours}>{seg.hours.toFixed(1)}{t('common.hoursShort')}</Text>
                 </Text>
               </View>
             ))}

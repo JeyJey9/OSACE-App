@@ -16,10 +16,11 @@ import { useThemeColor } from '../../../constants/useThemeColor';
 import ScreenContainer from '../../../components/layout/ScreenContainer';
 import EmptyState from '../../../components/EmptyState';
 import { formatDistanceToNow } from 'date-fns';
-import { ro } from 'date-fns/locale';
+import { useTranslation } from '../../../i18n/LanguageContext';
 
 export default function BlockedUsersScreen() {
   const { colors, isDark } = useThemeColor();
+  const { t, dateLocale } = useTranslation();
   const navigation = useNavigation();
   const [blockedUsers, setBlockedUsers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -44,7 +45,7 @@ export default function BlockedUsersScreen() {
       const response = await api.get('/api/posts/blocked-users');
       setBlockedUsers(response.data);
     } catch {
-      Alert.alert('Eroare', 'Nu s-a putut încărca lista de utilizatori blocați.');
+      Alert.alert(t('common.error'), t('profile.blocked.loadError'));
     } finally {
       setLoading(false);
     }
@@ -57,18 +58,18 @@ export default function BlockedUsersScreen() {
 
   const handleUnblock = (user) => {
     Alert.alert(
-      'Deblochează Utilizator',
-      `Ești sigur că vrei să deblochezi pe ${user.display_name}?`,
+      t('profile.blocked.unblockTitle'),
+      t('profile.blocked.unblockConfirm', { name: user.display_name }),
       [
-        { text: 'Anulează', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: 'Deblochează', onPress: async () => {
+          text: t('profile.blocked.unblockBtn'), onPress: async () => {
             setUnblockingId(user.user_id);
             try {
               await api.delete(`/api/posts/users/${user.user_id}/block`);
               setBlockedUsers(prev => prev.filter(u => u.user_id !== user.user_id));
             } catch {
-              Alert.alert('Eroare', 'Nu s-a putut debloca utilizatorul.');
+              Alert.alert(t('common.error'), t('profile.blocked.unblockError'));
             } finally {
               setUnblockingId(null);
             }
@@ -82,6 +83,10 @@ export default function BlockedUsersScreen() {
 
   const BlockedUserItem = ({ item }) => {
     const isUnblocking = unblockingId === item.user_id;
+    const timeAgo = formatDistanceToNow(new Date(item.blocked_at.replace(' ', 'T')), {
+      addSuffix: true,
+      locale: dateLocale,
+    });
 
     return (
       <View style={styles.userCard}>
@@ -99,7 +104,7 @@ export default function BlockedUsersScreen() {
           <View style={styles.userTextContainer}>
             <Text style={styles.userName}>{item.display_name}</Text>
             <Text style={styles.blockedDate}>
-              Blocat {formatDistanceToNow(new Date(item.blocked_at.replace(' ', 'T')), { addSuffix: true, locale: ro })}
+              {t('profile.blocked.blockedAgo', { time: timeAgo })}
             </Text>
           </View>
         </View>
@@ -112,7 +117,7 @@ export default function BlockedUsersScreen() {
           {isUnblocking ? (
             <ActivityIndicator size="small" color={colors.primary} />
           ) : (
-            <Text style={styles.unblockBtnText}>Deblochează</Text>
+            <Text style={styles.unblockBtnText}>{t('profile.blocked.unblockBtn')}</Text>
           )}
         </TouchableOpacity>
       </View>
@@ -132,8 +137,8 @@ export default function BlockedUsersScreen() {
         ListEmptyComponent={
           <EmptyState
             illustration="no_results"
-            title="Niciun utilizator blocat"
-            subtitle="Nu ai blocat niciun utilizator."
+            title={t('profile.blocked.emptyTitle')}
+            subtitle={t('profile.blocked.emptySub')}
           />
         }
       />

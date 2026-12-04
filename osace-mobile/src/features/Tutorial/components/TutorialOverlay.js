@@ -16,6 +16,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
 
 import { useThemeColor } from '../../../constants/useThemeColor';
+import { useTranslation } from '../../../i18n/LanguageContext';
 import { useTutorial } from '../TutorialContext';
 import GestureHint from './GestureHint';
 
@@ -32,6 +33,7 @@ export default function TutorialOverlay() {
   } = useTutorial();
 
   const { colors, isDark } = useThemeColor();
+  const { t } = useTranslation();
   const insets = useSafeAreaInsets();
 
   const overlayContainerRef = useRef(null);
@@ -359,7 +361,13 @@ export default function TutorialOverlay() {
       >
         {/* Header card: indicator pași + buton Sari peste */}
         <View style={styles.cardHeader}>
-          <View style={styles.stepDotsRow}>
+          <View
+            style={styles.stepDotsRow}
+            accessibilityLabel={t('tutorial.overlay.stepProgress', {
+              current: stepIndex + 1,
+              total: totalSteps,
+            })}
+          >
             {Array.from({ length: totalSteps }).map((_, i) => (
               <View
                 key={i}
@@ -382,7 +390,7 @@ export default function TutorialOverlay() {
           {currentStep.showSkip && !isFirstRun && (
             <TouchableOpacity onPress={skip} hitSlop={10} style={styles.skipBtn}>
               <Text style={[styles.skipBtnText, { color: colors.textSecondary }]}>
-                Sari peste
+                {t('tutorial.overlay.skip')}
               </Text>
             </TouchableOpacity>
           )}
@@ -412,10 +420,10 @@ export default function TutorialOverlay() {
                 />
                 <Text style={[styles.interactiveHintText, { color: colors.primary }]}>
                   {currentStep.id === 'avatar'
-                    ? 'Atinge poza ta'
+                    ? t('tutorial.overlay.hintAvatar')
                     : currentStep.id === 'drawer_swipe'
-                    ? 'Glisează din stânga'
-                    : 'Glisează spre stânga'}
+                    ? t('tutorial.overlay.hintDrawerSwipe')
+                    : t('tutorial.overlay.hintTabSwipe')}
                 </Text>
               </View>
 
@@ -427,7 +435,7 @@ export default function TutorialOverlay() {
                   activeOpacity={0.7}
                 >
                   <Text style={[styles.fallbackBtnText, { color: colors.primary }]}>
-                    Mai departe →
+                    {t('tutorial.overlay.fallbackNext')}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -439,7 +447,7 @@ export default function TutorialOverlay() {
               activeOpacity={0.8}
             >
               <Text style={styles.primaryButtonText}>
-                {currentStep.primaryButtonText || 'Mai departe'}
+                {currentStep.primaryButtonText || t('tutorial.overlay.defaultNext')}
               </Text>
               <Ionicons name="arrow-forward" size={16} color="#ffffff" style={{ marginLeft: 6 }} />
             </TouchableOpacity>

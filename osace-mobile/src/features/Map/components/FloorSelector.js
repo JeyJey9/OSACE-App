@@ -2,17 +2,27 @@ import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Platform } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { useThemeColor } from '../../../constants/useThemeColor';
+import { useTranslation } from '../../../i18n/LanguageContext';
 
 const FLOORS = [
-  { id: 'E3', label: 'E3', title: 'Etaj 3' },
-  { id: 'E2', label: 'E2', title: 'Etaj 2' },
-  { id: 'E1', label: 'E1', title: 'Etaj 1' },
-  { id: 'P', label: 'P', title: 'Parter' },
-  { id: 'B', label: 'B', title: 'Demisol' },
+  { id: 'E3', label: 'E3', titleKey: 'map.floors.E3' },
+  { id: 'E2', label: 'E2', titleKey: 'map.floors.E2' },
+  { id: 'E1', label: 'E1', titleKey: 'map.floors.E1' },
+  { id: 'P', label: 'P', titleKey: 'map.floors.P' },
+  { id: 'B', label: 'B', titleKey: 'map.floors.B' },
 ];
+
+export function getFloorLabel(floorId, t) {
+  if (!floorId) return '';
+  const key = `map.floors.${floorId}`;
+  const translated = t(key);
+  if (translated !== key) return translated;
+  return floorId;
+}
 
 const FloorSelector = ({ activeFloor, onFloorChange, style }) => {
   const { colors, isDark } = useThemeColor();
+  const { t } = useTranslation();
 
   const handlePress = (floorId) => {
     if (floorId !== activeFloor) {
@@ -40,7 +50,7 @@ const FloorSelector = ({ activeFloor, onFloorChange, style }) => {
           <TouchableOpacity
             key={floor.id}
             accessibilityRole="button"
-            accessibilityLabel={floor.title}
+            accessibilityLabel={t(floor.titleKey)}
             accessibilityState={{ selected: isActive }}
             activeOpacity={0.7}
             onPress={() => handlePress(floor.id)}

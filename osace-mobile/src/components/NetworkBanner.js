@@ -3,8 +3,10 @@ import { Text, StyleSheet, Animated } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTranslation } from '../i18n/LanguageContext';
 
 export default function NetworkBanner() {
+  const { t } = useTranslation();
   const [isOffline, setIsOffline] = useState(false);
   const [showRestoredMsg, setShowRestoredMsg] = useState(false);
   const slideAnim = useRef(new Animated.Value(80)).current;
@@ -65,7 +67,7 @@ export default function NetworkBanner() {
 
   const bgColor = showRestoredMsg ? '#27ae60' : '#e74c3c';
   const iconName = showRestoredMsg ? 'wifi' : 'wifi-outline';
-  const message = showRestoredMsg ? 'Conexiune restaurată' : 'Fără conexiune la internet';
+  const message = showRestoredMsg ? t('common.network.restored') : t('common.network.offline');
 
   if (!isOffline && !showRestoredMsg) return null;
 

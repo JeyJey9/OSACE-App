@@ -15,6 +15,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import Toast from 'react-native-toast-message';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useThemeColor } from '../../../constants/useThemeColor';
+import { useTranslation } from '../../../i18n/LanguageContext';
 
 export default function ResetPasswordScreen({ route, navigation }) {
   const email = route.params?.email || '';
@@ -24,21 +25,22 @@ export default function ResetPasswordScreen({ route, navigation }) {
   const [loading, setLoading] = useState(false);
 
   const { colors, isDark } = useThemeColor();
+  const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const styles = createStyles(colors, isDark, insets);
 
   const handlePerformReset = async () => {
     if (!email) {
-      Alert.alert('Eroare', 'Adresa de email lipsește. Te rugăm să soliciți un cod nou.');
+      Alert.alert(t('common.error'), t('auth.resetPassword.errMissingEmail'));
       navigation.goBack();
       return;
     }
     if (!token || !newPassword) {
-      Alert.alert('Eroare', 'Te rugăm să completezi codul și noua parolă.');
+      Alert.alert(t('common.error'), t('auth.resetPassword.errMissingFields'));
       return;
     }
     if (newPassword.length < 8) {
-      Alert.alert('Eroare', 'Parola nouă trebuie să aibă cel puțin 8 caractere.');
+      Alert.alert(t('common.error'), t('auth.resetPassword.errShortPassword'));
       return;
     }
 
@@ -52,13 +54,13 @@ export default function ResetPasswordScreen({ route, navigation }) {
 
       Toast.show({
         type: 'success',
-        text1: 'Succes!',
-        text2: response.data.message || 'Parola a fost resetată.',
+        text1: t('common.success'),
+        text2: response.data.message || t('auth.resetPassword.successFallback'),
       });
       navigation.navigate('Login');
     } catch (error) {
       console.error('Eroare la efectuarea resetării:', error.response?.data);
-      Alert.alert('Eroare', error.response?.data?.error || 'A apărut o problemă.');
+      Alert.alert(t('common.error'), error.response?.data?.error || t('auth.resetPassword.errGeneric'));
     } finally {
       setLoading(false);
     }
@@ -71,12 +73,14 @@ export default function ResetPasswordScreen({ route, navigation }) {
         style={styles.content}
       >
         <Ionicons name="key-outline" size={60} color={colors.primary} style={styles.icon} />
-        <Text style={styles.title}>Setează Parola Nouă</Text>
+        <Text style={styles.title}>{t('auth.resetPassword.title')}</Text>
         <Text style={styles.subtitle}>
-          Am trimis un cod de 6 cifre la <Text style={styles.emailHighlight}>{email || 'adresa ta'}</Text>. Introdu-l mai jos.
+          {t('auth.resetPassword.subPrefix')}
+          <Text style={styles.emailHighlight}>{email || t('auth.resetPassword.addressFallback')}</Text>
+          {t('auth.resetPassword.subSuffix')}
         </Text>
 
-        <Text style={styles.label}>Codul din Email</Text>
+        <Text style={styles.label}>{t('auth.resetPassword.codeLabel')}</Text>
         <TextInput
           style={styles.input}
           value={token}
@@ -89,12 +93,12 @@ export default function ResetPasswordScreen({ route, navigation }) {
           editable={!loading}
         />
 
-        <Text style={styles.label}>Parola Nouă</Text>
+        <Text style={styles.label}>{t('auth.resetPassword.newPasswordLabel')}</Text>
         <TextInput
           style={styles.input}
           value={newPassword}
           onChangeText={setNewPassword}
-          placeholder="Minim 8 caractere"
+          placeholder={t('auth.resetPassword.newPasswordPlaceholder')}
           placeholderTextColor={colors.textSecondary}
           secureTextEntry
           textContentType="newPassword"
@@ -109,7 +113,7 @@ export default function ResetPasswordScreen({ route, navigation }) {
           {loading ? (
             <ActivityIndicator color="white" />
           ) : (
-            <Text style={styles.buttonText}>Resetează Parola</Text>
+            <Text style={styles.buttonText}>{t('auth.resetPassword.submitBtn')}</Text>
           )}
         </TouchableOpacity>
 
@@ -118,7 +122,7 @@ export default function ResetPasswordScreen({ route, navigation }) {
           onPress={() => navigation.goBack()}
           disabled={loading}
         >
-          <Text style={styles.backButtonText}>Înapoi</Text>
+          <Text style={styles.backButtonText}>{t('auth.resetPassword.backBtn')}</Text>
         </TouchableOpacity>
       </KeyboardAvoidingView>
     </View>

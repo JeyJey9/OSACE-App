@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, Modal, StyleSheet, Pressable } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useThemeColor } from '../../../constants/useThemeColor';
+import { useTranslation } from '../../../i18n/LanguageContext';
 
 const formatCompactPeriod = (raw) => {
   if (!raw || typeof raw !== 'string') return '';
@@ -13,20 +14,22 @@ const formatCompactPeriod = (raw) => {
 
 export default function BadgeList({ badges, isOwnProfile = true }) {
   const { colors, isDark } = useThemeColor();
+  const { t, translateBadge } = useTranslation();
   const STANDARD_BLUE = isDark ? '#4A90E2' : '#1566B9';
   const styles = createStyles(colors, isDark, STANDARD_BLUE);
 
   const [selectedBadge, setSelectedBadge] = useState(null);
+  const translatedSelected = selectedBadge ? translateBadge(selectedBadge) : null;
 
   return (
     <View style={styles.card}>
-      <Text style={styles.sectionTitle}>REALIZĂRI ({badges?.length || 0})</Text>
+      <Text style={styles.sectionTitle}>{t('badges.sectionTitle', { count: badges?.length || 0 })}</Text>
       <View style={styles.badgesContainer}>
         {(!badges || badges.length === 0) ? (
           <View style={styles.emptyContainer}>
             <Ionicons name="ribbon-outline" size={32} color={colors.textSecondary} style={{ marginBottom: 8, opacity: 0.5 }} />
             <Text style={styles.emptyBadgesText}>
-              {isOwnProfile ? 'Nu ai câștigat niciun badge încă.' : 'Nu are realizări încă.'}
+              {isOwnProfile ? t('badges.emptyOwn') : t('badges.emptyOther')}
             </Text>
           </View>
         ) : (
@@ -35,23 +38,26 @@ export default function BadgeList({ badges, isOwnProfile = true }) {
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.badgeListContent}
           >
-            {badges.map((item) => (
-              <TouchableOpacity
-                key={item.id.toString()}
-                style={styles.badgeItem}
-                onPress={() => setSelectedBadge(item)}
-              >
-                <View style={styles.badgeIconContainer}>
-                  <Ionicons name={item.icon_name} size={32} color={colors.primary} />
-                </View>
-                <Text style={styles.badgeName} numberOfLines={2}>{item.name}</Text>
-                {!!item.period_label && (
-                  <Text style={styles.badgePeriodTag} numberOfLines={1}>
-                    {formatCompactPeriod(item.period_label)}
-                  </Text>
-                )}
-              </TouchableOpacity>
-            ))}
+            {badges.map((item) => {
+              const translated = translateBadge(item);
+              return (
+                <TouchableOpacity
+                  key={item.id.toString()}
+                  style={styles.badgeItem}
+                  onPress={() => setSelectedBadge(item)}
+                >
+                  <View style={styles.badgeIconContainer}>
+                    <Ionicons name={item.icon_name} size={32} color={colors.primary} />
+                  </View>
+                  <Text style={styles.badgeName} numberOfLines={2}>{translated.name}</Text>
+                  {!!item.period_label && (
+                    <Text style={styles.badgePeriodTag} numberOfLines={1}>
+                      {formatCompactPeriod(item.period_label)}
+                    </Text>
+                  )}
+                </TouchableOpacity>
+              );
+            })}
           </ScrollView>
         )}
       </View>
@@ -70,14 +76,14 @@ export default function BadgeList({ badges, isOwnProfile = true }) {
                 <View style={styles.modalIconBox}>
                   <Ionicons name={selectedBadge.icon_name} size={60} color={STANDARD_BLUE} />
                 </View>
-                <Text style={styles.modalTitle}>{selectedBadge.name}</Text>
-                <Text style={styles.modalDescription}>{selectedBadge.description}</Text>
+                <Text style={styles.modalTitle}>{translatedSelected.name}</Text>
+                <Text style={styles.modalDescription}>{translatedSelected.description}</Text>
 
                 {!!selectedBadge.period_label && (
                   <View style={styles.modalPeriodBox}>
                     <Ionicons name="calendar-outline" size={15} color="#d97706" />
                     <Text style={styles.modalPeriodText}>
-                      Perioada câștigată: {selectedBadge.period_label}
+                      {t('badges.earnedPeriod', { period: selectedBadge.period_label })}
                     </Text>
                   </View>
                 )}
@@ -86,7 +92,7 @@ export default function BadgeList({ badges, isOwnProfile = true }) {
                   style={styles.modalButton} 
                   onPress={() => setSelectedBadge(null)}
                 >
-                  <Text style={styles.modalButtonText}>Ok</Text>
+                  <Text style={styles.modalButtonText}>{t('common.ok')}</Text>
                 </TouchableOpacity>
               </>
             )}

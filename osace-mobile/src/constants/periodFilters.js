@@ -17,6 +17,13 @@ export const ACADEMIC_MONTH_OPTIONS = [
   { label: 'August', value: 8 },
 ];
 
+export function getAcademicMonthOptions(t) {
+  return ACADEMIC_MONTH_OPTIONS.map((opt) => ({
+    value: opt.value,
+    label: t ? t(`common.months.${opt.value}`) : opt.label,
+  }));
+}
+
 export function getDefaultAcademicYear() {
   const now = new Date();
   const month = now.getMonth() + 1;

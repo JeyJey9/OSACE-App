@@ -2,9 +2,11 @@ import React, { useEffect } from 'react';
 import { View, Text, Modal, TouchableOpacity, StyleSheet, Linking, BackHandler, Platform } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useThemeColor } from '../../constants/useThemeColor';
+import { useTranslation } from '../../i18n/LanguageContext';
 
 export default function UpdateModal({ visible, isRequired, updateUrl, latestVersion, onClose }) {
   const { colors, isDark } = useThemeColor();
+  const { t } = useTranslation();
   const STANDARD_BLUE = colors.primary;
   const styles = createStyles(colors, isDark, STANDARD_BLUE);
 
@@ -78,19 +80,19 @@ export default function UpdateModal({ visible, isRequired, updateUrl, latestVers
 
           {/* Titluri premium */}
           <Text style={styles.modalTitle}>
-            {isRequired ? "Actualizare Obligatorie" : "Versiune Nouă Disponibilă!"}
+            {isRequired ? t('common.update.requiredTitle') : t('common.update.availableTitle')}
           </Text>
 
           {latestVersion && (
             <View style={styles.versionBadge}>
-              <Text style={styles.versionBadgeText}>Versiunea {latestVersion}</Text>
+              <Text style={styles.versionBadgeText}>{t('common.update.versionLabel', { version: latestVersion })}</Text>
             </View>
           )}
 
           <Text style={styles.modalDescription}>
             {isRequired
-              ? "Pentru a continua să folosești aplicația OSACE, este necesar să descarci ultima versiune din store."
-              : "Actualizează acum!"}
+              ? t('common.update.requiredBody')
+              : t('common.update.availableBody')}
           </Text>
 
           {/* Secțiune Butoane */}
@@ -101,7 +103,7 @@ export default function UpdateModal({ visible, isRequired, updateUrl, latestVers
               activeOpacity={0.8}
             >
               <Ionicons name="cloud-download-outline" size={20} color="white" style={{ marginRight: 8 }} />
-              <Text style={styles.primaryButtonText}>Actualizează Acum</Text>
+              <Text style={styles.primaryButtonText}>{t('common.update.updateNow')}</Text>
             </TouchableOpacity>
 
             {!isRequired && (
@@ -110,7 +112,7 @@ export default function UpdateModal({ visible, isRequired, updateUrl, latestVers
                 onPress={onClose}
                 activeOpacity={0.7}
               >
-                <Text style={styles.secondaryButtonText}>Mai târziu</Text>
+                <Text style={styles.secondaryButtonText}>{t('common.update.later')}</Text>
               </TouchableOpacity>
             )}
           </View>

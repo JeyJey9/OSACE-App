@@ -6,12 +6,13 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useAuth } from '../../../Auth/AuthContext';
 import ScreenContainer from '../../../../components/layout/ScreenContainer';
 import { useThemeColor } from '../../../../constants/useThemeColor';
+import { useTranslation } from '../../../../i18n/LanguageContext';
 import EmptyState from '../../../../components/EmptyState';
 
 const ROLE_CHIPS = [
-  { key: 'user', label: 'Voluntari', color: '#3498db', icon: 'person-outline' },
-  { key: 'coordonator', label: 'Coordonatori', color: '#f39c12', icon: 'people-circle-outline' },
-  { key: 'admin', label: 'Admini', color: '#e74c3c', icon: 'shield-outline' },
+  { key: 'user', color: '#3498db', icon: 'person-outline' },
+  { key: 'coordonator', color: '#f39c12', icon: 'people-circle-outline' },
+  { key: 'admin', color: '#e74c3c', icon: 'shield-outline' },
 ];
 
 export default function UserListScreen() {
@@ -26,6 +27,7 @@ export default function UserListScreen() {
 
   const navigation = useNavigation();
   const { colors, isDark } = useThemeColor();
+  const { t } = useTranslation();
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -97,11 +99,11 @@ export default function UserListScreen() {
   const getSortIconAndLabel = () => {
     switch (sortBy) {
       case 'hours_desc':
-        return { icon: 'trending-down-outline', label: 'Ore: Max → Min' };
+        return { icon: 'trending-down-outline' };
       case 'hours_asc':
-        return { icon: 'trending-up-outline', label: 'Ore: Min → Max' };
+        return { icon: 'trending-up-outline' };
       default:
-        return { icon: 'swap-vertical-outline', label: 'Nume: A-Z' };
+        return { icon: 'swap-vertical-outline' };
     }
   };
 
@@ -121,7 +123,7 @@ export default function UserListScreen() {
           <Ionicons name="search" size={18} color={colors.textSecondary} style={{ marginRight: 8 }} />
           <TextInput
             style={styles.searchInput}
-            placeholder="Caută utilizator..."
+            placeholder={t('admin.users.list.searchPlaceholder')}
             placeholderTextColor={colors.textSecondary}
             value={searchQuery}
             onChangeText={setSearchQuery}
@@ -167,7 +169,7 @@ export default function UserListScreen() {
                 styles.chipText,
                 { color: isSelected ? r.color : colors.textSecondary, fontWeight: isSelected ? '800' : '600' }
               ]}>
-                {r.label}
+                {t(`admin.users.list.roles.${r.key}`)}
               </Text>
             </TouchableOpacity>
           );
@@ -179,6 +181,13 @@ export default function UserListScreen() {
   const renderUserItem = ({ item }) => {
     const isSelf = String(item.id) === String(loggedInAdmin?.id || loggedInAdmin?.userId);
     const roleColor = item.role === 'admin' ? '#e74c3c' : item.role === 'coordonator' ? '#f39c12' : '#3498db';
+    const roleLabel = item.role === 'admin'
+      ? t('common.roles.admin')
+      : item.role === 'coordonator'
+        ? t('common.roles.coordonator')
+        : item.role === 'user'
+          ? t('common.roles.voluntar')
+          : item.role;
 
     const displayName = item.display_name ? item.display_name.trim() : '';
     const fullName = `${item.first_name || ''} ${item.last_name || ''}`.trim();
@@ -219,7 +228,7 @@ export default function UserListScreen() {
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
             <View style={[styles.roleTag, { backgroundColor: roleColor + '20' }]}>
               <Text style={[styles.roleTagText, { color: roleColor }]}>
-                {item.role.toUpperCase()} {isSelf ? '(TU)' : ''}
+                {roleLabel.toUpperCase()} {isSelf ? t('admin.users.list.youTag') : ''}
               </Text>
             </View>
 
@@ -241,7 +250,7 @@ export default function UserListScreen() {
         <View style={styles.rightContainer}>
           <View style={styles.hoursContainer}>
             <Text style={styles.hoursValue}>{item.total_hours}</Text>
-            <Text style={styles.hoursLabel}>ore</Text>
+            <Text style={styles.hoursLabel}>{t('common.hoursUnit')}</Text>
           </View>
           <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} style={{ marginLeft: 5 }} />
         </View>
@@ -264,8 +273,8 @@ export default function UserListScreen() {
           ListEmptyComponent={
             <EmptyState
               illustration="no_users"
-              title="Niciun utilizator găsit"
-              subtitle="Încearcă să schimbi termenul de căutare sau filtrele."
+              title={t('admin.users.list.emptyTitle')}
+              subtitle={t('admin.users.list.emptySub')}
             />
           }
         />

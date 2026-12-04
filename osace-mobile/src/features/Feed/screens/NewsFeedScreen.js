@@ -25,14 +25,21 @@ import ScreenContainer from '../../../components/layout/ScreenContainer';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import EmptyState from '../../../components/EmptyState';
 import AnnouncementBanner from '../../../components/AnnouncementBanner';
+import SecretSantaBanner from '../../SecretSanta/components/SecretSantaBanner';
+import { ActivePollsSection } from '../../Polls/components/PollFeedCard';
+import { useAppConfig } from '../../Config/AppConfigContext';
+import { useTranslation } from '../../../i18n/LanguageContext';
 
 export default function NewsFeedScreen() {
   const navigation = useNavigation();
   const { user, reloadUser } = useAuth();
+  const { features, refreshFeatures } = useAppConfig();
+  const { t } = useTranslation();
   const managementTabName = user?.role === 'admin' ? 'Admin' : 'Coordonare';
 
   // ─── Banner informativ dinamic administrat de admin ───
   const [announcement, setAnnouncement] = useState(null);
+  const [activePolls, setActivePolls] = useState([]);
 
   const fetchAnnouncement = async () => {
     try {
@@ -42,6 +49,17 @@ export default function NewsFeedScreen() {
       }
     } catch (e) {
       // Ignorăm erorile de rețea pentru banner (nu blocăm ecranul)
+    }
+  };
+
+  const fetchPolls = async () => {
+    try {
+      const res = await api.get('/api/polls/active');
+      if (Array.isArray(res?.data)) {
+        setActivePolls(res.data);
+      }
+    } catch (e) {
+      // Silent fallback
     }
   };
 
@@ -59,10 +77,10 @@ export default function NewsFeedScreen() {
     setSyncingIg(true);
     try {
       const res = await api.post('/api/posts/sync-instagram');
-      Alert.alert('Sincronizare Reușită 📸', res.data.message);
+      Alert.alert(t('feed.igSyncTitle'), res.data.message);
       fetchPosts({ silent: false });
     } catch (err) {
-      Alert.alert('Sincronizare Instagram', err.response?.data?.error || 'Nu s-a putut conecta la API-ul Instagram.');
+      Alert.alert(t('feed.igSyncErrorTitle'), err.response?.data?.error || t('feed.igSyncErrorSub'));
     } finally {
       setSyncingIg(false);
     }
@@ -94,6 +112,7 @@ export default function NewsFeedScreen() {
   ).current;
 
   const isUnverified = user?.role === 'user' && user?.student_verification_status !== 'verified';
+  const isPollEligible = !isUnverified;
 
   // Pulse animation for the verification banner — runs only when banner is shown
   const pulseAnim = React.useRef(new Animated.Value(1)).current;
@@ -122,7 +141,7 @@ export default function NewsFeedScreen() {
       setPosts(response.data);
     } catch (error) {
       console.error("Eroare la preluarea postărilor:", error);
-      if (!silent) Alert.alert("Eroare", "Nu s-au putut încărca noutățile.");
+      if (!silent) Alert.alert(t('common.error'), t('feed.fetchError'));
     } finally {
       setLoading(false);
       hasLoadedOnce.current = true;
@@ -135,10 +154,12 @@ export default function NewsFeedScreen() {
     await Promise.all([
       fetchPosts({ silent: true }),
       fetchAnnouncement(),
+      fetchPolls(),
+      refreshFeatures(),
       reloadUser()
     ]);
     setRefreshing(false);
-  }, [reloadUser]);
+  }, [reloadUser, refreshFeatures]);
 
   useFocusEffect(
     useCallback(() => {
@@ -147,6 +168,8 @@ export default function NewsFeedScreen() {
       const hasCached = screenCache.get(CACHE_KEY) !== null;
       fetchPosts({ silent: hasCached });
       fetchAnnouncement();
+      fetchPolls();
+      refreshFeatures();
 
       // Activează Drawer-ul nativ NUMAI pe tab-ul Noutăți (fluid tracking).
       const drawerNav = navigation.getParent('MainDrawer');
@@ -188,24 +211,55 @@ export default function NewsFeedScreen() {
 
   const styles = useMemo(() => createStyles(colors), [colors]);
 
+  const handlePollUpdated = useCallback((updatedPoll) => {
+    setActivePolls((prev) => prev.map((p) => (p.id === updatedPoll.id ? updatedPoll : p)));
+  }, []);
+
+  const listHeaderElement = useMemo(() => {
+    const hasBanner = announcement && announcement.isActive && announcement.text?.trim()?.length > 0;
+    const hasSecretSanta = !!features?.secret_santa_enabled && !!features?.secret_santa;
+    const hasPolls = activePolls.length > 0;
+
+    if (!hasBanner && !hasSecretSanta && !hasPolls) return null;
+
+    return (
+      <View style={styles.bannerWrapper}>
+        {hasBanner && (
+          <AnnouncementBanner
+            announcement={announcement}
+            variant="news"
+          />
+        )}
+        {hasSecretSanta && (
+          <SecretSantaBanner
+            edition={features.secret_santa}
+            onPress={() => navigation.getParent('MainDrawer')?.navigate('SecretSanta')}
+          />
+        )}
+        {hasPolls && (
+          <ActivePollsSection
+            polls={activePolls}
+            isVerified={isPollEligible}
+            onPollUpdated={handlePollUpdated}
+            onPressVerify={() => navigation.navigate('StudentVerification')}
+          />
+        )}
+      </View>
+    );
+  }, [announcement, features, activePolls, isPollEligible, handlePollUpdated, navigation, styles.bannerWrapper]);
+
   return (
     <View style={{ flex: 1 }} {...rightZonePanResponder.panHandlers}>
       <ScreenContainer scrollable={false}>
-        {/* Banner Informativ Dinamic Admin (fix sub header) */}
-        {announcement && announcement.isActive && announcement.text?.trim()?.length > 0 && (
-          <View style={styles.bannerWrapper}>
-            <AnnouncementBanner
-              announcement={announcement}
-              variant="news"
-            />
-          </View>
-        )}
-
         {loading ? (
-          <FeedSkeleton />
+          <>
+            {listHeaderElement}
+            <FeedSkeleton />
+          </>
         ) : (
           <FlatList
             data={posts}
+            ListHeaderComponent={listHeaderElement}
             onViewableItemsChanged={onViewableItemsChanged}
             viewabilityConfig={viewabilityConfig}
             renderItem={({ item, index }) => (
@@ -229,8 +283,8 @@ export default function NewsFeedScreen() {
             ListEmptyComponent={() => (
               <EmptyState
                 illustration="no_feed"
-                title="Nicio noutate încă"
-                subtitle="Nu există postări în momentul de față. Revino mai târziu!"
+                title={t('feed.emptyTitle')}
+                subtitle={t('feed.emptySub')}
               />
             )}
             contentContainerStyle={styles.listContent}
@@ -249,11 +303,11 @@ export default function NewsFeedScreen() {
                 <Ionicons name="shield-half-outline" size={22} color="white" />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.verifyBannerTitle}>Verifică-ți contul de student</Text>
+                <Text style={styles.verifyBannerTitle}>{t('feed.verifyTitle')}</Text>
                 <Text style={styles.verifyBannerSub}>
                   {user?.student_verification_status === 'pending'
-                    ? 'Cererea ta este în așteptare — vei fi notificat.'
-                    : 'Necesar pentru a te înscrie la activități.'}
+                    ? t('feed.verifyPendingSub')
+                    : t('feed.verifyActionSub')}
                 </Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color="white" />

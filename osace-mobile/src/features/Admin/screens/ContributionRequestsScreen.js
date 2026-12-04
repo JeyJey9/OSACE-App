@@ -8,11 +8,13 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import Toast from 'react-native-toast-message';
 import ScreenContainer from '../../../components/layout/ScreenContainer';
 import { useThemeColor } from '../../../constants/useThemeColor';
+import { useTranslation } from '../../../i18n/LanguageContext';
 
 export default function ContributionRequestsScreen() {
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
   const { colors, isDark } = useThemeColor();
+  const { t, intlLocale } = useTranslation();
   const navigation = useNavigation();
 
   useLayoutEffect(() => {
@@ -35,7 +37,7 @@ export default function ContributionRequestsScreen() {
       const res = await api.get('/api/admin/contributions/pending');
       setRequests(res.data);
     } catch (error) {
-      Toast.show({ type: 'error', text1: 'Eroare la încărcarea cererilor.' });
+      Toast.show({ type: 'error', text1: t('admin.contributions.requests.loadError') });
     } finally {
       setLoading(false);
     }
@@ -45,20 +47,25 @@ export default function ContributionRequestsScreen() {
 
   const handleAction = (id, action) => {
     Alert.alert(
-      action === 'approve' ? 'Aprobare' : 'Respingere',
-      `Sigur dorești să ${action === 'approve' ? 'aprobi' : 'respingi'} această contribuție?`,
+      action === 'approve' ? t('admin.contributions.requests.approveTitle') : t('admin.contributions.requests.rejectTitle'),
+      t('admin.contributions.requests.confirmBody', {
+        action: action === 'approve' ? t('admin.contributions.requests.confirmVerbApprove') : t('admin.contributions.requests.confirmVerbReject'),
+      }),
       [
-        { text: 'Anulează', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         { 
-          text: 'Da', 
+          text: t('common.yes'), 
           style: action === 'approve' ? 'default' : 'destructive',
           onPress: async () => {
             try {
               await api.post(`/api/admin/contributions/${id}/${action}`);
-              Toast.show({ type: 'success', text1: `Contribuție ${action === 'approve' ? 'aprobată' : 'respinsă'}.` });
+              Toast.show({
+                type: 'success',
+                text1: action === 'approve' ? t('admin.contributions.requests.approvedToast') : t('admin.contributions.requests.rejectedToast'),
+              });
               fetchRequests();
             } catch (error) {
-              Alert.alert('Eroare', 'Acțiunea a eșuat.');
+              Alert.alert(t('common.error'), t('admin.contributions.requests.actionError'));
             }
           }
         }
@@ -73,10 +80,10 @@ export default function ContributionRequestsScreen() {
       <View style={styles.cardHeader}>
         <View style={styles.headerText}>
           <Text style={styles.title}>{item.title}</Text>
-          <Text style={styles.date}>{new Date(item.created_at).toLocaleString('ro-RO')}</Text>
+          <Text style={styles.date}>{new Date(item.created_at).toLocaleString(intlLocale)}</Text>
         </View>
         <View style={styles.hoursBadge}>
-          <Text style={styles.hoursText}>+{item.awarded_hours}h</Text>
+          <Text style={styles.hoursText}>+{item.awarded_hours}{t('common.hoursShort')}</Text>
         </View>
       </View>
       
@@ -85,14 +92,14 @@ export default function ContributionRequestsScreen() {
       <View style={styles.metaRow}>
         <Ionicons name="person-circle-outline" size={16} color={colors.textSecondary} />
         <Text style={styles.metaText}>
-          Către: <Text style={styles.bold}>{item.target_first} {item.target_last}</Text>
+          {t('admin.contributions.requests.toLabel')} <Text style={styles.bold}>{item.target_first} {item.target_last}</Text>
         </Text>
       </View>
 
       <View style={styles.metaRow}>
         <Ionicons name="shield-checkmark-outline" size={16} color={colors.textSecondary} />
         <Text style={styles.metaText}>
-          Cerut de: {item.coord_first} {item.coord_last}
+          {t('admin.contributions.requests.requestedByLabel')} {item.coord_first} {item.coord_last}
         </Text>
       </View>
 
@@ -102,7 +109,7 @@ export default function ContributionRequestsScreen() {
           onPress={() => handleAction(item.id, 'reject')}
         >
           <Ionicons name="close-circle-outline" size={20} color="#fff" />
-          <Text style={styles.actionText}>Respinge</Text>
+          <Text style={styles.actionText}>{t('admin.contributions.requests.rejectBtn')}</Text>
         </TouchableOpacity>
         
         <TouchableOpacity 
@@ -110,7 +117,7 @@ export default function ContributionRequestsScreen() {
           onPress={() => handleAction(item.id, 'approve')}
         >
           <Ionicons name="checkmark-circle-outline" size={20} color="#fff" />
-          <Text style={styles.actionText}>Aprobă</Text>
+          <Text style={styles.actionText}>{t('admin.contributions.requests.approveBtn')}</Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -130,7 +137,7 @@ export default function ContributionRequestsScreen() {
             ListEmptyComponent={
               <View style={styles.emptyContainer}>
                 <Ionicons name="checkmark-done-circle-outline" size={64} color={colors.textSecondary} />
-                <Text style={styles.emptyText}>Nu există cereri în așteptare.</Text>
+                <Text style={styles.emptyText}>{t('admin.contributions.requests.empty')}</Text>
               </View>
             }
           />

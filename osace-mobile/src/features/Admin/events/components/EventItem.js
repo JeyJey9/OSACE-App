@@ -2,8 +2,10 @@ import React, { memo, useMemo } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { PERMISSIONS } from '../../../../constants/permissions';
+import { useTranslation } from '../../../../i18n/LanguageContext';
 
 const EventItem = memo(({ item, can, navigation, openQrModal, openTeamModal, handleDelete, colors, isDark }) => {
+  const { t, intlLocale } = useTranslation();
   const eventEndTime = new Date(item.end_time.replace(' ', 'T'));
   const deadline = new Date(eventEndTime.getTime() + 48 * 60 * 60 * 1000);
   const isEventOver = new Date() > deadline;
@@ -22,6 +24,10 @@ const EventItem = memo(({ item, can, navigation, openQrModal, openTeamModal, han
     default: colors.primary,
   };
   const catColor = categoryColors[item.category] || categoryColors.default;
+  const catKey = item.category || 'social';
+  const catLabel = ['sedinta', 'social', 'proiect'].includes(catKey)
+    ? t(`common.categories.${catKey}`)
+    : catKey;
 
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
 
@@ -32,11 +38,11 @@ const EventItem = memo(({ item, can, navigation, openQrModal, openTeamModal, han
         <Text style={styles.eventTitle} numberOfLines={2}>{item.title}</Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           <View style={styles.idBadge}>
-            <Text style={styles.idBadgeText}>#ID: {item.id}</Text>
+            <Text style={styles.idBadgeText}>{t('admin.events.item.idBadge', { id: item.id })}</Text>
           </View>
           <View style={[styles.categoryTag, { backgroundColor: catColor + '20' }]}>
             <Text style={[styles.categoryTagText, { color: catColor }]}>
-              {(item.category || 'social').toUpperCase()}
+              {catLabel.toUpperCase()}
             </Text>
           </View>
         </View>
@@ -47,14 +53,14 @@ const EventItem = memo(({ item, can, navigation, openQrModal, openTeamModal, han
         <View style={styles.dateRow}>
           <View style={[styles.dateDot, { backgroundColor: '#2ecc71' }]} />
           <Text style={[styles.eventDetails, { flex: 1 }]} numberOfLines={1}>
-            {new Date(item.start_time.replace(' ', 'T')).toLocaleString('ro-RO', { dateStyle: 'medium', timeStyle: 'short' })}
+            {new Date(item.start_time.replace(' ', 'T')).toLocaleString(intlLocale, { dateStyle: 'medium', timeStyle: 'short' })}
           </Text>
         </View>
         <View style={styles.dateDivider} />
         <View style={styles.dateRow}>
           <View style={[styles.dateDot, { backgroundColor: '#e74c3c' }]} />
           <Text style={[styles.eventDetails, { flex: 1 }]} numberOfLines={1}>
-            {item.end_time ? new Date(item.end_time.replace(' ', 'T')).toLocaleString('ro-RO', { dateStyle: 'medium', timeStyle: 'short' }) : 'N/A'}
+            {item.end_time ? new Date(item.end_time.replace(' ', 'T')).toLocaleString(intlLocale, { dateStyle: 'medium', timeStyle: 'short' }) : 'N/A'}
           </Text>
         </View>
       </View>
@@ -69,7 +75,7 @@ const EventItem = memo(({ item, can, navigation, openQrModal, openTeamModal, han
             activeOpacity={0.8}
           >
             <Ionicons name="qr-code" size={15} color="white" />
-            <Text style={styles.buttonText}>{isEventOver ? 'Expirat' : 'QR'}</Text>
+            <Text style={styles.buttonText}>{isEventOver ? t('admin.events.item.expired') : t('admin.events.item.qr')}</Text>
           </TouchableOpacity>
         )}
 
@@ -80,7 +86,7 @@ const EventItem = memo(({ item, can, navigation, openQrModal, openTeamModal, han
             activeOpacity={0.8}
           >
             <Ionicons name="people" size={15} color="white" />
-            <Text style={styles.buttonText}>Membri</Text>
+            <Text style={styles.buttonText}>{t('admin.events.item.members')}</Text>
           </TouchableOpacity>
         )}
 
@@ -91,7 +97,7 @@ const EventItem = memo(({ item, can, navigation, openQrModal, openTeamModal, han
             activeOpacity={0.8}
           >
             <Ionicons name="people-circle" size={15} color="white" />
-            <Text style={styles.buttonText}>Echipă</Text>
+            <Text style={styles.buttonText}>{t('admin.events.item.team')}</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -105,7 +111,7 @@ const EventItem = memo(({ item, can, navigation, openQrModal, openTeamModal, han
             activeOpacity={0.8}
           >
             <Ionicons name="pencil" size={15} color="white" />
-            <Text style={styles.buttonText}>Edit</Text>
+            <Text style={styles.buttonText}>{t('admin.events.item.edit')}</Text>
           </TouchableOpacity>
         )}
 
@@ -116,7 +122,7 @@ const EventItem = memo(({ item, can, navigation, openQrModal, openTeamModal, han
             activeOpacity={0.8}
           >
             <Ionicons name="copy-outline" size={15} color="white" />
-            <Text style={styles.buttonText}>Duplică</Text>
+            <Text style={styles.buttonText}>{t('admin.events.item.duplicate')}</Text>
           </TouchableOpacity>
         )}
 
@@ -127,7 +133,7 @@ const EventItem = memo(({ item, can, navigation, openQrModal, openTeamModal, han
             activeOpacity={0.8}
           >
             <Ionicons name="trash" size={15} color="white" />
-            <Text style={styles.buttonText}>Șterge</Text>
+            <Text style={styles.buttonText}>{t('admin.events.item.delete')}</Text>
           </TouchableOpacity>
         )}
       </View>

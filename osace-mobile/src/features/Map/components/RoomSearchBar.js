@@ -11,22 +11,173 @@ import {
 } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useThemeColor } from '../../../constants/useThemeColor';
+import { useTranslation } from '../../../i18n/LanguageContext';
 import { searchRooms, getRoomCategory } from '../data/buildingData';
+import { getFloorLabel } from './FloorSelector';
 
-const QUICK_FILTER_TAGS = [
-  { id: 'toilet', label: 'Grupuri Sanitare', icon: 'water-outline', query: 'grup sanitar', color: '#06b6d4' },
-  { id: 'laboratory', label: 'Laboratoare', icon: 'flask-outline', query: 'laborator', color: '#0284c7' },
-  { id: 'classroom', label: 'Săli de Curs', icon: 'school-outline', query: 'sala de curs', color: '#3b82f6' },
-  { id: 'amphitheatre', label: 'Amfiteatre', icon: 'people-outline', query: 'amfiteatru', color: '#8b5cf6' },
-  { id: 'entrance', label: 'Intrare', icon: 'log-in-outline', query: 'intrare', color: '#10b981' },
+const FLOOR_NAME_TO_ID = {
+  Demisol: 'B',
+  Parter: 'P',
+  'Etaj 1': 'E1',
+  'Etaj 2': 'E2',
+  'Etaj 3': 'E3',
+};
+
+const EN_SEARCH_SYNONYMS = [
+  [/\b(restrooms?|bathrooms?|toilets?|washrooms?)\b/gi, 'grup sanitar'],
+  [/\b(accessible|disabled|handicap)\b/gi, 'accesibil'],
+  [/\b(mens?|men's|male|boys)\b/gi, 'baieti'],
+  [/\b(womens?|women's|female|girls)\b/gi, 'fete'],
+  [/\b(laborator(y|ies)|labs?)\b/gi, 'laborator'],
+  [/\b(classrooms?|lecture rooms?)\b/gi, 'sala de curs'],
+  [/\b(amphitheatres?|lecture halls?|auditoriums?|main hall)\b/gi, 'amfiteatru'],
+  [/\b(entrances?|entry|exit)\b/gi, 'intrare'],
+  [/\b(offices?)\b/gi, 'birou'],
+  [/\b(study rooms?|cabinets?)\b/gi, 'cabinet'],
+  [/\b(librar(y|ies))\b/gi, 'biblioteca'],
+  [/\b(copiers?|printers?|copy center)\b/gi, 'copiator'],
+  [/\b(corridors?|hallways?)\b/gi, 'coridor'],
+  [/\b(basement)\b/gi, 'demisol'],
+  [/\b(ground floor)\b/gi, 'parter'],
+  [/\bfloor\s*(\d+)\b/gi, 'etaj $1'],
+  [/\bwing\s*([gik])\b/gi, 'corp $1'],
+  [/\bcentral wing\b/gi, 'corp central'],
+  [/\bservosystems\b/gi, 'servosisteme'],
 ];
+
+export function localizeRoomName(roomOrName, language, t) {
+  const rawName = typeof roomOrName === 'string' ? roomOrName : roomOrName?.name || '';
+  if (!rawName) return t('map.roomFallback');
+  if (language !== 'en') return rawName;
+
+  if (rawName === 'Intrarea Principală') return t('map.mainEntrance');
+  if (rawName === 'Biblioteca') return t('map.categories.library');
+  if (rawName === 'Copiator') return t('map.categories.copier');
+  if (rawName === 'Aula Constantin Belea') return 'Constantin Belea Hall';
+  if (rawName === 'Amfiteatrul AK1') return 'AK1 Lecture Hall';
+
+  let out = rawName
+    .replace(/^Sală de Curs\b/i, 'Classroom')
+    .replace(/^Sala\b/i, 'Room')
+    .replace(/^Laborator Multimedia\b/i, 'Multimedia Lab')
+    .replace(/^Laborator\b/i, 'Lab')
+    .replace(/^Cabinet\b/i, 'Study Room')
+    .replace(/^Birou\b/i, 'Office')
+    .replace(/^WC Persoane cu Dizabilități\b/i, 'Accessible Restroom')
+    .replace(/^WC Băieți\b/i, "Men's Restroom")
+    .replace(/^WC Fete\b/i, "Women's Restroom")
+    .replace(/^Coridor\b/i, 'Corridor')
+    .replace(/^Hol\b/i, 'Hallway');
+
+  out = out
+    .replace(/\bCorp Central\b/g, 'Central Wing')
+    .replace(/\bCorp G\b/g, 'Wing G')
+    .replace(/\bCorp I\b/g, 'Wing I')
+    .replace(/\bCorp K\b/g, 'Wing K')
+    .replace(/\bDemisol\b/g, 'Basement')
+    .replace(/\bParter\b/g, 'Ground Floor')
+    .replace(/\bEtaj (\d+)\b/g, 'Floor $1')
+    .replace(/\bVest\b/g, 'West')
+    .replace(/\bNord\b/g, 'North')
+    .replace(/\bSud\b/g, 'South')
+    .replace(/\bServosisteme\b/g, 'Servosystems');
+
+  return out;
+}
+
+export function localizeWing(wing, t) {
+  if (!wing) return '';
+  const key = `map.wings.${wing}`;
+  const translated = t(key);
+  return translated !== key ? translated : wing;
+}
+
+export function localizeBadge(badge, t) {
+  if (!badge) return t('map.badges.SALĂ');
+  const key = `map.badges.${badge}`;
+  const translated = t(key);
+  return translated !== key ? translated : badge;
+}
+
+export function localizeCategoryLabel(cat, t) {
+  if (!cat) return t('map.categories.other');
+  if (cat.category === 'toilet') {
+    if (cat.label === 'WC Băieți') return t('map.categories.toiletMale');
+    if (cat.label === 'WC Fete') return t('map.categories.toiletFemale');
+    if (cat.label === 'WC Accesibil') return t('map.categories.toiletAccessible');
+    return t('map.categories.toilet');
+  }
+  if (cat.category === 'corridor') {
+    return cat.label === 'Hol' ? t('map.categories.hall') : t('map.categories.corridor');
+  }
+  const key = `map.categories.${cat.category}`;
+  const translated = t(key);
+  return translated !== key ? translated : cat.label;
+}
+
+export function localizeTagLabel(label, t) {
+  if (!label) return '';
+  if (FLOOR_NAME_TO_ID[label]) {
+    return getFloorLabel(FLOOR_NAME_TO_ID[label], t);
+  }
+  const wingVal = localizeWing(label, t);
+  if (wingVal !== label) return wingVal;
+
+  const tagKey = `map.primaryTags.${label}`;
+  const tagVal = t(tagKey);
+  if (tagVal !== tagKey) return tagVal;
+
+  return label;
+}
 
 const RoomSearchBar = ({ currentFloor, onSelectRoom, style }) => {
   const { colors, isDark } = useThemeColor();
+  const { t, language } = useTranslation();
   const [query, setQuery] = useState('');
   const [isFocused, setIsFocused] = useState(false);
   const inputRef = useRef(null);
   const blurTimerRef = useRef(null);
+
+  const quickFilterTags = useMemo(
+    () => [
+      {
+        id: 'toilet',
+        label: t('map.search.tags.toilet'),
+        icon: 'water-outline',
+        query: t('map.search.tags.toiletQuery'),
+        color: '#06b6d4',
+      },
+      {
+        id: 'laboratory',
+        label: t('map.search.tags.laboratory'),
+        icon: 'flask-outline',
+        query: t('map.search.tags.laboratoryQuery'),
+        color: '#0284c7',
+      },
+      {
+        id: 'classroom',
+        label: t('map.search.tags.classroom'),
+        icon: 'school-outline',
+        query: t('map.search.tags.classroomQuery'),
+        color: '#3b82f6',
+      },
+      {
+        id: 'amphitheatre',
+        label: t('map.search.tags.amphitheatre'),
+        icon: 'people-outline',
+        query: t('map.search.tags.amphitheatreQuery'),
+        color: '#8b5cf6',
+      },
+      {
+        id: 'entrance',
+        label: t('map.search.tags.entrance'),
+        icon: 'log-in-outline',
+        query: t('map.search.tags.entranceQuery'),
+        color: '#10b981',
+      },
+    ],
+    [t]
+  );
 
   useEffect(() => {
     return () => {
@@ -37,7 +188,24 @@ const RoomSearchBar = ({ currentFloor, onSelectRoom, style }) => {
   // Căutare inteligentă cu tag-uri: afișează max 8 sugestii relevante
   const suggestions = useMemo(() => {
     if (!query || query.trim().length === 0) return [];
-    return searchRooms(query, currentFloor).slice(0, 8);
+    const directResults = searchRooms(query, currentFloor);
+    let mappedQuery = query;
+    for (const [pattern, replacement] of EN_SEARCH_SYNONYMS) {
+      mappedQuery = mappedQuery.replace(pattern, replacement);
+    }
+    if (mappedQuery === query) {
+      return directResults.slice(0, 8);
+    }
+    const mappedResults = searchRooms(mappedQuery, currentFloor);
+    const seen = new Set();
+    const combined = [];
+    for (const room of [...directResults, ...mappedResults]) {
+      if (!seen.has(room.id)) {
+        seen.add(room.id);
+        combined.push(room);
+      }
+    }
+    return combined.slice(0, 8);
   }, [query, currentFloor]);
 
   const handleSelect = (room) => {
@@ -73,7 +241,7 @@ const RoomSearchBar = ({ currentFloor, onSelectRoom, style }) => {
         <TextInput
           ref={inputRef}
           style={styles.input}
-          placeholder="Caută sală, laborator, toaletă..."
+          placeholder={t('map.search.placeholder')}
           placeholderTextColor={isDark ? '#64748b' : '#94a3b8'}
           value={query}
           onChangeText={setQuery}
@@ -109,14 +277,14 @@ const RoomSearchBar = ({ currentFloor, onSelectRoom, style }) => {
         <View style={styles.suggestionsContainer}>
           {/* Bară de Tag-uri Rapide */}
           <View style={styles.quickTagsSection}>
-            <Text style={styles.quickTagsHeader}>Categorii rapide:</Text>
+            <Text style={styles.quickTagsHeader}>{t('map.search.quickCategories')}</Text>
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={styles.quickTagsScroll}
             >
-              {QUICK_FILTER_TAGS.map((tag) => (
+              {quickFilterTags.map((tag) => (
                 <TouchableOpacity
                   key={tag.id}
                   style={[
@@ -145,12 +313,7 @@ const RoomSearchBar = ({ currentFloor, onSelectRoom, style }) => {
               style={styles.resultsList}
               renderItem={({ item }) => {
                 const cat = getRoomCategory(item);
-                const floorLabel =
-                  item.floor === 'B'
-                    ? 'Demisol'
-                    : item.floor === 'P'
-                    ? 'Parter'
-                    : `Etaj ${item.floor.replace('E', '')}`;
+                const floorLabel = getFloorLabel(item.floor, t);
 
                 return (
                   <TouchableOpacity
@@ -159,14 +322,14 @@ const RoomSearchBar = ({ currentFloor, onSelectRoom, style }) => {
                     onPress={() => handleSelect(item)}
                   >
                     <View style={[styles.roomCodeBadge, { backgroundColor: cat.color }]}>
-                      <Text style={styles.roomCodeText}>{cat.badge}</Text>
+                      <Text style={styles.roomCodeText}>{localizeBadge(cat.badge, t)}</Text>
                     </View>
                     <View style={styles.suggestionDetails}>
                       <Text style={styles.suggestionTitle} numberOfLines={1}>
-                        {item.name || 'Sală'}
+                        {localizeRoomName(item, language, t)}
                       </Text>
                       <Text style={styles.suggestionSubtitle}>
-                        {item.wing} • {floorLabel} • {cat.label}
+                        {localizeWing(item.wing, t)} • {floorLabel} • {localizeCategoryLabel(cat, t)}
                       </Text>
                     </View>
                     <Ionicons
@@ -181,7 +344,7 @@ const RoomSearchBar = ({ currentFloor, onSelectRoom, style }) => {
           ) : query.length > 0 ? (
             <View style={styles.noResultsBox}>
               <Ionicons name="search-outline" size={20} color={isDark ? '#64748b' : '#94a3b8'} style={{ marginBottom: 4 }} />
-              <Text style={styles.noResultsText}>Nu s-a găsit nicio sală pentru „{query}”</Text>
+              <Text style={styles.noResultsText}>{t('map.search.noResults', { query })}</Text>
             </View>
           ) : null}
         </View>

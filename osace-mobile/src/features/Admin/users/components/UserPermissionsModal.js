@@ -13,14 +13,15 @@ import {
 import Ionicons from '@expo/vector-icons/Ionicons';
 import api from '../../../../services/api';
 import { useThemeColor } from '../../../../constants/useThemeColor';
+import { useTranslation } from '../../../../i18n/LanguageContext';
 
-const AVAILABLE_PERMISSIONS = [
-  { key: 'CAN_CREATE_EVENTS', label: 'Creare Evenimente', description: 'Permite crearea de evenimente noi în sistem.' },
-  { key: 'CAN_EDIT_EVENTS', label: 'Editare Evenimente', description: 'Poate modifica detaliile oricărui eveniment.' },
-  { key: 'CAN_DELETE_EVENTS', label: 'Ștergere Evenimente', description: 'PERICOL: Poate șterge definitiv orice eveniment.' },
-  { key: 'CAN_SCAN_QR_ANYWHERE', label: 'Generare QR & Validare Prezențe', description: 'Permite afișarea codului QR de check-in și validarea prezențelor la toate evenimentele.' },
-  { key: 'CAN_MANAGE_PARTICIPANTS', label: 'Gestiune Participanți', description: 'Poate adăuga/elimina manual oameni din liste.' },
-  { key: 'CAN_MANAGE_EVENT_TEAMS', label: 'Gestiune Echipe Evenimente', description: 'Poate adăuga sau elimina membri din echipa oricărui eveniment.' },
+const PERMISSION_KEYS = [
+  'CAN_CREATE_EVENTS',
+  'CAN_EDIT_EVENTS',
+  'CAN_DELETE_EVENTS',
+  'CAN_SCAN_QR_ANYWHERE',
+  'CAN_MANAGE_PARTICIPANTS',
+  'CAN_MANAGE_EVENT_TEAMS',
 ];
 
 export default function UserPermissionsModal({ isVisible, onClose, userId, userName }) {
@@ -28,6 +29,7 @@ export default function UserPermissionsModal({ isVisible, onClose, userId, userN
   const [loading, setLoading] = useState(false);
 
   const { colors, isDark } = useThemeColor();
+  const { t } = useTranslation();
 
   useEffect(() => {
     if (isVisible && userId) {
@@ -41,7 +43,7 @@ export default function UserPermissionsModal({ isVisible, onClose, userId, userN
       const response = await api.get(`/api/admin/users/${userId}/permissions`);
       setActivePermissions(response.data); 
     } catch (error) {
-      Alert.alert("Eroare", "Nu s-au putut încărca permisiunile.");
+      Alert.alert(t('common.error'), t('admin.users.permissionsModal.loadError'));
     } finally {
       setLoading(false);
     }
@@ -59,7 +61,7 @@ export default function UserPermissionsModal({ isVisible, onClose, userId, userN
         isGranted: newValue,
       });
     } catch (error) {
-      Alert.alert("Eroare", "Nu s-a putut salva permisiunea.");
+      Alert.alert(t('common.error'), t('admin.users.permissionsModal.saveError'));
       fetchPermissions(); 
     }
   };
@@ -72,7 +74,7 @@ export default function UserPermissionsModal({ isVisible, onClose, userId, userN
         <View style={styles.modalContent}>
           <View style={styles.header}>
             <View>
-              <Text style={styles.title}>Permisiuni Speciale</Text>
+              <Text style={styles.title}>{t('admin.users.permissionsModal.title')}</Text>
               <Text style={styles.subtitle}>{userName}</Text>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
@@ -84,19 +86,19 @@ export default function UserPermissionsModal({ isVisible, onClose, userId, userN
             <ActivityIndicator size="large" color={colors.primary} style={{ marginVertical: 40 }} />
           ) : (
             <ScrollView showsVerticalScrollIndicator={false} style={styles.permissionsList}>
-              {AVAILABLE_PERMISSIONS.map((perm) => {
-                const isGranted = activePermissions.includes(perm.key);
+              {PERMISSION_KEYS.map((permKey) => {
+                const isGranted = activePermissions.includes(permKey);
                 return (
-                  <View key={perm.key} style={styles.permissionRow}>
+                  <View key={permKey} style={styles.permissionRow}>
                     <View style={styles.permissionInfo}>
-                      <Text style={styles.permissionLabel}>{perm.label}</Text>
-                      <Text style={styles.permissionDesc}>{perm.description}</Text>
+                      <Text style={styles.permissionLabel}>{t(`admin.users.permissionsModal.items.${permKey}.label`)}</Text>
+                      <Text style={styles.permissionDesc}>{t(`admin.users.permissionsModal.items.${permKey}.description`)}</Text>
                     </View>
                     <Switch
                       trackColor={{ false: isDark ? "#333" : "#d3d3d3", true: colors.primary }}
                       thumbColor={"#f4f3f4"}
                       ios_backgroundColor={isDark ? "#333" : "#d3d3d3"}
-                      onValueChange={() => togglePermission(perm.key, isGranted)}
+                      onValueChange={() => togglePermission(permKey, isGranted)}
                       value={isGranted}
                     />
                   </View>

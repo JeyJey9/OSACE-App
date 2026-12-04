@@ -21,10 +21,12 @@ import DropdownPicker from '../../../components/DropdownPicker';
 import { getDefaultAcademicYear } from '../../../constants/periodFilters';
 
 import { useAuth } from '../../Auth/AuthContext';
+import { useTranslation } from '../../../i18n/LanguageContext';
 
 export default function HistoryScreen() {
   const navigation = useNavigation();
   const { reloadUser } = useAuth();
+  const { t, intlLocale } = useTranslation();
 
   // ─── Cache: folosim cheie compusă din mod + an pentru fiecare combinație de filtre ───
   const defaultYear = useMemo(() => getDefaultAcademicYear(), []);
@@ -43,17 +45,17 @@ export default function HistoryScreen() {
   const hasLoadedOnce = useRef(initialCached !== null);
 
   const CATEGORY_TAGS = {
-    sedinta: { label: 'Ședință', color: '#3498db' },
-    social: { label: 'Social', color: '#27ae60' },
-    proiect: { label: 'Proiect', color: '#f39c12' },
-    default: { label: 'Activitate', color: colors.textSecondary }
+    sedinta: { label: t('common.categories.sedinta'), color: '#3498db' },
+    social: { label: t('common.categories.social'), color: '#27ae60' },
+    proiect: { label: t('common.categories.proiect'), color: '#f39c12' },
+    default: { label: t('events.categoryDefault'), color: colors.textSecondary }
   };
 
   const STANDARD_BLUE = colors.primary;
 
   const formatData = (isoString) => {
-    if (!isoString) return 'N/A';
-    return new Date(isoString.replace(' ', 'T')).toLocaleString('ro-RO', {
+    if (!isoString) return t('events.na');
+    return new Date(isoString.replace(' ', 'T')).toLocaleString(intlLocale, {
       dateStyle: 'medium',
       timeStyle: 'short'
     });
@@ -70,7 +72,7 @@ export default function HistoryScreen() {
       setPastEvents(response.data);
     } catch (error) {
       console.error("Eroare la preluarea istoricului:", error);
-      if (!silent) Alert.alert("Eroare", "Nu am putut prelua istoricul activităților.");
+      if (!silent) Alert.alert(t('common.error'), t('events.history.loadError'));
     } finally {
       setLoading(false);
       hasLoadedOnce.current = true;
@@ -146,18 +148,18 @@ export default function HistoryScreen() {
 
     let iconName = 'close-circle';
     let iconColor = '#e74c3c';
-    let statusText = 'Absent';
+    let statusText = t('events.history.statusAbsent');
     let statusBg = isDark ? 'rgba(231, 76, 60, 0.15)' : '#FDEDEC';
 
     if (isAttended || isCheckedIn) {
       iconName = 'checkmark-circle';
       iconColor = '#27ae60';
-      statusText = 'Prezent';
+      statusText = t('events.history.statusPresent');
       statusBg = isDark ? 'rgba(46, 204, 113, 0.15)' : '#E8F8F5';
     } else if (isAbsent) {
       iconName = 'close-circle';
       iconColor = '#e74c3c';
-      statusText = 'Absent';
+      statusText = t('events.history.statusAbsent');
       statusBg = isDark ? 'rgba(231, 76, 60, 0.15)' : '#FDEDEC';
     }
 
@@ -192,7 +194,7 @@ export default function HistoryScreen() {
               <View style={styles.infoIconWrapper}>
                 <Ionicons name="star" size={14} color="#f1c40f" />
               </View>
-              <Text style={styles.eventHours}>+{parseFloat(item.awarded_hours ?? item.duration_hours ?? 0).toFixed(1)} ore acumulate</Text>
+              <Text style={styles.eventHours}>{t('events.history.hoursEarned', { hours: parseFloat(item.awarded_hours ?? item.duration_hours ?? 0).toFixed(1) })}</Text>
             </View>
           )}
         </View>
@@ -208,8 +210,8 @@ export default function HistoryScreen() {
   };
 
   const ListHeader = () => {
-    const dropdownOptions = availableYears.map(y => ({ label: `Anul ${y.label}`, value: y.startYear }));
-    dropdownOptions.push({ label: 'Toate Orele', value: 'all' });
+    const dropdownOptions = availableYears.map(y => ({ label: t('events.history.yearOption', { label: y.label }), value: y.startYear }));
+    dropdownOptions.push({ label: t('events.history.allHoursOption'), value: 'all' });
 
     return (
       <View>
@@ -218,7 +220,7 @@ export default function HistoryScreen() {
             options={dropdownOptions}
             selectedValue={selectedYear || (availableYears[0] ? availableYears[0].startYear : null)}
             onValueChange={handleYearChange}
-            placeholder="Selectează perioada"
+            placeholder={t('events.history.periodPlaceholder')}
           />
         </View>
 
@@ -226,34 +228,34 @@ export default function HistoryScreen() {
           <>
             <View style={styles.totalHoursCard}>
               <Ionicons name="time-outline" size={140} color="rgba(255,255,255,0.15)" style={styles.bgIcon} />
-              <Text style={styles.totalHoursLabel}>Total Ore Voluntariat</Text>
+              <Text style={styles.totalHoursLabel}>{t('events.history.totalHoursLabel')}</Text>
               <View style={{ flexDirection: 'row', alignItems: 'baseline' }}>
                 <Text style={styles.totalHoursValue}>{stats.total.toFixed(1)}</Text>
-                <Text style={styles.totalHoursUnit}> ore</Text>
+                <Text style={styles.totalHoursUnit}> {t('common.hoursUnit')}</Text>
               </View>
             </View>
 
             <View style={styles.miniCardRow}>
               <View style={[styles.miniCard, { backgroundColor: 'rgba(39, 174, 96, 0.12)' }]}>
                 <Text style={[styles.miniCardValue, { color: '#27ae60' }]}>{stats.social.toFixed(1)}</Text>
-                <Text style={styles.miniCardLabel}>SOCIAL</Text>
+                <Text style={styles.miniCardLabel}>{t('events.history.miniSocial')}</Text>
               </View>
 
               <View style={[styles.miniCard, { backgroundColor: 'rgba(243, 156, 18, 0.12)' }]}>
                 <Text style={[styles.miniCardValue, { color: '#f39c12' }]}>{stats.proiect.toFixed(1)}</Text>
-                <Text style={styles.miniCardLabel}>PROIECT</Text>
+                <Text style={styles.miniCardLabel}>{t('events.history.miniProject')}</Text>
               </View>
 
               <View style={[styles.miniCard, { backgroundColor: 'rgba(52, 152, 219, 0.12)' }]}>
                 <Text style={[styles.miniCardValue, { color: '#3498db' }]}>{stats.sedinta.toFixed(1)}</Text>
-                <Text style={styles.miniCardLabel}>ȘEDINȚE</Text>
+                <Text style={styles.miniCardLabel}>{t('events.history.miniMeeting')}</Text>
               </View>
             </View>
           </>
         )}
 
         <Text style={styles.listHeader}>
-          {viewMode === 'mine' ? 'Istoric Activități' : 'Toate Evenimentele Trecute'}
+          {viewMode === 'mine' ? t('events.history.listHeaderMine') : t('events.history.listHeaderAll')}
         </Text>
       </View>
     );
@@ -267,13 +269,13 @@ export default function HistoryScreen() {
             style={[styles.toggleBtn, viewMode === 'mine' && styles.toggleBtnActive]}
             onPress={() => { setViewMode('mine'); setLoading(true); }}
           >
-            <Text style={[styles.toggleText, viewMode === 'mine' && styles.toggleTextActive]}>Evenimentele mele</Text>
+            <Text style={[styles.toggleText, viewMode === 'mine' && styles.toggleTextActive]}>{t('events.history.tabMine')}</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.toggleBtn, viewMode === 'all' && styles.toggleBtnActive]}
             onPress={() => { setViewMode('all'); setLoading(true); }}
           >
-            <Text style={[styles.toggleText, viewMode === 'all' && styles.toggleTextActive]}>Toate din OSACE</Text>
+            <Text style={[styles.toggleText, viewMode === 'all' && styles.toggleTextActive]}>{t('events.history.tabAll')}</Text>
           </TouchableOpacity>
         </View>
 
@@ -300,8 +302,8 @@ export default function HistoryScreen() {
             ListEmptyComponent={() => (
               <EmptyState
                 illustration="no_history"
-                title="Niciun istoric încă"
-                subtitle="Participă la o activitate şi scanează prezenţa pentru a începe să-ţi construieşti istoricul."
+                title={t('events.history.emptyTitle')}
+                subtitle={t('events.history.emptySubtitle')}
               />
             )}
           />
