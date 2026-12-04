@@ -1,362 +1,403 @@
 <template>
-  <div class="logs-layout">
-    <Navbar @toggle-sidebar="isMobileSidebarOpen = !isMobileSidebarOpen" />
+  <AppShell>
+    <div class="page-head">
+      <div>
+        <h2>Jurnal Unificat de Audit</h2>
+        <p class="page-sub">Monitorizare completă pentru acțiunile din Arhivă (Drive) și Aplicația Mobilă O.S.A.C.E.</p>
+      </div>
 
-    <div class="logs-body">
-      <Sidebar 
-        :is-admin="true" 
-        :is-open="isMobileSidebarOpen" 
-        @close="isMobileSidebarOpen = false" 
+      <div class="head-actions" v-if="activeTab === 'archive'">
+        <button class="btn btn-secondary btn-sm" @click="exportCsv" :disabled="isExporting">
+          {{ isExporting ? 'Se exportă...' : 'Export CSV' }}
+        </button>
+      </div>
+    </div>
+
+    <!-- Tabs -->
+    <div class="tabs-bar">
+      <button class="tab-btn" :class="{ active: activeTab === 'archive' }" @click="switchTab('archive')">
+        Audit Arhivă &amp; Drive
+      </button>
+      <button class="tab-btn" :class="{ active: activeTab === 'app' }" @click="switchTab('app')">
+        Audit Aplicație Mobilă
+      </button>
+    </div>
+
+    <!-- Filters -->
+    <div class="filters-bar panel">
+      <input
+        type="text"
+        v-model="filters.search"
+        @input="debouncedLoad"
+        placeholder="Caută utilizator, fișier, IP, acțiune..."
+        class="input-control filter-search"
       />
 
-      <main class="logs-main">
-        <div class="logs-header">
-          <div>
-            <h2>Jurnal de Audit & Activitate</h2>
-            <p class="logs-sub">Istoricul operațiunilor de descărcare, încărcare și gestionare din arhivă</p>
-          </div>
-          <button class="btn btn-secondary btn-sm" @click="loadLogs" :disabled="isLoading">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M21 2v6h-6"></path>
-              <path d="M3 12a9 9 0 0 1 15-6.7L21 8"></path>
-              <path d="M3 22v-6h6"></path>
-              <path d="M21 12a9 9 0 0 1-15 6.7L3 16"></path>
-            </svg>
-            <span>Reîmprospătează</span>
-          </button>
-        </div>
+      <select v-if="activeTab === 'archive'" v-model="filters.result" @change="loadLogs(1)" class="input-control filter-sm">
+        <option value="">Toate rezultatele</option>
+        <option value="success">Succes</option>
+        <option value="denied">Refuzat (Denied)</option>
+        <option value="error">Eroare</option>
+      </select>
 
-        <div v-if="isLoading" class="loading-state">
-          <div class="spinner"></div>
-          <span>Se accesează jurnalele...</span>
-        </div>
+      <input
+        type="text"
+        v-model="filters.action"
+        @change="loadLogs(1)"
+        placeholder="Filtru acțiune (ex: DOCUMENT_DOWNLOAD)"
+        class="input-control filter-md"
+      />
 
-        <div v-else class="logs-table-container panel">
-          <table class="logs-table">
-            <thead>
-              <tr>
-                <th>Timestamp</th>
-                <th>Operațiune</th>
-                <th>Utilizator</th>
-                <th>Țintă</th>
-                <th>Adresă IP</th>
-                <th>Stare</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-if="logs.length === 0">
-                <td colspan="6" class="empty-cell">Nicio activitate înregistrată încă.</td>
-              </tr>
-              <tr v-for="log in logs" :key="log.id">
-                <td class="cell-date">{{ formatDate(log.created_at) }}</td>
-                <td>
-                  <span class="badge" :class="getActionBadgeClass(log.action)">
-                    {{ log.action }}
-                  </span>
-                </td>
-                <td class="cell-user">
-                  <span class="user-name">{{ log.user_name || 'Sistem' }}</span>
-                  <span class="user-email">{{ log.user_email }}</span>
-                </td>
-                <td class="cell-target">
-                  <span v-if="log.document_name" class="target-doc">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-                    </svg>
-                    {{ log.document_name }}
-                  </span>
-                  <span v-else-if="log.folder_name" class="target-folder">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
-                    </svg>
-                    {{ log.folder_name }}
-                  </span>
-                  <span v-else class="text-muted">-</span>
-                </td>
-                <td class="cell-ip">
-                  <code>{{ log.ip_address || 'Intern' }}</code>
-                </td>
-                <td>
-                  <span class="status-indicator" :class="log.result === 'success' ? 'status-ok' : 'status-err'">
-                    {{ log.result === 'success' ? 'Succes' : 'Refuzat' }}
-                  </span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
+      <input type="date" v-model="filters.from" @change="loadLogs(1)" class="input-control filter-date" title="De la data" />
+      <input type="date" v-model="filters.to" @change="loadLogs(1)" class="input-control filter-date" title="Până la data" />
 
-          <!-- Pagination -->
-          <div class="pagination-footer" v-if="totalPages > 1">
-            <button 
-              class="btn btn-ghost btn-sm" 
-              :disabled="currentPage <= 1"
-              @click="goToPage(currentPage - 1)"
-            >
-              ← Anterior
-            </button>
-            <span class="page-indicator">Pagina {{ currentPage }} din {{ totalPages }} ({{ totalLogs }} înregistrări)</span>
-            <button 
-              class="btn btn-ghost btn-sm" 
-              :disabled="currentPage >= totalPages"
-              @click="goToPage(currentPage + 1)"
-            >
-              Următor →
-            </button>
-          </div>
-        </div>
-      </main>
+      <button class="btn btn-ghost btn-sm" @click="resetFilters">Resetează</button>
     </div>
-  </div>
+
+    <div v-if="isLoading" class="loading-state">
+      <div class="spinner"></div>
+      <span>Se încarcă înregistrările...</span>
+    </div>
+
+    <!-- Archive Audit Table -->
+    <div v-else-if="activeTab === 'archive'" class="table-wrap panel">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Dată</th>
+            <th>Utilizator</th>
+            <th>Acțiune</th>
+            <th>Obiect</th>
+            <th>Rezultat</th>
+            <th>IP</th>
+            <th>Detalii</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-if="logs.length === 0">
+            <td colspan="7" class="empty-row">Nicio înregistrare găsită cu filtrele curente.</td>
+          </tr>
+          <tr v-for="log in logs" :key="log.id">
+            <td class="mono-cell">{{ formatDate(log.created_at) }}</td>
+            <td>
+              <div class="user-cell">
+                <span class="u-name">{{ log.user_name || 'Sistem' }}</span>
+                <span v-if="log.user_email" class="u-email">{{ log.user_email }}</span>
+              </div>
+            </td>
+            <td><span class="badge badge-general">{{ log.action }}</span></td>
+            <td>
+              <span v-if="log.document_name">📄 {{ log.document_name }}</span>
+              <span v-else-if="log.folder_name">📁 {{ log.folder_name }}</span>
+              <span v-else class="text-muted">—</span>
+            </td>
+            <td>
+              <span class="badge" :class="resultBadgeClass(log.result)">
+                {{ formatResult(log.result) }}
+              </span>
+            </td>
+            <td class="mono-cell">{{ log.ip_address || '—' }}</td>
+            <td>
+              <button
+                v-if="log.details && Object.keys(log.details).length > 0"
+                class="btn btn-ghost btn-sm"
+                @click="selectedDetails = log"
+              >
+                Vezi JSON
+              </button>
+              <span v-else class="text-muted">—</span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Mobile App Audit Table -->
+    <div v-else class="table-wrap panel">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Dată</th>
+            <th>Actor</th>
+            <th>Acțiune</th>
+            <th>Țintă</th>
+            <th>Detalii</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-if="logs.length === 0">
+            <td colspan="5" class="empty-row">Nicio înregistrare găsită.</td>
+          </tr>
+          <tr v-for="log in logs" :key="log.id">
+            <td class="mono-cell">{{ formatDate(log.created_at) }}</td>
+            <td>
+              <div class="user-cell">
+                <span class="u-name">{{ log.actor_name || 'Sistem' }}</span>
+                <span v-if="log.actor_role" class="u-email">{{ log.actor_role }}</span>
+              </div>
+            </td>
+            <td><span class="badge badge-project">{{ log.action }}</span></td>
+            <td>
+              <span v-if="log.resolved_target_name">{{ log.resolved_target_name }}</span>
+              <span v-else-if="log.target_type">{{ log.target_type }} #{{ log.target_id || '' }}</span>
+              <span v-else class="text-muted">—</span>
+            </td>
+            <td>
+              <button
+                v-if="log.details && Object.keys(log.details).length > 0"
+                class="btn btn-ghost btn-sm"
+                @click="selectedDetails = log"
+              >
+                Vezi JSON
+              </button>
+              <span v-else class="text-muted">—</span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Pagination -->
+    <div v-if="totalPages > 1" class="pagination-bar">
+      <button class="btn btn-secondary btn-sm" :disabled="page <= 1" @click="loadLogs(page - 1)">Anterior</button>
+      <span class="page-info">Pagina {{ page }} din {{ totalPages }} ({{ total }} total)</span>
+      <button class="btn btn-secondary btn-sm" :disabled="page >= totalPages" @click="loadLogs(page + 1)">Următor</button>
+    </div>
+
+    <!-- Details Modal -->
+    <div v-if="selectedDetails" class="modal-overlay" @click.self="selectedDetails = null">
+      <div class="modal-dialog panel">
+        <div class="modal-head">
+          <h3>Detalii Eveniment #{{ selectedDetails.id }}</h3>
+          <button class="btn btn-ghost btn-sm" @click="selectedDetails = null">&times;</button>
+        </div>
+        <div class="modal-body">
+          <pre class="json-pre">{{ JSON.stringify(selectedDetails.details, null, 2) }}</pre>
+        </div>
+      </div>
+    </div>
+  </AppShell>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue';
-import Navbar from '../components/Navbar.vue';
-import Sidebar from '../components/Sidebar.vue';
+import { ref, reactive, onMounted } from 'vue';
+import AppShell from '../components/AppShell.vue';
 import api from '../services/api';
+import { showToast } from '../stores/toast';
+import { formatDate } from '../utils/formatters';
 
+const activeTab = ref('archive');
 const logs = ref([]);
-const totalLogs = ref(0);
-const currentPage = ref(1);
+const page = ref(1);
+const total = ref(0);
 const totalPages = ref(1);
 const isLoading = ref(true);
-const isMobileSidebarOpen = ref(false);
+const isExporting = ref(false);
+const selectedDetails = ref(null);
 
-async function loadLogs() {
+const filters = reactive({
+  search: '',
+  result: '',
+  action: '',
+  from: '',
+  to: '',
+});
+
+let searchTimer = null;
+
+function debouncedLoad() {
+  if (searchTimer) clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => loadLogs(1), 280);
+}
+
+function buildParams(targetPage) {
+  const params = { page: targetPage };
+  if (filters.search.trim()) params.search = filters.search.trim();
+  if (filters.action.trim()) params.action = filters.action.trim();
+  if (filters.from) params.from = `${filters.from}T00:00:00`;
+  if (filters.to) params.to = `${filters.to}T23:59:59`;
+  if (activeTab.value === 'archive' && filters.result) params.result = filters.result;
+  return params;
+}
+
+async function loadLogs(targetPage = 1) {
   isLoading.value = true;
+  page.value = targetPage;
   try {
-    const res = await api.get(`/archive/access-logs?page=${currentPage.value}`);
-    logs.value = res.data.logs;
-    totalLogs.value = res.data.total;
-    totalPages.value = res.data.totalPages;
+    const endpoint = activeTab.value === 'archive' ? '/archive/access-logs' : '/admin/audit-logs';
+    const res = await api.get(endpoint, { params: buildParams(targetPage) });
+    logs.value = res.data.logs || [];
+    total.value = res.data.total || 0;
+    totalPages.value = res.data.totalPages || 1;
   } catch (err) {
-    console.error('Eroare la preluarea logurilor:', err);
+    showToast(err.response?.data?.error || 'Eroare la încărcarea jurnalului.', 'error');
   } finally {
     isLoading.value = false;
   }
 }
 
-function goToPage(p) {
-  currentPage.value = p;
-  loadLogs();
-}
-
-function formatDate(dateStr) {
-  if (!dateStr) return '';
-  const d = new Date(dateStr);
-  return d.toLocaleString('ro-RO', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
-function getActionBadgeClass(action) {
-  switch (action) {
-    case 'DOCUMENT_UPLOAD': return 'badge-department';
-    case 'DOCUMENT_DOWNLOAD': return 'badge-project';
-    case 'DOCUMENT_DELETE': return 'badge-financial';
-    case 'FOLDER_CREATE': return 'badge-governance';
-    case 'STRUCTURE_INIT': return 'badge-governance';
-    default: return 'badge-general';
+async function exportCsv() {
+  isExporting.value = true;
+  try {
+    const res = await api.get('/archive/access-logs', {
+      params: { ...buildParams(1), format: 'csv' },
+      responseType: 'blob',
+    });
+    const url = window.URL.createObjectURL(new Blob([res.data], { type: 'text/csv;charset=utf-8;' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `archive-audit-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(url);
+  } catch {
+    showToast('Eroare la exportul CSV.', 'error');
+  } finally {
+    isExporting.value = false;
   }
 }
 
-onMounted(() => {
-  loadLogs();
-});
+function switchTab(tab) {
+  activeTab.value = tab;
+  loadLogs(1);
+}
+
+function resetFilters() {
+  filters.search = '';
+  filters.result = '';
+  filters.action = '';
+  filters.from = '';
+  filters.to = '';
+  loadLogs(1);
+}
+
+function formatResult(res) {
+  if (res === 'success') return 'Succes';
+  if (res === 'denied') return 'Refuzat';
+  if (res === 'error') return 'Eroare';
+  return res || '—';
+}
+
+function resultBadgeClass(res) {
+  if (res === 'success') return 'badge-department';
+  if (res === 'denied') return 'badge-financial';
+  return 'badge-danger-solid';
+}
+
+onMounted(() => loadLogs(1));
 </script>
 
 <style scoped>
-.logs-layout {
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-}
-
-.logs-body {
-  display: flex;
-  flex: 1;
-}
-
-.logs-main {
-  flex: 1;
-  padding: 18px 24px;
-  background: var(--bg-app);
-  overflow-y: auto;
-}
-
-.logs-header {
+.page-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 20px;
+  gap: 12px;
+  margin-bottom: 16px;
 }
+.page-head h2 { font-size: 1.2rem; font-weight: 700; margin-bottom: 2px; }
+.page-sub { font-size: 0.78rem; color: var(--text-muted); }
 
-.logs-header h2 {
-  font-size: 1.15rem;
-  font-weight: 700;
-  margin-bottom: 2px;
-}
-
-.logs-sub {
-  font-size: 0.75rem;
-  color: var(--text-muted);
-}
-
-.logs-table-container {
-  overflow-x: auto;
-  border-radius: var(--radius-sm);
-  background: var(--bg-surface);
-}
-
-.logs-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.8125rem;
-  text-align: left;
-}
-
-.logs-table th {
-  padding: 10px 14px;
-  background: rgba(255, 255, 255, 0.02);
+.tabs-bar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 14px;
   border-bottom: 1px solid var(--border-default);
-  color: var(--text-muted);
-  font-weight: 600;
-  text-transform: uppercase;
-  font-size: 0.65rem;
-  letter-spacing: 0.05em;
+  padding-bottom: 8px;
 }
 
-.logs-table td {
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--border-subtle);
-  color: var(--text-primary);
-}
-
-.cell-date {
-  font-size: 0.75rem;
-  color: var(--text-muted);
-  font-family: var(--font-mono);
-  white-space: nowrap;
-}
-
-.cell-user {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.user-name {
-  font-weight: 600;
+.tab-btn {
+  padding: 6px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
   font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
 }
 
-.user-email {
-  font-size: 0.6875rem;
-  color: var(--text-muted);
-}
-
-.cell-target span {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.75rem;
-}
-
-.target-doc {
-  color: var(--text-primary);
-}
-
-.target-folder {
-  color: #38bdf8;
-}
-
-.cell-ip code {
-  font-size: 0.6875rem;
-  color: var(--text-muted);
-  background: rgba(255, 255, 255, 0.04);
-  padding: 2px 5px;
-  border-radius: 3px;
-  font-family: var(--font-mono);
-}
-
-.status-indicator {
-  font-weight: 600;
-  font-size: 0.6875rem;
-}
-
-.status-ok {
+.tab-btn.active {
+  background: var(--primary-subtle);
   color: var(--primary);
+  border-color: var(--primary-border);
+  font-weight: 600;
 }
 
-.status-err {
-  color: var(--danger);
-}
-
-.empty-cell {
-  text-align: center;
-  padding: 30px !important;
-  color: var(--text-muted);
-}
-
-.pagination-footer {
+.filters-bar {
   display: flex;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px;
+  margin-bottom: 16px;
   align-items: center;
-  padding: 10px 16px;
-  border-top: 1px solid var(--border-default);
 }
 
-.page-indicator {
-  font-size: 0.75rem;
+.filter-search { flex: 1; min-width: 200px; }
+.filter-sm { width: 150px; }
+.filter-md { width: 210px; }
+.filter-date { width: 145px; }
+
+.table-wrap { overflow-x: auto; background: var(--bg-surface); }
+.data-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; text-align: left; }
+.data-table th {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-default);
+  font-size: 0.65rem;
+  text-transform: uppercase;
   color: var(--text-muted);
 }
+.data-table td { padding: 10px 12px; border-bottom: 1px solid var(--border-subtle); vertical-align: middle; }
 
-.loading-state {
+.user-cell { display: flex; flex-direction: column; }
+.u-name { font-weight: 600; }
+.u-email { font-size: 0.7rem; color: var(--text-muted); }
+.mono-cell { font-family: var(--font-mono); font-size: 0.74rem; color: var(--text-secondary); white-space: nowrap; }
+.text-muted { color: var(--text-muted); }
+.empty-row { text-align: center; padding: 32px !important; color: var(--text-muted); }
+
+.badge-danger-solid {
+  background: rgba(244, 63, 94, 0.16);
+  color: #fb7185;
+  border: 1px solid rgba(244, 63, 94, 0.3);
+}
+
+.pagination-bar {
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 60px 20px;
   gap: 12px;
-  font-size: 0.8125rem;
-  color: var(--text-muted);
+  margin-top: 16px;
 }
 
-.spinner {
-  width: 24px;
-  height: 24px;
-  border: 2px solid rgba(255, 255, 255, 0.1);
-  border-top-color: var(--primary);
-  border-radius: 50%;
-  animation: spin 0.6s linear infinite;
+.page-info { font-size: 0.78rem; color: var(--text-secondary); }
+
+.loading-state { display: flex; flex-direction: column; align-items: center; padding: 50px; gap: 10px; color: var(--text-muted); font-size: 0.8rem; }
+.spinner { width: 24px; height: 24px; border: 2px solid rgba(255,255,255,0.1); border-top-color: var(--primary); border-radius: 50%; animation: spin 0.6s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  padding: 16px;
 }
 
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-@media (max-width: 768px) {
-  .logs-main {
-    padding: 12px 10px;
-  }
-
-  .logs-header {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 10px;
-    margin-bottom: 14px;
-  }
-
-  .logs-header .btn {
-    width: 100%;
-  }
-
-  .logs-table-container {
-    -webkit-overflow-scrolling: touch;
-  }
+.modal-dialog { width: 100%; max-width: 560px; background: var(--bg-surface); border: 1px solid var(--border-strong); }
+.modal-head { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--border-default); }
+.modal-body { padding: 16px; }
+.json-pre {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  background: var(--bg-app);
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  overflow-x: auto;
+  color: #a5b4fc;
 }
 </style>

@@ -18,7 +18,10 @@ async function getUserAuthState(pool, userId) {
   }
 
   const res = await pool.query(
-    'SELECT id, role, display_name, COALESCE(token_version, 1) AS token_version FROM users WHERE id = $1',
+    `SELECT id, role, display_name,
+            COALESCE(token_version, 1) AS token_version,
+            COALESCE(student_verification_status, 'unverified') AS student_verification_status
+     FROM users WHERE id = $1`,
     [uid]
   );
 
@@ -33,6 +36,7 @@ async function getUserAuthState(pool, userId) {
     role: row.role,
     display_name: row.display_name,
     token_version: parseInt(row.token_version, 10) || 1,
+    student_verification_status: row.student_verification_status || 'unverified',
     cachedAt: Date.now(),
   };
 

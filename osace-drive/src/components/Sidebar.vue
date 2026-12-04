@@ -1,14 +1,12 @@
 <template>
   <div>
-    <!-- Mobile Backdrop -->
-    <div 
-      class="sidebar-backdrop" 
-      :class="{ 'is-open': isOpen }" 
+    <div
+      class="sidebar-backdrop"
+      :class="{ 'is-open': isOpen }"
       @click="$emit('close')"
     ></div>
 
     <aside class="sidebar" :class="{ 'is-mobile-open': isOpen }">
-      <!-- Mobile Header in Drawer -->
       <div class="sidebar-mobile-head">
         <span class="drawer-title">Meniu Navigare</span>
         <button class="btn btn-ghost btn-icon-only btn-sm" @click="$emit('close')">
@@ -19,23 +17,23 @@
         </button>
       </div>
 
-      <!-- Quick Nav -->
+      <!-- Arhivă -->
       <div class="sidebar-section">
         <span class="section-label">Arhivă</span>
         <nav class="nav-list">
-          <router-link to="/" class="nav-row" :class="{ 'active': isRootActive }" @click="$emit('close')">
+          <router-link to="/" class="nav-row" :class="{ active: isRootActive }" @click="$emit('close')">
             <svg class="nav-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"></path>
             </svg>
             <span class="nav-label">Toate Directoarele</span>
           </router-link>
 
-          <a 
-            v-for="folder in topFolders" 
-            :key="folder.id" 
+          <a
+            v-for="folder in topFolders"
+            :key="folder.id"
             href="#"
             class="nav-row"
-            :class="{ 'active': currentFolderId === folder.id }"
+            :class="{ active: currentFolderId === folder.id }"
             @click.prevent="handleFolderClick(folder.id)"
           >
             <svg class="nav-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -47,33 +45,103 @@
         </nav>
       </div>
 
-      <!-- Admin & Manager Tools -->
-      <div class="sidebar-section" v-if="isAdmin || isManager">
+      <!-- Gestiune (Managers) -->
+      <div class="sidebar-section" v-if="isManager">
         <span class="section-label">Gestiune</span>
         <nav class="nav-list">
-          <router-link to="/trash" class="nav-row" @click="$emit('close')">
+          <router-link
+            to="/trash"
+            class="nav-row"
+            :class="{ active: route.name === 'trash' }"
+            @click="$emit('close')"
+          >
             <svg class="nav-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <polyline points="3 6 5 6 21 6"></polyline>
               <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
             </svg>
             <span class="nav-label">Coș de Reciclare</span>
           </router-link>
+        </nav>
+      </div>
 
-          <router-link v-if="isAdmin" to="/logs" class="nav-row" @click="$emit('close')">
+      <!-- Administrare & Ops Hub (Admin Only) -->
+      <div class="sidebar-section" v-if="isAdmin">
+        <span class="section-label">Administrare</span>
+        <nav class="nav-list">
+          <router-link
+            to="/admin/permissions"
+            class="nav-row"
+            :class="{ active: route.name === 'admin-permissions' }"
+            @click="$emit('close')"
+          >
+            <svg class="nav-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+            </svg>
+            <span class="nav-label">Permisiuni &amp; Acces</span>
+          </router-link>
+
+          <router-link
+            to="/admin/errors"
+            class="nav-row"
+            :class="{ active: route.name === 'admin-errors' }"
+            @click="$emit('close')"
+          >
+            <svg class="nav-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="10"></circle>
+              <line x1="12" y1="8" x2="12" y2="12"></line>
+              <line x1="12" y1="16" x2="12.01" y2="16"></line>
+            </svg>
+            <span class="nav-label">Erori &amp; Crash Logs</span>
+            <span v-if="unresolvedErrorsCount > 0" class="nav-badge nav-badge-danger">{{ unresolvedErrorsCount }}</span>
+          </router-link>
+
+          <router-link
+            to="/logs"
+            class="nav-row"
+            :class="{ active: route.name === 'audit-logs' }"
+            @click="$emit('close')"
+          >
             <svg class="nav-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
               <polyline points="14 2 14 8 20 8"></polyline>
               <line x1="16" y1="13" x2="8" y2="13"></line>
               <line x1="16" y1="17" x2="8" y2="17"></line>
             </svg>
-            <span class="nav-label">Jurnal Activitate</span>
+            <span class="nav-label">Jurnal Audit</span>
+          </router-link>
+
+          <router-link
+            to="/admin/health"
+            class="nav-row"
+            :class="{ active: route.name === 'admin-health' }"
+            @click="$emit('close')"
+          >
+            <svg class="nav-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+            </svg>
+            <span class="nav-label">System Health &amp; Drive</span>
+          </router-link>
+
+          <router-link
+            to="/admin/storage"
+            class="nav-row"
+            :class="{ active: route.name === 'admin-storage' }"
+            @click="$emit('close')"
+          >
+            <svg class="nav-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
+              <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
+              <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
+            </svg>
+            <span class="nav-label">Analiză Stocare</span>
           </router-link>
         </nav>
       </div>
 
       <!-- Storage Widget -->
       <div class="sidebar-bottom">
-        <StorageMeter :stats="stats" />
+        <StorageMeter :stats="stats" :drive-health="driveHealth" />
       </div>
     </aside>
   </div>
@@ -81,12 +149,15 @@
 
 <script setup>
 import { computed } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
+import { useAuth } from '../stores/auth';
 import StorageMeter from './StorageMeter.vue';
 
 const route = useRoute();
+const router = useRouter();
+const { isAdmin, isManager } = useAuth();
 
-const props = defineProps({
+defineProps({
   topFolders: {
     type: Array,
     default: () => [],
@@ -95,9 +166,13 @@ const props = defineProps({
     type: Object,
     default: null,
   },
-  isAdmin: {
-    type: Boolean,
-    default: false,
+  driveHealth: {
+    type: Object,
+    default: null,
+  },
+  unresolvedErrorsCount: {
+    type: Number,
+    default: 0,
   },
   isOpen: {
     type: Boolean,
@@ -111,34 +186,28 @@ const currentFolderId = computed(() => {
   return route.params.id ? parseInt(route.params.id, 10) : null;
 });
 
-const user = computed(() => {
-  const userStr = localStorage.getItem('userData');
-  if (!userStr) return null;
-  try { return JSON.parse(userStr); } catch (e) { return null; }
-});
-
-const isManager = computed(() => ['admin', 'coordonator'].includes(user.value?.role));
-
 const isRootActive = computed(() => {
   return route.name === 'root-explorer' && !route.params.id;
 });
 
 function handleFolderClick(id) {
   emit('navigate', id);
+  router.push(`/folder/${id}`);
   emit('close');
 }
 </script>
 
 <style scoped>
 .sidebar {
-  width: 230px;
+  width: 235px;
   min-height: calc(100vh - 54px);
   background: var(--bg-sidebar);
   border-right: 1px solid var(--border-default);
   padding: 16px 12px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 18px;
+  flex-shrink: 0;
 }
 
 .sidebar-mobile-head {
@@ -210,7 +279,8 @@ function handleFolderClick(id) {
   transition: color 0.15s ease;
 }
 
-.nav-row:hover .nav-svg, .nav-row.active .nav-svg {
+.nav-row:hover .nav-svg,
+.nav-row.active .nav-svg {
   color: inherit;
 }
 
@@ -231,20 +301,15 @@ function handleFolderClick(id) {
   font-family: var(--font-mono);
 }
 
-.nav-btn {
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  width: 100%;
-  text-align: left;
-  font-family: inherit;
+.nav-badge-danger {
+  background: rgba(244, 63, 94, 0.2);
+  color: #fb7185;
 }
 
 .sidebar-bottom {
   margin-top: auto;
 }
 
-/* Mobile Drawer Styles */
 @media (max-width: 768px) {
   .sidebar-backdrop {
     display: block;
@@ -274,6 +339,7 @@ function handleFolderClick(id) {
     transform: translateX(-100%);
     transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
     box-shadow: var(--shadow-lg);
+    overflow-y: auto;
     padding-top: calc(16px + env(safe-area-inset-top));
     padding-bottom: calc(16px + env(safe-area-inset-bottom));
   }

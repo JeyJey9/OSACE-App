@@ -51,6 +51,33 @@ module.exports = (pool) => {
     }
   });
 
+  // GET /api/config/features
+  // Returnează feature flags dinamice (ex: dacă Secret Santa este activat din Admin)
+  router.get('/features', async (req, res) => {
+    try {
+      if (!pool) {
+        return res.json({ secret_santa_enabled: false, secret_santa: null });
+      }
+      const ssRes = await pool.query(
+        `SELECT id, year, title, description, budget_text, registration_deadline, exchange_date, is_visible, status
+         FROM secret_santa_editions
+         WHERE is_visible = true
+         ORDER BY year DESC
+         LIMIT 1`
+      );
+      if (ssRes.rowCount === 0) {
+        return res.json({ secret_santa_enabled: false, secret_santa: null });
+      }
+      return res.json({
+        secret_santa_enabled: true,
+        secret_santa: ssRes.rows[0],
+      });
+    } catch (error) {
+      console.warn('Fallback feature flags:', error.message);
+      return res.json({ secret_santa_enabled: false, secret_santa: null });
+    }
+  });
+
   // GET /api/config/version-check
   // Determină dacă versiunea curentă a aplicației mobile este învechită și necesită update obligatoriu sau recomandat
   router.get('/version-check', (req, res) => {

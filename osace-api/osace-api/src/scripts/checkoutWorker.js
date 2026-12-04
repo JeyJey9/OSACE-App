@@ -1,11 +1,14 @@
 // src/scripts/checkoutWorker.js
 const { checkBadgesOnConfirmation } = require('../features/Badge/badge.service');
+const { recordWorkerStart, recordWorkerSuccess, recordWorkerError } = require('../utils/workerStatus');
+const { logSystemError } = require('../utils/errorLogger');
 
 let isRunning = false;
 
 const runAutoFinalize = async (pool) => {
   if (isRunning) return;
   isRunning = true;
+  recordWorkerStart('checkoutWorker');
 
   try {
     // Identificăm prezențele cu status 'checked_in' pentru evenimente care s-au încheiat (end_time <= NOW())
@@ -19,10 +22,12 @@ const runAutoFinalize = async (pool) => {
     const pendingFinalizations = await pool.query(queryFind);
 
     if (pendingFinalizations.rowCount === 0) {
+      recordWorkerSuccess('checkoutWorker', { finalizedCount: 0 });
       return;
     }
 
     console.log(`[Event-Finalizer] S-au găsit ${pendingFinalizations.rowCount} prezențe de finalizat pentru evenimente încheiate.`);
+    let finalizedCount = 0;
 
     for (const row of pendingFinalizations.rows) {
       const { user_id, event_id, check_in_time, awarded_hours, start_time, end_time, duration_hours } = row;
@@ -68,14 +73,19 @@ const runAutoFinalize = async (pool) => {
       );
 
       if (updateRes.rowCount > 0) {
+        finalizedCount += 1;
         console.log(`[Event-Finalizer] Finalizat user ${user_id} la event ${event_id}: status 'attended', ${finalHours} ore.`);
         await checkBadgesOnConfirmation(user_id, event_id, pool).catch((err) => {
           console.error(`[Event-Finalizer] Eroare verificare badge-uri user ${user_id}:`, err.message);
         });
       }
     }
+
+    recordWorkerSuccess('checkoutWorker', { finalizedCount });
   } catch (err) {
     console.error('[Event-Finalizer] Eroare:', err);
+    recordWorkerError('checkoutWorker', err);
+    await logSystemError(pool, { source: 'worker', message: `[checkoutWorker] ${err.message}`, error: err });
   } finally {
     isRunning = false;
   }

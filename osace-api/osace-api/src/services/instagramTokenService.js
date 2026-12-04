@@ -1,5 +1,7 @@
 // src/services/instagramTokenService.js
 const axios = require('axios');
+const { recordWorkerStart, recordWorkerSuccess, recordWorkerError } = require('../utils/workerStatus');
+const { logSystemError } = require('../utils/errorLogger');
 
 /**
  * Asigură existența tabelei app_settings și sincronizează token-ul inițial din .env dacă este necesar.
@@ -113,6 +115,7 @@ async function getInstagramTokenStatus(pool) {
  * @param {boolean} options.force - Dacă este true, forțează reînnoirea chiar dacă nu au trecut 25 de zile (dar cel puțin 24h)
  */
 async function refreshInstagramToken(pool, { force = false } = {}) {
+  recordWorkerStart('instagramTokenWorker');
   try {
     let currentToken = '';
     let updatedAt = null;
@@ -143,6 +146,7 @@ async function refreshInstagramToken(pool, { force = false } = {}) {
     if (daysSinceRefresh < 1) {
       const hoursAgo = Math.max(0.1, daysSinceRefresh * 24).toFixed(1);
       console.log(`[IG Token Refresh] Token-ul este foarte recent (actualizat acum ${hoursAgo} ore). Meta permite refresh doar după 24 ore.`);
+      recordWorkerSuccess('instagramTokenWorker', { refreshed: false, daysSinceRefresh: parseFloat(daysSinceRefresh.toFixed(2)) });
       return {
         success: true,
         refreshed: false,
@@ -155,6 +159,7 @@ async function refreshInstagramToken(pool, { force = false } = {}) {
     if (!force && daysSinceRefresh < 25) {
       const daysLeft = (25 - daysSinceRefresh).toFixed(1);
       console.log(`[IG Token Refresh] Token-ul este valid (actualizat acum ${daysSinceRefresh.toFixed(1)} zile). Următoarea reînnoire în ~${daysLeft} zile.`);
+      recordWorkerSuccess('instagramTokenWorker', { refreshed: false, daysSinceRefresh: parseFloat(daysSinceRefresh.toFixed(1)) });
       return {
         success: true,
         refreshed: false,
@@ -192,6 +197,7 @@ async function refreshInstagramToken(pool, { force = false } = {}) {
       process.env.INSTAGRAM_ACCESS_TOKEN = newToken;
 
       console.log(`[IG Token Refresh] Succes! Token-ul Instagram a fost prelungit cu încă ~${expiresInDays} zile.`);
+      recordWorkerSuccess('instagramTokenWorker', { refreshed: true, expiresInDays });
       return {
         success: true,
         refreshed: true,
@@ -204,6 +210,8 @@ async function refreshInstagramToken(pool, { force = false } = {}) {
   } catch (err) {
     const errorMsg = err.response?.data?.error?.message || err.message;
     console.error('[IG Token Refresh] Eroare la prelungirea token-ului:', errorMsg);
+    recordWorkerError('instagramTokenWorker', err);
+    await logSystemError(pool, { source: 'worker', message: `[instagramTokenWorker] ${errorMsg}`, error: err });
     return {
       success: false,
       error: errorMsg

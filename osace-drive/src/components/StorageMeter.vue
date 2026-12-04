@@ -1,20 +1,30 @@
 <template>
-  <div class="storage-widget" v-if="stats">
+  <div class="storage-widget" v-if="hasAnyData">
     <div class="widget-top">
       <div class="quota-meta">
         <span class="quota-title">Stocare Cloud</span>
-        <span class="quota-figures"><strong>{{ formattedUsage }}</strong> / 5.0 TB</span>
+        <span class="quota-figures">
+          <strong>{{ formattedUsage }}</strong>
+          <template v-if="formattedLimit"> / {{ formattedLimit }}</template>
+          <template v-else-if="stats"> ({{ stats.totalDocuments || 0 }} fișiere)</template>
+        </span>
       </div>
-      <span class="quota-pct">{{ percentUsage }}%</span>
+      <span v-if="percentUsage !== null" class="quota-pct">{{ percentUsage }}%</span>
     </div>
 
-    <div class="progress-track">
+    <div class="progress-track" v-if="percentUsage !== null">
       <div class="progress-bar" :style="{ width: percentUsage + '%' }"></div>
     </div>
 
     <div class="quota-footer">
-      <span class="status-indicator">
-        <span class="status-dot"></span> Google Drive Conectat
+      <span class="status-indicator" v-if="isConnected">
+        <span class="status-dot is-online"></span> Google Drive Conectat
+      </span>
+      <span class="status-indicator is-offline-text" v-else-if="driveHealth">
+        <span class="status-dot is-offline"></span> Drive Deconectat
+      </span>
+      <span class="status-indicator" v-else>
+        <span class="status-dot is-neutral"></span> Arhivă O.S.A.C.E.
       </span>
     </div>
   </div>
@@ -22,31 +32,45 @@
 
 <script setup>
 import { computed } from 'vue';
+import { formatBytes } from '../utils/formatters';
 
 const props = defineProps({
   stats: {
     type: Object,
     default: null,
   },
+  driveHealth: {
+    type: Object,
+    default: null,
+  },
 });
 
-const totalSizeBytes = computed(() => {
-  if (!props.stats || !props.stats.totalSizeBytes) return 0;
-  return Number(props.stats.totalSizeBytes);
+const isConnected = computed(() => Boolean(props.driveHealth?.connected));
+
+const quota = computed(() => props.driveHealth?.storageQuota || null);
+
+const usageBytes = computed(() => {
+  if (quota.value?.usageInDrive) return Number(quota.value.usageInDrive);
+  if (quota.value?.usage) return Number(quota.value.usage);
+  if (props.stats?.totalSizeBytes) return Number(props.stats.totalSizeBytes);
+  return 0;
 });
 
-const formattedUsage = computed(() => {
-  const bytes = totalSizeBytes.value;
-  if (bytes === 0) return '0 MB';
-  const k = 1024;
-  const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+const limitBytes = computed(() => {
+  if (quota.value?.limit && Number(quota.value.limit) > 0) {
+    return Number(quota.value.limit);
+  }
+  return null;
 });
+
+const hasAnyData = computed(() => Boolean(props.stats || props.driveHealth));
+
+const formattedUsage = computed(() => formatBytes(usageBytes.value));
+const formattedLimit = computed(() => (limitBytes.value ? formatBytes(limitBytes.value) : null));
 
 const percentUsage = computed(() => {
-  const fiveTbBytes = 5 * 1024 * 1024 * 1024 * 1024;
-  const pct = (totalSizeBytes.value / fiveTbBytes) * 100;
+  if (!limitBytes.value) return null;
+  const pct = (usageBytes.value / limitBytes.value) * 100;
   return Math.min(Math.max(pct, 0.1), 100).toFixed(1);
 });
 </script>
@@ -126,11 +150,27 @@ const percentUsage = computed(() => {
   color: var(--text-muted);
 }
 
+.is-offline-text {
+  color: #fb7185;
+}
+
 .status-dot {
   width: 6px;
   height: 6px;
-  background: var(--primary);
   border-radius: 50%;
-  box-shadow: 0 0 6px var(--primary);
+}
+
+.status-dot.is-online {
+  background: #10b981;
+  box-shadow: 0 0 6px #10b981;
+}
+
+.status-dot.is-offline {
+  background: #f43f5e;
+  box-shadow: 0 0 6px #f43f5e;
+}
+
+.status-dot.is-neutral {
+  background: var(--primary);
 }
 </style>

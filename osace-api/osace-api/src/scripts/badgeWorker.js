@@ -2,6 +2,8 @@
 const path = require('path');
 const { getAcademicYear, getPreviousMonthBounds } = require('../utils/academicYear');
 const { awardBadge } = require('../features/Badge/badge.service');
+const { recordWorkerStart, recordWorkerSuccess, recordWorkerError } = require('../utils/workerStatus');
+const { logSystemError } = require('../utils/errorLogger');
 
 let isRunning = false;
 
@@ -110,9 +112,14 @@ const checkMonthlyAndYearlyChampions = async (pool) => {
 const runBadgeWorkerChecks = async (pool) => {
   if (isRunning) return;
   isRunning = true;
+  recordWorkerStart('badgeWorker');
   try {
     await checkAnniversaryBadges(pool);
     await checkMonthlyAndYearlyChampions(pool);
+    recordWorkerSuccess('badgeWorker');
+  } catch (err) {
+    recordWorkerError('badgeWorker', err);
+    await logSystemError(pool, { source: 'worker', message: `[badgeWorker] ${err.message}`, error: err });
   } finally {
     isRunning = false;
   }

@@ -1,24 +1,23 @@
 <template>
   <div class="doc-row" :class="{ 'is-downloading': isDownloading }">
-    <!-- File Type Icon -->
     <div class="doc-icon-badge" :class="'type-' + getFileCategory(doc.file_extension)">
       <span class="ext-label">{{ formatExtension(doc.file_extension) }}</span>
     </div>
 
-    <!-- Main Title & Meta -->
     <div class="doc-info" @click="$emit('inspect', doc)">
       <div class="doc-name-line">
         <span class="doc-name" :title="doc.name">{{ doc.name }}</span>
+        <span v-if="doc.version && doc.version > 1" class="badge badge-project">v{{ doc.version }}</span>
         <span v-if="doc.academic_year" class="badge badge-general">{{ doc.academic_year }}</span>
         <span v-if="doc.department_id" class="badge badge-department">{{ doc.department_id }}</span>
       </div>
 
       <div class="doc-meta-line">
-        <span>{{ formatFileSize(doc.size_bytes) }}</span>
+        <span>{{ formatBytes(doc.size_bytes) }}</span>
         <span class="sep">•</span>
         <span v-if="doc.uploaded_by_name">De {{ doc.uploaded_by_name }}</span>
-        <span class="sep">•</span>
-        <span>{{ formatDate(doc.created_at) }}</span>
+        <span v-if="doc.uploaded_by_name" class="sep">•</span>
+        <span>{{ formatDate(doc.created_at, false) }}</span>
         <template v-if="doc.tags && doc.tags.length > 0">
           <span class="sep">•</span>
           <span v-for="tag in doc.tags" :key="tag" class="doc-tag">#{{ tag }}</span>
@@ -26,10 +25,9 @@
       </div>
     </div>
 
-    <!-- Actions -->
     <div class="doc-actions">
-      <button 
-        class="btn btn-ghost btn-sm btn-icon-only" 
+      <button
+        class="btn btn-ghost btn-sm btn-icon-only"
         title="Previzualizează"
         @click.stop="$emit('preview', doc)"
       >
@@ -39,9 +37,9 @@
         </svg>
       </button>
 
-      <button 
-        class="btn btn-ghost btn-sm btn-icon-only" 
-        title="Detalii & Integritate"
+      <button
+        class="btn btn-ghost btn-sm btn-icon-only"
+        title="Detalii, Versiuni & Integritate"
         @click.stop="$emit('inspect', doc)"
       >
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -51,13 +49,25 @@
         </svg>
       </button>
 
-      <a 
-        v-if="doc.drive_web_view_link" 
-        :href="doc.drive_web_view_link" 
-        target="_blank" 
-        rel="noopener noreferrer" 
-        class="btn btn-ghost btn-sm btn-icon-only" 
-        title="Deschide în Google Drive"
+      <button
+        v-if="canEdit"
+        class="btn btn-ghost btn-sm btn-icon-only"
+        title="Editează / Mută Document"
+        @click.stop="$emit('edit', doc)"
+      >
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
+          <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+        </svg>
+      </button>
+
+      <a
+        v-if="isAdmin && doc.drive_web_view_link"
+        :href="doc.drive_web_view_link"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="btn btn-ghost btn-sm btn-icon-only"
+        title="Deschide în Google Drive (Admin)"
         @click.stop
       >
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -67,11 +77,11 @@
         </svg>
       </a>
 
-      <button 
-        class="btn btn-secondary btn-sm" 
+      <button
+        class="btn btn-secondary btn-sm"
         :disabled="isDownloading"
         @click.stop="handleDownload"
-        title="Descarcă pe calculator"
+        title="Descarcă pe dispozitiv"
       >
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
@@ -81,9 +91,9 @@
         <span>{{ isDownloading ? 'Se descarcă...' : 'Descarcă' }}</span>
       </button>
 
-      <button 
-        v-if="canDelete" 
-        class="btn btn-ghost btn-sm btn-icon-only text-danger" 
+      <button
+        v-if="canDelete"
+        class="btn btn-ghost btn-sm btn-icon-only text-danger"
         title="Șterge document"
         @click.stop="$emit('delete', doc)"
       >
@@ -98,21 +108,19 @@
 
 <script setup>
 import { ref } from 'vue';
-import api from '../services/api';
+import { useAuth } from '../stores/auth';
+import { showToast } from '../stores/toast';
+import { formatBytes, formatDate, downloadDocument, parseBlobError } from '../utils/formatters';
 
 const props = defineProps({
-  doc: {
-    type: Object,
-    required: true,
-  },
-  canDelete: {
-    type: Boolean,
-    default: false,
-  },
+  doc: { type: Object, required: true },
+  canDelete: { type: Boolean, default: false },
+  canEdit: { type: Boolean, default: false },
 });
 
-defineEmits(['inspect', 'preview', 'delete']);
+defineEmits(['inspect', 'preview', 'delete', 'edit']);
 
+const { isAdmin } = useAuth();
 const isDownloading = ref(false);
 
 function formatExtension(ext) {
@@ -133,38 +141,12 @@ function getFileCategory(ext) {
   return 'generic';
 }
 
-function formatFileSize(bytes) {
-  if (!bytes) return '0 B';
-  const k = 1024;
-  const sizes = ['B', 'KB', 'MB', 'GB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
-}
-
-function formatDate(dateStr) {
-  if (!dateStr) return '';
-  const d = new Date(dateStr);
-  return d.toLocaleDateString('ro-RO', { day: '2-digit', month: 'short', year: 'numeric' });
-}
-
 async function handleDownload() {
   try {
     isDownloading.value = true;
-    const response = await api.get(`/archive/documents/${props.doc.id}/download`, {
-      responseType: 'blob',
-    });
-
-    const blobUrl = window.URL.createObjectURL(new Blob([response.data]));
-    const link = document.createElement('a');
-    link.href = blobUrl;
-    link.setAttribute('download', props.doc.name || props.doc.original_name);
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.URL.revokeObjectURL(blobUrl);
+    await downloadDocument(props.doc);
   } catch (err) {
-    console.error('Eroare la descărcarea documentului:', err);
-    alert('Nu s-a putut descărca documentul.');
+    showToast(await parseBlobError(err, 'Nu s-a putut descărca documentul.'), 'error');
   } finally {
     isDownloading.value = false;
   }
@@ -221,6 +203,7 @@ async function handleDownload() {
   align-items: center;
   gap: 8px;
   margin-bottom: 2px;
+  flex-wrap: wrap;
 }
 
 .doc-name {
@@ -242,16 +225,11 @@ async function handleDownload() {
   gap: 6px;
   font-size: 0.6875rem;
   color: var(--text-muted);
+  flex-wrap: wrap;
 }
 
-.sep {
-  opacity: 0.4;
-}
-
-.doc-tag {
-  color: #a5b4fc;
-  font-size: 0.6875rem;
-}
+.sep { opacity: 0.4; }
+.doc-tag { color: #a5b4fc; font-size: 0.6875rem; }
 
 .doc-actions {
   display: flex;
@@ -265,21 +243,8 @@ async function handleDownload() {
 }
 
 @media (max-width: 600px) {
-  .doc-row {
-    padding: 10px 10px;
-    gap: 10px;
-  }
-
-  .doc-name {
-    font-size: 0.8125rem;
-  }
-
-  .doc-actions .btn span {
-    display: none;
-  }
-
-  .doc-actions .btn {
-    padding: 6px;
-  }
+  .doc-row { padding: 10px; gap: 10px; }
+  .doc-actions .btn span { display: none; }
+  .doc-actions .btn { padding: 6px; }
 }
 </style>

@@ -17,12 +17,14 @@ const path = require('path');
 const mailTransporter = require('./src/config/mailer');
 const { UPLOAD_DIRECTORY } = require('./src/config/multer');
 const { getUserAuthState } = require('./src/utils/authCache');
+const { logSystemError } = require('./src/utils/errorLogger');
 
 // --- 1. Importarea Rutelor ---
 const authRoutes = require('./src/features/Auth/auth.routes');
 const profileRoutes = require('./src/features/Profile/profile.routes');
 const eventRoutes = require('./src/features/Event/event.routes');
 const adminRoutes = require('./src/features/Admin/admin.routes');
+const adminOpsRoutes = require('./src/features/Admin/adminOps.routes');
 const notificationRoutes = require('./src/features/Notifications/notifications.routes');
 const postRoutes = require('./src/features/Posts/posts.routes');
 const badgeRoutes = require('./src/features/Badge/badge.routes');
@@ -30,6 +32,8 @@ const leaderboardRoutes = require('./src/features/Leaderboard/leaderboard.routes
 const verificationRoutes = require('./src/features/StudentVerification/verification.routes');
 const configRoutes = require('./src/features/Config/config.routes');
 const archiveRoutes = require('./src/features/Archive/archive.routes');
+const secretSantaRoutes = require('./src/features/SecretSanta/secretSanta.routes');
+const pollsRoutes = require('./src/features/Polls/polls.routes');
 const { startCheckoutWorker } = require('./src/scripts/checkoutWorker');
 const { startBadgeWorker } = require('./src/scripts/badgeWorker');
 const { startInstagramTokenWorker } = require('./src/services/instagramTokenService');
@@ -53,6 +57,7 @@ const pool = new Pool({
 
 pool.on('error', (err) => {
   console.error('[DB Pool] Eroare neașteptată pe client inactiv:', err);
+  logSystemError(pool, { level: 'critical', source: 'api', message: `[DB Pool] ${err.message}`, error: err });
 });
 
 // --- 3. Configurare CORS ---
@@ -144,6 +149,7 @@ async function verifyToken(req, res, next) {
       userId: dbUser.id,
       role: dbUser.role,
       displayName: dbUser.display_name,
+      studentVerificationStatus: dbUser.student_verification_status || 'unverified',
       tv: dbVersion,
     };
     next();
@@ -172,6 +178,7 @@ app.use('/api/auth', authRoutes(pool, mailTransporter));
 app.use('/api/profile', profileRoutes(pool, verifyToken));
 app.use('/api/events', eventRoutes(pool, mailTransporter, verifyToken, verifyManager));
 app.use('/api/admin', adminRoutes(pool, axios, verifyToken, verifyAdmin, verifyManager));
+app.use('/api/admin/ops', adminOpsRoutes(pool, verifyToken, verifyAdmin));
 app.use('/api/notifications', notificationRoutes(pool, verifyToken));
 app.use('/api/posts', postRoutes(pool, verifyToken, verifyManager));
 app.use('/api/badges', badgeRoutes(pool, verifyToken));
@@ -179,6 +186,8 @@ app.use('/api/leaderboard', leaderboardRoutes(pool, verifyToken));
 app.use('/api/verification', verificationRoutes(pool, verifyToken, verifyAdmin));
 app.use('/api/config', configRoutes(pool));
 app.use('/api/archive', archiveRoutes(pool, verifyToken, verifyAdmin, verifyManager));
+app.use('/api/secret-santa', secretSantaRoutes(pool, verifyToken, verifyAdmin));
+app.use('/api/polls', pollsRoutes(pool, verifyToken, verifyManager));
 
 // Ruta rădăcină
 app.get('/', (req, res) => {
@@ -252,6 +261,14 @@ app.use((err, req, res, next) => {
   }
 
   console.error('[Express] Eroare neinterceptată:', err);
+  logSystemError(pool, {
+    level: 'error',
+    source: 'api',
+    message: err.message || 'Eroare internă de server',
+    error: err,
+    req,
+    statusCode: 500,
+  });
   return res.status(500).json({ error: 'Eroare internă de server.' });
 });
 
@@ -331,10 +348,199 @@ async function runStartupMigrations() {
   } catch (e) {
     console.warn('[DB] Could not ensure app_settings table:', e.message);
   }
+
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS secret_santa_editions (
+        id SERIAL PRIMARY KEY,
+        year INTEGER NOT NULL UNIQUE,
+        title VARCHAR(120) NOT NULL DEFAULT 'Secret Santa O.S.A.C.E.',
+        description TEXT NOT NULL DEFAULT '',
+        budget_text VARCHAR(80) NOT NULL DEFAULT '',
+        registration_deadline TIMESTAMPTZ,
+        exchange_date TIMESTAMPTZ,
+        is_visible BOOLEAN NOT NULL DEFAULT false,
+        status VARCHAR(20) NOT NULL DEFAULT 'registration' CHECK (status IN ('registration', 'drawn', 'finished')),
+        drawn_at TIMESTAMPTZ,
+        drawn_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS secret_santa_participants (
+        id SERIAL PRIMARY KEY,
+        edition_id INTEGER NOT NULL REFERENCES secret_santa_editions(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        wishlist TEXT NOT NULL DEFAULT '',
+        dislikes TEXT NOT NULL DEFAULT '',
+        receiver_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        has_revealed BOOLEAN NOT NULL DEFAULT false,
+        gift_ready BOOLEAN NOT NULL DEFAULT false,
+        joined_at TIMESTAMPTZ DEFAULT NOW(),
+        updated_at TIMESTAMPTZ DEFAULT NOW(),
+        UNIQUE (edition_id, user_id),
+        CHECK (receiver_id IS NULL OR receiver_id <> user_id)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_ss_participants_edition ON secret_santa_participants(edition_id);
+    `);
+    console.log('[DB] Secret Santa tables ensured.');
+  } catch (e) {
+    console.warn('[DB] Could not ensure Secret Santa tables:', e.message);
+  }
+
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS polls (
+        id SERIAL PRIMARY KEY,
+        question VARCHAR(200) NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        allow_multiple BOOLEAN NOT NULL DEFAULT false,
+        is_anonymous BOOLEAN NOT NULL DEFAULT true,
+        allow_vote_change BOOLEAN NOT NULL DEFAULT false,
+        show_results_before_vote BOOLEAN NOT NULL DEFAULT false,
+        is_active BOOLEAN NOT NULL DEFAULT true,
+        is_closed BOOLEAN NOT NULL DEFAULT false,
+        closes_at TIMESTAMPTZ,
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS poll_options (
+        id SERIAL PRIMARY KEY,
+        poll_id INTEGER NOT NULL REFERENCES polls(id) ON DELETE CASCADE,
+        label VARCHAR(120) NOT NULL,
+        position INTEGER NOT NULL DEFAULT 0
+      );
+
+      CREATE TABLE IF NOT EXISTS poll_votes (
+        id SERIAL PRIMARY KEY,
+        poll_id INTEGER NOT NULL REFERENCES polls(id) ON DELETE CASCADE,
+        option_id INTEGER NOT NULL REFERENCES poll_options(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        UNIQUE (poll_id, user_id, option_id)
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_poll_options_poll ON poll_options(poll_id);
+      CREATE INDEX IF NOT EXISTS idx_poll_votes_poll ON poll_votes(poll_id);
+      CREATE INDEX IF NOT EXISTS idx_poll_votes_user ON poll_votes(poll_id, user_id);
+    `);
+    console.log('[DB] Polls tables ensured.');
+  } catch (e) {
+    console.warn('[DB] Could not ensure Polls tables:', e.message);
+  }
+
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS system_error_logs (
+        id BIGSERIAL PRIMARY KEY,
+        level VARCHAR(20) NOT NULL DEFAULT 'error',
+        source VARCHAR(50) NOT NULL DEFAULT 'api',
+        message TEXT NOT NULL,
+        stack TEXT,
+        method VARCHAR(10),
+        path TEXT,
+        status_code INTEGER,
+        user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        ip_address VARCHAR(64),
+        user_agent TEXT,
+        context JSONB DEFAULT '{}'::jsonb,
+        is_resolved BOOLEAN NOT NULL DEFAULT false,
+        resolved_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        resolved_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_system_error_logs_created ON system_error_logs(created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_system_error_logs_resolved ON system_error_logs(is_resolved, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_system_error_logs_source ON system_error_logs(source, level);
+    `);
+    console.log('[DB] Table system_error_logs ensured.');
+  } catch (e) {
+    console.warn('[DB] Could not ensure system_error_logs table:', e.message);
+  }
+
+  try {
+    await pool.query(`
+      ALTER TABLE archive_folders ADD COLUMN IF NOT EXISTS access_mode VARCHAR(30) NOT NULL DEFAULT 'verified_members';
+      DO $$
+      BEGIN
+        ALTER TABLE archive_folders
+          ADD CONSTRAINT archive_folders_access_mode_check
+          CHECK (access_mode IN ('verified_members', 'managers_only', 'restricted'));
+      EXCEPTION
+        WHEN duplicate_object THEN NULL;
+      END $$;
+
+      ALTER TABLE archive_documents ADD COLUMN IF NOT EXISTS version INTEGER NOT NULL DEFAULT 1;
+      ALTER TABLE archive_documents ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
+      ALTER TABLE archive_documents ADD COLUMN IF NOT EXISTS deleted_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
+      ALTER TABLE archive_documents ADD COLUMN IF NOT EXISTS metadata JSONB DEFAULT '{}'::jsonb;
+    `);
+
+    const migratedRes = await pool.query(
+      `SELECT 1 FROM app_settings WHERE key = 'archive_access_mode_migrated_v1'`
+    );
+    if (migratedRes.rowCount === 0) {
+      await pool.query(
+        `UPDATE archive_folders
+         SET access_mode = 'restricted'
+         WHERE category = 'financial' AND access_mode = 'verified_members'`
+      );
+      await pool.query(
+        `INSERT INTO app_settings (key, value, updated_at)
+         VALUES ('archive_access_mode_migrated_v1', 'true', NOW())
+         ON CONFLICT (key) DO NOTHING`
+      );
+    }
+
+    await pool.query(`
+      UPDATE archive_folder_permissions SET permission = 'edit' WHERE permission = 'delete';
+
+      DELETE FROM archive_folder_permissions a
+      USING (
+        SELECT id,
+               ROW_NUMBER() OVER (
+                 PARTITION BY user_id, folder_id
+                 ORDER BY CASE permission
+                   WHEN 'manage' THEN 4
+                   WHEN 'edit' THEN 3
+                   WHEN 'upload' THEN 2
+                   WHEN 'view' THEN 1
+                   ELSE 0
+                 END DESC, id DESC
+               ) AS rn
+        FROM archive_folder_permissions
+      ) d
+      WHERE a.id = d.id AND d.rn > 1;
+
+      ALTER TABLE archive_folder_permissions
+        DROP CONSTRAINT IF EXISTS archive_folder_permissions_user_id_folder_id_permission_key;
+
+      DO $$
+      BEGIN
+        ALTER TABLE archive_folder_permissions
+          ADD CONSTRAINT archive_folder_permissions_user_folder_uniq UNIQUE (user_id, folder_id);
+      EXCEPTION
+        WHEN duplicate_object THEN NULL;
+      END $$;
+    `);
+    console.log('[DB] Archive access_mode, document versioning/trash columns, and folder permissions hierarchy ensured.');
+  } catch (e) {
+    console.warn('[DB] Could not ensure Archive schema upgrades:', e.message);
+  }
 }
 
 async function startServer() {
   await runStartupMigrations();
+  app.locals.serverStartedAt = new Date().toISOString();
+
+  process.on('unhandledRejection', (reason) => {
+    const errObj = reason instanceof Error ? reason : new Error(String(reason));
+    console.error('[Process] Unhandled Rejection:', errObj);
+    logSystemError(pool, { level: 'critical', source: 'api', message: `[unhandledRejection] ${errObj.message}`, error: errObj });
+  });
 
   const server = app.listen(port, () => {
     startCheckoutWorker(pool);

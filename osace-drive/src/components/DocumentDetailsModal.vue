@@ -7,7 +7,7 @@
             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
             <polyline points="14 2 14 8 20 8"></polyline>
           </svg>
-          <h3>Inspecție & Integritate Document</h3>
+          <h3>Inspecție &amp; Integritate Document</h3>
         </div>
         <button class="btn btn-ghost btn-sm btn-icon-only" @click="$emit('close')">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -18,15 +18,16 @@
       </div>
 
       <div class="modal-body" v-if="doc">
-        <!-- Title & Original File -->
         <div class="doc-header">
-          <h4>{{ doc.name }}</h4>
+          <div class="doc-title-row">
+            <h4>{{ doc.name }}</h4>
+            <span class="badge badge-project">v{{ doc.version || 1 }}</span>
+          </div>
           <span class="original-filename" v-if="doc.original_name && doc.original_name !== doc.name">
             Fișier sursă: <code>{{ doc.original_name }}</code>
           </span>
         </div>
 
-        <!-- Metadata Grid -->
         <div class="meta-grid">
           <div class="meta-item">
             <span class="meta-key">Tip MIME</span>
@@ -49,52 +50,76 @@
           </div>
         </div>
 
-        <!-- Description if present -->
         <div v-if="doc.description" class="note-box">
           <span class="note-label">Descriere / Note</span>
           <p>{{ doc.description }}</p>
         </div>
 
-        <!-- Cloud & SHA256 Integrity -->
         <div class="integrity-panel">
-          <div class="integrity-row">
+          <div class="integrity-row" v-if="isAdmin">
             <span class="int-label">Drive File ID</span>
             <code class="int-code">{{ doc.drive_file_id }}</code>
           </div>
-          <div class="integrity-row" v-if="doc.checksum_sha256">
+          <div class="integrity-row">
             <div class="checksum-head">
               <span class="int-label">Integritate SHA-256</span>
-              <button class="btn btn-ghost btn-sm" @click="copyChecksum">
+              <button v-if="doc.checksum_sha256" class="btn btn-ghost btn-sm" @click="copyChecksum">
                 <span>{{ copied ? 'Copiat!' : 'Copiază Hash' }}</span>
               </button>
             </div>
-            <code class="int-code sha-code">{{ doc.checksum_sha256 }}</code>
+            <code class="int-code sha-code">{{ doc.checksum_sha256 || 'Indisponibil' }}</code>
           </div>
         </div>
 
-        <!-- Modal Actions -->
+        <!-- Version History -->
+        <div class="versions-panel">
+          <div class="versions-head">
+            <span class="meta-key">Istoric Versiuni ({{ versions.length }})</span>
+            <button
+              v-if="canUpload"
+              type="button"
+              class="btn btn-secondary btn-sm"
+              @click="showVersionUpload = !showVersionUpload"
+            >
+              {{ showVersionUpload ? 'Anulează' : '+ Versiune Nouă' }}
+            </button>
+          </div>
+
+          <form v-if="showVersionUpload" @submit.prevent="handleVersionUpload" class="version-upload-box">
+            <input type="file" ref="versionFileInput" @change="e => versionFile = e.target.files[0]" required class="input-control" />
+            <input type="text" v-model="changeSummary" placeholder="Descriere modificări (opțional)" class="input-control" />
+            <button type="submit" class="btn btn-primary btn-sm" :disabled="!versionFile || isUploadingVersion">
+              {{ isUploadingVersion ? 'Se încarcă...' : 'Încarcă Versiunea' }}
+            </button>
+          </form>
+
+          <div v-if="loadingVersions" class="ver-empty">Se încarcă istoricul...</div>
+          <div v-else-if="versions.length === 0" class="ver-empty">Nicio versiune înregistrată.</div>
+          <div v-else class="versions-list">
+            <div v-for="v in versions" :key="v.id" class="version-row">
+              <span class="badge badge-general">v{{ v.version_number }}</span>
+              <span class="ver-summary">{{ v.change_summary || 'Update' }}</span>
+              <span class="ver-meta">{{ formatBytes(v.size_bytes) }} • {{ formatDate(v.created_at, false) }}</span>
+            </div>
+          </div>
+        </div>
+
         <div class="modal-actions">
-          <a 
-            v-if="doc.drive_web_view_link" 
-            :href="doc.drive_web_view_link" 
-            target="_blank" 
-            rel="noopener noreferrer" 
+          <button v-if="canEdit" class="btn btn-secondary" @click="$emit('edit', doc)">
+            Editează / Mută
+          </button>
+
+          <a
+            v-if="isAdmin && doc.drive_web_view_link"
+            :href="doc.drive_web_view_link"
+            target="_blank"
+            rel="noopener noreferrer"
             class="btn btn-secondary"
           >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
-              <polyline points="15 3 21 3 21 9"></polyline>
-              <line x1="10" y1="14" x2="21" y2="3"></line>
-            </svg>
-            <span>Deschide în Google Drive</span>
+            <span>Deschide în Drive</span>
           </a>
 
           <button class="btn btn-primary" @click="handleDownload">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-              <polyline points="7 10 12 15 17 10"></polyline>
-              <line x1="12" y1="15" x2="12" y2="3"></line>
-            </svg>
             <span>Descarcă Fișier</span>
           </button>
         </div>
@@ -104,55 +129,82 @@
 </template>
 
 <script setup>
-import { ref } from 'vue';
+import { ref, onMounted } from 'vue';
 import api from '../services/api';
+import { useAuth } from '../stores/auth';
+import { showToast } from '../stores/toast';
+import { formatBytes, formatDate, downloadDocument, parseBlobError } from '../utils/formatters';
 
 const props = defineProps({
-  doc: {
-    type: Object,
-    required: true,
-  },
+  doc: { type: Object, required: true },
+  canUpload: { type: Boolean, default: false },
+  canEdit: { type: Boolean, default: false },
 });
 
-defineEmits(['close']);
+const emit = defineEmits(['close', 'edit', 'updated']);
+const { isAdmin } = useAuth();
 
 const copied = ref(false);
+const versions = ref([]);
+const loadingVersions = ref(true);
+const showVersionUpload = ref(false);
+const versionFile = ref(null);
+const changeSummary = ref('');
+const isUploadingVersion = ref(false);
 
-function formatBytes(bytes) {
-  if (!bytes) return '0 B';
-  const k = 1024;
-  const sizes = ['B', 'KB', 'MB', 'GB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+async function loadVersions() {
+  loadingVersions.value = true;
+  try {
+    const res = await api.get(`/archive/documents/${props.doc.id}/versions`);
+    versions.value = Array.isArray(res.data) ? res.data : [];
+  } catch {
+    versions.value = [];
+  } finally {
+    loadingVersions.value = false;
+  }
+}
+
+async function handleVersionUpload() {
+  if (!versionFile.value) return;
+  isUploadingVersion.value = true;
+  try {
+    const fd = new FormData();
+    fd.append('file', versionFile.value);
+    if (changeSummary.value.trim()) fd.append('changeSummary', changeSummary.value.trim());
+
+    const res = await api.post(`/archive/documents/${props.doc.id}/versions`, fd, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 0,
+    });
+    showToast('Versiunea nouă a fost încărcată.', 'success');
+    showVersionUpload.value = false;
+    versionFile.value = null;
+    changeSummary.value = '';
+    emit('updated', res.data.document);
+    await loadVersions();
+  } catch (err) {
+    showToast(err.response?.data?.error || 'Eroare la încărcarea versiunii noi.', 'error');
+  } finally {
+    isUploadingVersion.value = false;
+  }
 }
 
 function copyChecksum() {
   if (!props.doc?.checksum_sha256) return;
   navigator.clipboard.writeText(props.doc.checksum_sha256);
   copied.value = true;
-  setTimeout(() => {
-    copied.value = false;
-  }, 2000);
+  setTimeout(() => { copied.value = false; }, 2000);
 }
 
 async function handleDownload() {
   try {
-    const response = await api.get(`/archive/documents/${props.doc.id}/download`, {
-      responseType: 'blob',
-    });
-    const blobUrl = window.URL.createObjectURL(new Blob([response.data]));
-    const link = document.createElement('a');
-    link.href = blobUrl;
-    link.setAttribute('download', props.doc.name || props.doc.original_name);
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.URL.revokeObjectURL(blobUrl);
+    await downloadDocument(props.doc);
   } catch (err) {
-    console.error('Eroare la descărcare:', err);
-    alert('Nu s-a putut descărca documentul.');
+    showToast(await parseBlobError(err, 'Nu s-a putut descărca documentul.'), 'error');
   }
 }
+
+onMounted(loadVersions);
 </script>
 
 <style scoped>
@@ -170,12 +222,13 @@ async function handleDownload() {
 
 .modal-dialog {
   width: 100%;
-  max-width: 520px;
+  max-width: 560px;
+  max-height: 90vh;
+  overflow-y: auto;
   background: var(--bg-surface);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
-  overflow: hidden;
 }
 
 .modal-head {
@@ -192,14 +245,8 @@ async function handleDownload() {
   gap: 10px;
 }
 
-.modal-title-wrap h3 {
-  font-size: 0.95rem;
-  font-weight: 600;
-}
-
-.text-primary {
-  color: var(--primary);
-}
+.modal-title-wrap h3 { font-size: 0.95rem; font-weight: 600; }
+.text-primary { color: var(--primary); }
 
 .modal-body {
   padding: 20px;
@@ -215,22 +262,20 @@ async function handleDownload() {
   border-radius: var(--radius-sm);
 }
 
+.doc-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .doc-header h4 {
   font-size: 0.95rem;
   font-weight: 600;
-  color: var(--text-primary);
-  margin-bottom: 2px;
   word-break: break-all;
 }
 
-.original-filename {
-  font-size: 0.75rem;
-  color: var(--text-muted);
-}
-
-.original-filename code {
-  color: var(--text-secondary);
-}
+.original-filename { font-size: 0.75rem; color: var(--text-muted); }
 
 .meta-grid {
   display: grid;
@@ -256,11 +301,7 @@ async function handleDownload() {
   color: var(--text-muted);
 }
 
-.meta-val {
-  font-size: 0.8125rem;
-  font-weight: 500;
-  color: var(--text-primary);
-}
+.meta-val { font-size: 0.8125rem; font-weight: 500; word-break: break-word; }
 
 .note-box {
   padding: 10px 12px;
@@ -282,7 +323,7 @@ async function handleDownload() {
 
 .integrity-panel {
   padding: 10px 12px;
-  background: rgba(16, 185, 129, 0.03);
+  background: rgba(59, 130, 246, 0.04);
   border: 1px solid var(--primary-border);
   border-radius: var(--radius-xs);
   display: flex;
@@ -290,41 +331,61 @@ async function handleDownload() {
   gap: 8px;
 }
 
-.integrity-row {
+.integrity-row { display: flex; flex-direction: column; gap: 2px; }
+.int-label { font-size: 0.65rem; font-weight: 600; text-transform: uppercase; color: var(--primary); }
+.checksum-head { display: flex; justify-content: space-between; align-items: center; }
+.int-code { font-size: 0.75rem; color: var(--text-secondary); font-family: var(--font-mono); word-break: break-all; }
+.sha-code { color: #93c5fd; }
+
+.versions-panel {
+  padding: 10px 12px;
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xs);
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 8px;
 }
 
-.int-label {
-  font-size: 0.65rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  color: var(--primary);
-  letter-spacing: 0.03em;
-}
-
-.checksum-head {
+.versions-head {
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  justify-content: space-between;
 }
 
-.int-code {
+.version-upload-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xs);
+}
+
+.versions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 140px;
+  overflow-y: auto;
+}
+
+.version-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: 0.75rem;
-  color: var(--text-secondary);
-  font-family: var(--font-mono);
-  word-break: break-all;
 }
 
-.sha-code {
-  color: #a7f3d0;
-}
+.ver-summary { flex: 1; color: var(--text-primary); }
+.ver-meta { color: var(--text-muted); font-family: var(--font-mono); font-size: 0.6875rem; }
+.ver-empty { font-size: 0.75rem; color: var(--text-muted); }
 
 .modal-actions {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  margin-top: 6px;
+  flex-wrap: wrap;
 }
 </style>

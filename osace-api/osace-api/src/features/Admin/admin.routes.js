@@ -948,25 +948,49 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
   // GET /api/admin/audit-logs (Admin only)
   // ==========================================
   router.get('/audit-logs', [verifyToken, verifyAdmin], async (req, res) => {
-    const page = parseInt(req.query.page, 10) || 1;
-    const limit = 50;
+    const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 200);
     const offset = (page - 1) * limit;
-    const { action, actor_id } = req.query;
+    const { action, actor_id, search, from, to } = req.query;
 
     let whereClauses = [];
     const params = [];
 
     if (action) {
-      const actions = action.split(',');
-      const placeholders = actions.map(a => {
-        params.push(a);
-        return `$${params.length}`;
-      });
-      whereClauses.push(`al.action IN (${placeholders.join(', ')})`);
+      const actions = action.split(',').map((a) => a.trim()).filter(Boolean);
+      if (actions.length > 0) {
+        const placeholders = actions.map(a => {
+          params.push(a);
+          return `$${params.length}`;
+        });
+        whereClauses.push(`al.action IN (${placeholders.join(', ')})`);
+      }
     }
     if (actor_id) {
-      params.push(parseInt(actor_id, 10));
-      whereClauses.push(`al.actor_id = $${params.length}`);
+      const parsedActor = parseInt(actor_id, 10);
+      if (!isNaN(parsedActor)) {
+        params.push(parsedActor);
+        whereClauses.push(`al.actor_id = $${params.length}`);
+      }
+    }
+    if (from) {
+      params.push(from);
+      whereClauses.push(`al.created_at >= $${params.length}::timestamptz`);
+    }
+    if (to) {
+      params.push(to);
+      whereClauses.push(`al.created_at <= $${params.length}::timestamptz`);
+    }
+    if (search && String(search).trim()) {
+      const cleanSearch = String(search).trim().replace(/[\\%_]/g, '\\$&');
+      params.push(`%${cleanSearch}%`);
+      const idx = params.length;
+      whereClauses.push(`(
+        al.action ILIKE $${idx} ESCAPE '\\' OR
+        COALESCE(u.display_name, '') ILIKE $${idx} ESCAPE '\\' OR
+        COALESCE(u.email, '') ILIKE $${idx} ESCAPE '\\' OR
+        COALESCE(al.details::text, '') ILIKE $${idx} ESCAPE '\\'
+      )`);
     }
 
     const whereSQL = whereClauses.length > 0 ? 'WHERE ' + whereClauses.join(' AND ') : '';
@@ -996,7 +1020,10 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
       );
 
       const countResult = await pool.query(
-        `SELECT COUNT(*) FROM audit_logs al ${whereSQL}`,
+        `SELECT COUNT(*)
+         FROM audit_logs al
+         LEFT JOIN users u ON al.actor_id = u.id
+         ${whereSQL}`,
         params.slice(0, params.length - 2)
       );
 

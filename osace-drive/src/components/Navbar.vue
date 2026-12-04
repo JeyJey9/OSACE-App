@@ -1,9 +1,8 @@
 <template>
   <header class="navbar">
     <div class="nav-left">
-      <!-- Mobile Drawer Toggle Button -->
-      <button 
-        class="btn btn-ghost btn-icon-only mobile-menu-btn" 
+      <button
+        class="btn btn-ghost btn-icon-only mobile-menu-btn"
         @click="$emit('toggle-sidebar')"
         aria-label="Deschide meniu"
       >
@@ -24,7 +23,7 @@
         </div>
         <div class="brand-text">
           <span class="brand-title">O.S.A.C.E.</span>
-          <span class="brand-sub">Drive & Arhivă</span>
+          <span class="brand-sub">Drive &amp; Arhivă</span>
         </div>
       </router-link>
     </div>
@@ -35,18 +34,35 @@
           <circle cx="11" cy="11" r="8"></circle>
           <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
         </svg>
-        <input 
-          type="text" 
-          placeholder="Caută în arhivă..." 
+        <input
+          ref="searchInputRef"
+          type="text"
+          placeholder="Caută în arhivă..."
           class="nav-search-input"
           v-model="searchQuery"
-          @input="$emit('search', searchQuery)"
+          @input="handleSearchInput"
+          @keydown.enter="handleSearchEnter"
         />
         <kbd class="search-kbd">⌘K</kbd>
       </div>
     </div>
 
     <div class="nav-right">
+      <router-link
+        v-if="isAdmin"
+        to="/admin/errors"
+        class="btn btn-ghost btn-sm audit-btn"
+        title="Centru de Erori & Ops"
+      >
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="10"></circle>
+          <line x1="12" y1="8" x2="12" y2="12"></line>
+          <line x1="12" y1="16" x2="12.01" y2="16"></line>
+        </svg>
+        <span class="desktop-only-text">Erori</span>
+        <span v-if="unresolvedErrorsCount > 0" class="error-pill">{{ unresolvedErrorsCount }}</span>
+      </router-link>
+
       <router-link v-if="isAdmin" to="/logs" class="btn btn-ghost btn-sm audit-btn" title="Jurnal de Audit">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
@@ -54,7 +70,7 @@
           <line x1="16" y1="13" x2="8" y2="13"></line>
           <line x1="16" y1="17" x2="8" y2="17"></line>
         </svg>
-        <span class="desktop-only-text">Audit Logs</span>
+        <span class="desktop-only-text">Audit</span>
       </router-link>
 
       <div class="user-profile" v-if="user">
@@ -79,25 +95,63 @@
 </template>
 
 <script setup>
-import { ref, computed } from 'vue';
-import { useRouter } from 'vue-router';
+import { ref, watch, onMounted, onUnmounted } from 'vue';
+import { useRouter, useRoute } from 'vue-router';
+import { useAuth } from '../stores/auth';
 
-const router = useRouter();
-const searchQuery = ref('');
-
-defineEmits(['search', 'toggle-sidebar']);
-
-const user = computed(() => {
-  const userStr = localStorage.getItem('userData');
-  if (!userStr) return null;
-  try {
-    return JSON.parse(userStr);
-  } catch (e) {
-    return null;
-  }
+defineProps({
+  unresolvedErrorsCount: {
+    type: Number,
+    default: 0,
+  },
 });
 
-const isAdmin = computed(() => user.value && user.value.role === 'admin');
+const emit = defineEmits(['search', 'toggle-sidebar']);
+
+const router = useRouter();
+const route = useRoute();
+const { user, isAdmin, logout } = useAuth();
+const searchQuery = ref(typeof route.query.q === 'string' ? route.query.q : '');
+const searchInputRef = ref(null);
+
+watch(
+  () => route.query.q,
+  (newVal) => {
+    const str = typeof newVal === 'string' ? newVal : '';
+    if (str !== searchQuery.value && (route.name === 'root-explorer' || route.name === 'folder-explorer')) {
+      searchQuery.value = str;
+    }
+  }
+);
+
+function isExplorerRoute() {
+  return route.name === 'root-explorer' || route.name === 'folder-explorer';
+}
+
+function handleSearchInput() {
+  if (isExplorerRoute()) {
+    emit('search', searchQuery.value);
+  }
+}
+
+function handleSearchEnter() {
+  if (isExplorerRoute()) {
+    emit('search', searchQuery.value);
+  } else if (searchQuery.value.trim()) {
+    router.push({ path: '/', query: { q: searchQuery.value.trim() } });
+  }
+}
+
+function onGlobalKeydown(e) {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    searchInputRef.value?.focus();
+    searchInputRef.value?.select();
+  }
+}
+
+onMounted(() => window.addEventListener('keydown', onGlobalKeydown));
+onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown));
 
 function getRoleBadgeClass(role) {
   if (role === 'admin') return 'badge-governance';
@@ -112,8 +166,7 @@ function formatRole(role) {
 }
 
 function handleLogout() {
-  localStorage.removeItem('userToken');
-  localStorage.removeItem('userData');
+  logout();
   router.push('/login');
 }
 </script>
@@ -226,7 +279,17 @@ function handleLogout() {
 .nav-right {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
+}
+
+.error-pill {
+  background: var(--danger);
+  color: #fff;
+  font-size: 0.65rem;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: var(--radius-full);
+  line-height: 1.2;
 }
 
 .user-profile {

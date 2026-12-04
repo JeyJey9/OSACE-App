@@ -19,20 +19,19 @@
       </div>
 
       <form @submit.prevent="handleBatchUpload" class="modal-body">
-        <!-- Dropzone -->
-        <div 
-          class="dropzone-area" 
+        <div
+          class="dropzone-area"
           :class="{ 'is-dragging': isDragging }"
           @dragover.prevent="isDragging = true"
           @dragleave.prevent="isDragging = false"
           @drop.prevent="handleDrop"
           @click="$refs.fileInput.click()"
         >
-          <input 
-            type="file" 
-            ref="fileInput" 
+          <input
+            type="file"
+            ref="fileInput"
             multiple
-            class="hidden-file-input" 
+            class="hidden-file-input"
             @change="handleFileSelect"
           />
 
@@ -42,10 +41,9 @@
             <path d="m16 16-4-4-4 4"></path>
           </svg>
           <p class="dropzone-prompt">Trage fișierele aici sau <span class="highlight">alege din calculator</span></p>
-          <span class="dropzone-hint">PDF, Word, Excel, PowerPoint, ZIP, Imagini (Selectează unul sau mai multe fișiere)</span>
+          <span class="dropzone-hint">PDF, Word, Excel, PowerPoint, ZIP, Imagini</span>
         </div>
 
-        <!-- Selected Files Queue -->
         <div v-if="fileQueue.length > 0" class="file-queue-box">
           <div class="queue-head">
             <span class="queue-label">Fișiere selectate ({{ fileQueue.length }})</span>
@@ -67,10 +65,10 @@
                 <span v-else-if="item.status === 'done'" class="status-pill status-done">✓ Finalizat</span>
                 <span v-else-if="item.status === 'error'" class="status-pill status-error" :title="item.error">✕ Eroare</span>
 
-                <button 
-                  v-if="item.status === 'pending'" 
-                  type="button" 
-                  class="btn btn-ghost btn-sm btn-icon-only remove-btn" 
+                <button
+                  v-if="item.status === 'pending'"
+                  type="button"
+                  class="btn btn-ghost btn-sm btn-icon-only remove-btn"
                   @click="removeFile(idx)"
                   :disabled="isUploading"
                 >
@@ -84,7 +82,6 @@
           </div>
         </div>
 
-        <!-- Metadata Configuration (Applied to all) -->
         <div class="form-grid">
           <div class="form-field">
             <label>Departament</label>
@@ -101,10 +98,10 @@
 
           <div class="form-field">
             <label>An Academic</label>
-            <input 
-              type="text" 
-              v-model="academicYear" 
-              placeholder="Ex: 2025-2026" 
+            <input
+              type="text"
+              v-model="academicYear"
+              placeholder="Ex: 2026-2027"
               class="input-control"
               :disabled="isUploading"
             />
@@ -113,22 +110,20 @@
 
         <div class="form-field">
           <label>Tag-uri comune de căutare</label>
-          <input 
-            type="text" 
-            v-model="tags" 
-            placeholder="statut, regulament, raport" 
+          <input
+            type="text"
+            v-model="tags"
+            placeholder="statut, regulament, raport"
             class="input-control"
             :disabled="isUploading"
           />
         </div>
 
-        <!-- Overall Progress Bar -->
         <div v-if="isUploading" class="upload-meter">
           <div class="upload-meter-bar" :style="{ width: overallProgress + '%' }"></div>
           <span class="upload-meter-text">Se transmite către Google Drive... {{ currentFileIndex }} / {{ fileQueue.length }}</span>
         </div>
 
-        <!-- Actions -->
         <div class="modal-actions">
           <button type="button" class="btn btn-secondary" @click="$emit('close')" :disabled="isUploading">
             Anulează
@@ -146,6 +141,8 @@
 <script setup>
 import { ref } from 'vue';
 import api from '../services/api';
+import { formatBytes, getCurrentAcademicYear } from '../utils/formatters';
+import { showToast } from '../stores/toast';
 
 const props = defineProps({
   folderId: {
@@ -158,7 +155,7 @@ const emit = defineEmits(['close', 'uploaded']);
 
 const fileQueue = ref([]);
 const department = ref('');
-const academicYear = ref('2025-2026');
+const academicYear = ref(getCurrentAcademicYear());
 const tags = ref('');
 const isDragging = ref(false);
 const isUploading = ref(false);
@@ -179,9 +176,8 @@ function handleDrop(e) {
 }
 
 function addFiles(files) {
-  files.forEach(file => {
-    // Evitam duplicatele in coada
-    if (!fileQueue.value.some(item => item.file.name === file.name && item.file.size === file.size)) {
+  files.forEach((file) => {
+    if (!fileQueue.value.some((item) => item.file.name === file.name && item.file.size === file.size)) {
       fileQueue.value.push({
         file,
         status: 'pending',
@@ -199,14 +195,6 @@ function clearQueue() {
   fileQueue.value = [];
 }
 
-function formatBytes(bytes) {
-  if (!bytes) return '0 B';
-  const k = 1024;
-  const sizes = ['B', 'KB', 'MB', 'GB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
-}
-
 async function handleBatchUpload() {
   if (fileQueue.value.length === 0) return;
 
@@ -214,7 +202,7 @@ async function handleBatchUpload() {
   currentFileIndex.value = 0;
   overallProgress.value = 0;
 
-  const uploadedDocs = [];
+  let uploadedCount = 0;
 
   for (let i = 0; i < fileQueue.value.length; i++) {
     const item = fileQueue.value[i];
@@ -233,11 +221,10 @@ async function handleBatchUpload() {
 
       const res = await api.post('/archive/documents/upload', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
-        timeout: 0, // Eliminam limita de 60s pentru fisiere mari
+        timeout: 0,
         onUploadProgress: (progressEvent) => {
           if (progressEvent.total) {
             const percent = Math.round((progressEvent.loaded * 100) / progressEvent.total);
-            item.progress = percent;
             if (fileQueue.value.length === 1) {
               overallProgress.value = percent;
             }
@@ -246,16 +233,17 @@ async function handleBatchUpload() {
       });
 
       item.status = 'done';
-      uploadedDocs.push(res.data.document);
+      uploadedCount += 1;
       emit('uploaded', res.data.document);
     } catch (err) {
       console.error('Upload error for', item.file.name, err);
       item.status = 'error';
       if (err.code === 'ECONNABORTED' || err.message?.includes('timeout')) {
-        item.error = 'Timpul de încărcare a expirat (timeout)';
+        item.error = 'Timpul de încărcare a expirat';
       } else {
         item.error = err.response?.data?.error || err.message || 'Eroare la upload';
       }
+      showToast(`${item.file.name}: ${item.error}`, 'error');
     }
 
     overallProgress.value = Math.round(((i + 1) / fileQueue.value.length) * 100);
@@ -263,8 +251,8 @@ async function handleBatchUpload() {
 
   isUploading.value = false;
 
-  // Daca toate s-au incarcat cu succes, inchidem modalul
-  if (fileQueue.value.every(item => item.status === 'done')) {
+  if (fileQueue.value.every((item) => item.status === 'done')) {
+    showToast(`${uploadedCount} ${uploadedCount === 1 ? 'document încărcat' : 'documente încărcate'}.`, 'success');
     emit('close');
   }
 }
@@ -333,7 +321,8 @@ async function handleBatchUpload() {
   transition: all 0.15s ease;
 }
 
-.dropzone-area:hover, .dropzone-area.is-dragging {
+.dropzone-area:hover,
+.dropzone-area.is-dragging {
   border-color: var(--primary);
   background: var(--primary-subtle);
 }

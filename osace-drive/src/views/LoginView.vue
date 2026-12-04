@@ -1,7 +1,6 @@
 <template>
   <div class="login-wrapper">
     <div class="login-box panel animate-fade-in">
-      <!-- Brand Header -->
       <div class="brand-header">
         <div class="brand-logo">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="logo-icon">
@@ -11,10 +10,9 @@
           </svg>
         </div>
         <h2>O.S.A.C.E. Drive</h2>
-        <p class="brand-description">Arhivă Instituțională & Documente Securizate</p>
+        <p class="brand-description">Arhivă Instituțională &amp; Documente Securizate</p>
       </div>
 
-      <!-- Error Alert -->
       <div v-if="errorMessage" class="error-alert">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <circle cx="12" cy="12" r="10"></circle>
@@ -24,16 +22,15 @@
         <span>{{ errorMessage }}</span>
       </div>
 
-      <!-- Form -->
       <form @submit.prevent="handleLogin" class="login-form">
         <div class="form-group">
           <label for="email">Adresă Email</label>
-          <input 
-            id="email" 
-            type="email" 
-            v-model="email" 
-            required 
-            placeholder="nume@osace.ro" 
+          <input
+            id="email"
+            type="email"
+            v-model="email"
+            required
+            placeholder="nume@osace.ro"
             class="input-control"
             autocomplete="email"
           />
@@ -41,12 +38,12 @@
 
         <div class="form-group">
           <label for="password">Parolă</label>
-          <input 
-            id="password" 
-            type="password" 
-            v-model="password" 
-            required 
-            placeholder="••••••••" 
+          <input
+            id="password"
+            type="password"
+            v-model="password"
+            required
+            placeholder="••••••••"
             class="input-control"
             autocomplete="current-password"
           />
@@ -69,8 +66,10 @@
 import { ref } from 'vue';
 import { useRouter } from 'vue-router';
 import api from '../services/api';
+import { useAuth } from '../stores/auth';
 
 const router = useRouter();
+const { setSession, fetchMe } = useAuth();
 const email = ref('');
 const password = ref('');
 const errorMessage = ref('');
@@ -87,8 +86,8 @@ async function handleLogin() {
     });
 
     const { token, user } = response.data;
-    localStorage.setItem('userToken', token);
-    localStorage.setItem('userData', JSON.stringify(user));
+    setSession(token, user);
+    await fetchMe(true).catch(() => {});
 
     router.push('/');
   } catch (err) {

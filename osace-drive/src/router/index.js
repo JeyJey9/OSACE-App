@@ -1,9 +1,14 @@
 // src/router/index.js
 import { createRouter, createWebHistory } from 'vue-router';
+import { useAuth } from '../stores/auth';
 import LoginView from '../views/LoginView.vue';
 import ExplorerView from '../views/ExplorerView.vue';
 import LogsView from '../views/LogsView.vue';
 import TrashView from '../views/TrashView.vue';
+import AdminPermissionsView from '../views/AdminPermissionsView.vue';
+import AdminErrorsView from '../views/AdminErrorsView.vue';
+import AdminHealthView from '../views/AdminHealthView.vue';
+import AdminStorageView from '../views/AdminStorageView.vue';
 
 const routes = [
   {
@@ -28,12 +33,36 @@ const routes = [
     path: '/trash',
     name: 'trash',
     component: TrashView,
-    meta: { requiresAuth: true },
+    meta: { requiresAuth: true, requiresManager: true },
   },
   {
     path: '/logs',
     name: 'audit-logs',
     component: LogsView,
+    meta: { requiresAuth: true, requiresAdmin: true },
+  },
+  {
+    path: '/admin/permissions',
+    name: 'admin-permissions',
+    component: AdminPermissionsView,
+    meta: { requiresAuth: true, requiresAdmin: true },
+  },
+  {
+    path: '/admin/errors',
+    name: 'admin-errors',
+    component: AdminErrorsView,
+    meta: { requiresAuth: true, requiresAdmin: true },
+  },
+  {
+    path: '/admin/health',
+    name: 'admin-health',
+    component: AdminHealthView,
+    meta: { requiresAuth: true, requiresAdmin: true },
+  },
+  {
+    path: '/admin/storage',
+    name: 'admin-storage',
+    component: AdminStorageView,
     meta: { requiresAuth: true, requiresAdmin: true },
   },
   {
@@ -47,16 +76,9 @@ const router = createRouter({
   routes,
 });
 
-router.beforeEach((to, from, next) => {
+router.beforeEach(async (to, from, next) => {
   const token = localStorage.getItem('userToken');
-  const userStr = localStorage.getItem('userData');
-  let user = null;
-
-  if (userStr) {
-    try {
-      user = JSON.parse(userStr);
-    } catch (e) {}
-  }
+  const { user, isAdmin, isManager, fetchMe } = useAuth();
 
   if (to.meta.requiresAuth && !token) {
     return next({ name: 'login' });
@@ -66,7 +88,25 @@ router.beforeEach((to, from, next) => {
     return next({ name: 'root-explorer' });
   }
 
-  if (to.meta.requiresAdmin && (!user || user.role !== 'admin')) {
+  if (token) {
+    try {
+      await fetchMe();
+    } catch {
+      if (!localStorage.getItem('userToken')) {
+        return next({ name: 'login' });
+      }
+    }
+  }
+
+  if (to.meta.requiresAdmin && !isAdmin.value) {
+    return next({ name: 'root-explorer' });
+  }
+
+  if (to.meta.requiresManager && !isManager.value && !user.value?.role) {
+    return next({ name: 'root-explorer' });
+  }
+
+  if (to.meta.requiresManager && !isManager.value) {
     return next({ name: 'root-explorer' });
   }
 

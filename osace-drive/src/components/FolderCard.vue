@@ -9,6 +9,25 @@
     <div class="folder-content">
       <div class="folder-title-row">
         <span class="folder-name" :title="folder.name">{{ folder.name }}</span>
+        <span
+          v-if="effectiveAccessMode === 'restricted'"
+          class="access-chip access-restricted"
+          title="Acces restricționat (doar utilizatori cu acces explicit)"
+        >
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+          </svg>
+        </span>
+        <span
+          v-else-if="effectiveAccessMode === 'managers_only'"
+          class="access-chip access-managers"
+          title="Doar Admin & Coordonatori"
+        >
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+          </svg>
+        </span>
       </div>
 
       <div class="folder-sub-row">
@@ -22,10 +41,10 @@
       </div>
     </div>
 
-    <button 
-      v-if="canEdit" 
-      class="btn btn-ghost btn-sm btn-icon-only edit-folder-btn" 
-      title="Editează / Șterge Director"
+    <button
+      v-if="canEdit"
+      class="btn btn-ghost btn-sm btn-icon-only edit-folder-btn"
+      title="Editează / Permisiuni / Șterge Director"
       @click.stop="$emit('edit', folder)"
     >
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -38,7 +57,9 @@
 </template>
 
 <script setup>
-defineProps({
+import { computed } from 'vue';
+
+const props = defineProps({
   folder: {
     type: Object,
     required: true,
@@ -50,6 +71,10 @@ defineProps({
 });
 
 defineEmits(['open', 'edit']);
+
+const effectiveAccessMode = computed(() => {
+  return props.folder?.effective_access_mode || props.folder?.access_mode || 'verified_members';
+});
 
 function formatCategory(cat) {
   const map = {
@@ -115,6 +140,7 @@ function formatCategory(cat) {
 .folder-title-row {
   display: flex;
   align-items: center;
+  gap: 6px;
   margin-bottom: 2px;
 }
 
@@ -125,6 +151,28 @@ function formatCategory(cat) {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.access-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.access-restricted {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.3);
+}
+
+.access-managers {
+  background: rgba(99, 102, 241, 0.14);
+  color: #a5b4fc;
+  border: 1px solid rgba(99, 102, 241, 0.3);
 }
 
 .folder-sub-row {

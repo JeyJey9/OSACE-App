@@ -12,7 +12,7 @@ const {
   safeUnlink,
 } = require('../../config/multer');
 const { logAction } = require('../../utils/auditLog');
-const { getUserAuthState } = require('../../utils/authCache');
+const { getUserAuthState, invalidateUserAuthCache } = require('../../utils/authCache');
 const { sendExpoPush } = require('../../utils/expoPush');
 
 function getStudentIdSigningSecret() {
@@ -212,6 +212,7 @@ module.exports = (pool, verifyToken, verifyAdmin) => {
 
         await client.query('COMMIT');
         committed = true;
+        invalidateUserAuthCache(userId);
 
         for (const row of oldPendingRows) {
           deleteStudentIdFile(row.image_url);
@@ -301,6 +302,7 @@ module.exports = (pool, verifyToken, verifyAdmin) => {
 
       await client.query('COMMIT');
       txOpen = false;
+      invalidateUserAuthCache(request.user_id);
 
       // GDPR: Delete the image file from server immediately after DB commit
       if (request.image_url) {
@@ -389,6 +391,7 @@ module.exports = (pool, verifyToken, verifyAdmin) => {
 
       await client.query('COMMIT');
       txOpen = false;
+      invalidateUserAuthCache(request.user_id);
 
       // GDPR: Delete the image file from server immediately after DB commit
       if (request.image_url) {

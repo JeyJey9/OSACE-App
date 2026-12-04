@@ -21,11 +21,11 @@
       <form @submit.prevent="handleSubmit" class="modal-body">
         <div class="form-field">
           <label>Nume Director *</label>
-          <input 
-            type="text" 
-            v-model="name" 
-            required 
-            placeholder="Ex: Proiect_Gala_2026" 
+          <input
+            type="text"
+            v-model="name"
+            required
+            placeholder="Ex: Proiect_Gala_2026"
             class="input-control"
             autofocus
           />
@@ -38,6 +38,7 @@
               <option value="project">Proiect</option>
               <option value="department">Departament</option>
               <option value="governance">Guvernanță</option>
+              <option value="financial">Financiar</option>
               <option value="event">Eveniment</option>
               <option value="general">General</option>
             </select>
@@ -57,6 +58,15 @@
           </div>
         </div>
 
+        <div class="form-field">
+          <label>Nivel de Acces</label>
+          <select v-model="accessMode" class="input-control">
+            <option value="verified_members">Membri Verificați O.S.A.C.E. (Implicit)</option>
+            <option value="managers_only">Doar Admin &amp; Coordonatori</option>
+            <option value="restricted">Privat (Doar utilizatori cu acces explicit)</option>
+          </select>
+        </div>
+
         <div class="modal-actions">
           <button type="button" class="btn btn-secondary" @click="$emit('close')" :disabled="isSubmitting">
             Anulează
@@ -72,13 +82,18 @@
 </template>
 
 <script setup>
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
 import api from '../services/api';
+import { showToast } from '../stores/toast';
 
 const props = defineProps({
   parentId: {
     type: Number,
     default: null,
+  },
+  defaultAccessMode: {
+    type: String,
+    default: 'verified_members',
   },
 });
 
@@ -87,7 +102,14 @@ const emit = defineEmits(['close', 'created']);
 const name = ref('');
 const category = ref('project');
 const departmentId = ref('');
+const accessMode = ref(props.defaultAccessMode || 'verified_members');
 const isSubmitting = ref(false);
+
+watch(category, (val) => {
+  if (val === 'financial') {
+    accessMode.value = 'restricted';
+  }
+});
 
 async function handleSubmit() {
   if (!name.value.trim()) return;
@@ -99,13 +121,15 @@ async function handleSubmit() {
       parentId: props.parentId,
       category: category.value,
       departmentId: departmentId.value || null,
+      accessMode: accessMode.value,
     });
 
+    showToast('Directorul a fost creat cu succes.', 'success');
     emit('created', response.data.folder);
     emit('close');
   } catch (err) {
     console.error('Eroare la creare folder:', err);
-    alert(err.response?.data?.error || 'Eroare la crearea folderului.');
+    showToast(err.response?.data?.error || 'Eroare la crearea folderului.', 'error');
   } finally {
     isSubmitting.value = false;
   }
@@ -127,7 +151,7 @@ async function handleSubmit() {
 
 .modal-dialog {
   width: 100%;
-  max-width: 440px;
+  max-width: 460px;
   background: var(--bg-surface);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);

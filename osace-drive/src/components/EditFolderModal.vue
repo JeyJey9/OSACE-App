@@ -20,11 +20,11 @@
       <form @submit.prevent="handleSubmit" class="modal-body">
         <div class="form-field">
           <label>Denumire Director *</label>
-          <input 
-            type="text" 
-            v-model="name" 
-            required 
-            placeholder="Ex: Proiect_Gala_2026" 
+          <input
+            type="text"
+            v-model="name"
+            required
+            placeholder="Ex: Proiect_Gala_2026"
             class="input-control"
             autofocus
           />
@@ -39,6 +39,7 @@
               <option value="governance">Guvernanță</option>
               <option value="financial">Financiar</option>
               <option value="event">Eveniment</option>
+              <option value="export">Export</option>
               <option value="general">General</option>
             </select>
           </div>
@@ -57,21 +58,31 @@
           </div>
         </div>
 
+        <div class="form-field">
+          <label>Nivel de Acces</label>
+          <select v-model="accessMode" class="input-control">
+            <option value="verified_members">Membri Verificați O.S.A.C.E.</option>
+            <option value="managers_only">Doar Admin &amp; Coordonatori</option>
+            <option value="restricted">Privat (Doar utilizatori cu acces explicit)</option>
+          </select>
+        </div>
+
         <div class="modal-actions">
           <div class="left-actions">
-            <button 
-              type="button" 
-              class="btn btn-danger btn-sm delete-btn" 
-              @click="handleDelete" 
+            <button
+              v-if="!folder.is_system_folder || isAdmin"
+              type="button"
+              class="btn btn-danger btn-sm"
+              @click="handleDelete"
               :disabled="isSubmitting"
             >
               Șterge
             </button>
 
-            <button 
-              v-if="isAdmin"
-              type="button" 
-              class="btn btn-secondary btn-sm" 
+            <button
+              v-if="canManageFolder"
+              type="button"
+              class="btn btn-secondary btn-sm"
               @click="$emit('permissions', folder)"
               title="Gestionează utilizatorii cu acces pe acest folder"
             >
@@ -103,6 +114,8 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue';
 import api from '../services/api';
+import { useAuth } from '../stores/auth';
+import { showToast } from '../stores/toast';
 
 const props = defineProps({
   folder: {
@@ -112,18 +125,16 @@ const props = defineProps({
 });
 
 const emit = defineEmits(['close', 'updated', 'deleted', 'permissions']);
+const { isAdmin } = useAuth();
 
-const user = computed(() => {
-  const userStr = localStorage.getItem('userData');
-  if (!userStr) return null;
-  try { return JSON.parse(userStr); } catch (e) { return null; }
+const canManageFolder = computed(() => {
+  return isAdmin.value || Boolean(props.folder?.effectivePermissions?.canManage);
 });
-
-const isAdmin = computed(() => user.value?.role === 'admin');
 
 const name = ref(props.folder.name || '');
 const category = ref(props.folder.category || 'project');
 const departmentId = ref(props.folder.department_id || '');
+const accessMode = ref(props.folder.access_mode || 'verified_members');
 const isSubmitting = ref(false);
 
 onMounted(() => {
@@ -131,6 +142,7 @@ onMounted(() => {
     name.value = props.folder.name || '';
     category.value = props.folder.category || 'project';
     departmentId.value = props.folder.department_id || '';
+    accessMode.value = props.folder.access_mode || 'verified_members';
   }
 });
 
@@ -143,31 +155,34 @@ async function handleSubmit() {
       name: name.value.trim(),
       category: category.value,
       departmentId: departmentId.value || null,
+      accessMode: accessMode.value,
     });
 
+    showToast('Directorul a fost actualizat.', 'success');
     emit('updated', response.data.folder);
     emit('close');
   } catch (err) {
     console.error('Eroare la modificare folder:', err);
-    const msg = err.response?.data?.error || (err.response?.status ? `Eroare HTTP ${err.response.status}: ${err.response.statusText || 'Rută negăsită'}` : err.message);
-    alert(msg || 'Eroare la modificarea folderului.');
+    showToast(err.response?.data?.error || 'Eroare la modificarea folderului.', 'error');
   } finally {
     isSubmitting.value = false;
   }
 }
 
 async function handleDelete() {
-  if (!confirm(`Sigur dorești să ștergi folderul „${props.folder.name}”?`)) return;
+  if (!confirm(`Sigur dorești să ștergi folderul „${props.folder.name}”? Toate documentele din interior vor fi mutate în Coșul de Reciclare.`)) {
+    return;
+  }
 
   try {
     isSubmitting.value = true;
     await api.delete(`/archive/folders/${props.folder.id}`);
+    showToast(`Folderul „${props.folder.name}” a fost șters.`, 'success');
     emit('deleted', props.folder.id);
     emit('close');
   } catch (err) {
     console.error('Eroare la stergere folder:', err);
-    const msg = err.response?.data?.error || (err.response?.status ? `Eroare HTTP ${err.response.status}` : err.message);
-    alert(msg || 'Nu s-a putut șterge folderul.');
+    showToast(err.response?.data?.error || 'Nu s-a putut șterge folderul.', 'error');
   } finally {
     isSubmitting.value = false;
   }
@@ -189,7 +204,7 @@ async function handleDelete() {
 
 .modal-dialog {
   width: 100%;
-  max-width: 460px;
+  max-width: 480px;
   background: var(--bg-surface);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
@@ -250,14 +265,13 @@ async function handleDelete() {
   justify-content: space-between;
   align-items: center;
   margin-top: 6px;
-}
-
-.right-actions {
-  display: flex;
   gap: 8px;
 }
 
-.delete-btn {
-  margin-right: auto;
+.left-actions,
+.right-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
 }
 </style>

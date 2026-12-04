@@ -350,9 +350,9 @@ async function listFolder(folderId, options = {}) {
 }
 
 /**
- * Redenumeste un folder din Google Drive
- * @param {string} folderId - ID-ul folderului din Drive
- * @param {string} newName - Noul nume al folderului
+ * Redenumeste un fisier sau folder din Google Drive
+ * @param {string} fileId - ID-ul fisierului/folderului din Drive
+ * @param {string} newName - Noul nume
  * @returns {Promise<Object>}
  */
 async function renameFolder(folderId, newName) {
@@ -365,6 +365,8 @@ async function renameFolder(folderId, newName) {
   });
   return response.data;
 }
+
+const renameFile = renameFolder;
 
 /**
  * Restaureaza un fisier din Trash in Google Drive
@@ -393,6 +395,7 @@ module.exports = {
   moveFile,
   listFolder,
   renameFolder,
+  renameFile,
   untrashFile,
 };
 

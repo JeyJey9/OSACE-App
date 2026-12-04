@@ -8,6 +8,22 @@ const ARCHIVE_PERMISSIONS = {
   CAN_MANAGE_ARCHIVE: 'CAN_MANAGE_ARCHIVE',
 };
 
+const ACCESS_MODES = [
+  'verified_members', // Toti membrii verificati pot vizualiza
+  'managers_only',    // Doar Admin & Coordonatori (+ permisiuni explicite)
+  'restricted',       // Doar Admin + utilizatori cu permisiune explicita
+];
+
+const FOLDER_PERMISSION_LEVELS = {
+  view: 1,
+  upload: 2,
+  edit: 3,
+  delete: 3, // alias retroactiv
+  manage: 4,
+};
+
+const VALID_FOLDER_PERMISSIONS = ['view', 'upload', 'edit', 'manage'];
+
 // Actiuni de log in archive_access_log
 const ARCHIVE_ACTIONS = {
   FOLDER_CREATE: 'FOLDER_CREATE',
@@ -15,6 +31,7 @@ const ARCHIVE_ACTIONS = {
   FOLDER_UPDATE: 'FOLDER_UPDATE',
   FOLDER_DELETE: 'FOLDER_DELETE',
   DOCUMENT_UPLOAD: 'DOCUMENT_UPLOAD',
+  DOCUMENT_VERSION_UPLOAD: 'DOCUMENT_VERSION_UPLOAD',
   DOCUMENT_DOWNLOAD: 'DOCUMENT_DOWNLOAD',
   DOCUMENT_VIEW: 'DOCUMENT_VIEW',
   DOCUMENT_PREVIEW: 'DOCUMENT_PREVIEW',
@@ -82,10 +99,11 @@ const DEFAULT_FOLDER_STRUCTURE = [
   {
     name: '03_Financial',
     category: 'financial',
+    accessMode: 'restricted',
     department: 'Board',
     subfolders: [
-      { name: 'Bugete', category: 'financial' },
-      { name: 'Deconturi', category: 'financial' },
+      { name: 'Bugete', category: 'financial', accessMode: 'restricted' },
+      { name: 'Deconturi', category: 'financial', accessMode: 'restricted' },
     ],
   },
   {
@@ -132,6 +150,9 @@ const ALLOWED_ARCHIVE_MIMES = [
 
 module.exports = {
   ARCHIVE_PERMISSIONS,
+  ACCESS_MODES,
+  FOLDER_PERMISSION_LEVELS,
+  VALID_FOLDER_PERMISSIONS,
   ARCHIVE_ACTIONS,
   DOCUMENT_CATEGORIES,
   DEPARTMENTS,
