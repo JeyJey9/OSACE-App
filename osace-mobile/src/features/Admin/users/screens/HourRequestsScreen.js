@@ -22,7 +22,7 @@ import { useTranslation } from '../../../../i18n/LanguageContext';
 import * as Haptics from 'expo-haptics';
 import EmptyState from '../../../../components/EmptyState';
 
-export default function HourRequestsScreen() {
+export default function HourRequestsScreen({ embedded = false } = {}) {
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -34,6 +34,7 @@ export default function HourRequestsScreen() {
   const { t, dateLocale } = useTranslation();
 
   useLayoutEffect(() => {
+    if (embedded) return;
     navigation.setOptions({
       headerLeft: () => (
         <TouchableOpacity
@@ -45,7 +46,7 @@ export default function HourRequestsScreen() {
         </TouchableOpacity>
       ),
     });
-  }, [navigation, colors.textPrimary]);
+  }, [navigation, colors.textPrimary, embedded]);
 
   const fetchRequests = async () => {
     try {

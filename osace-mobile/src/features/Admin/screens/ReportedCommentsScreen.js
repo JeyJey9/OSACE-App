@@ -24,7 +24,7 @@ const STATUS_STYLE = {
   dismissed: { color: '#95a5a6', icon: 'close-circle-outline' },
 };
 
-export default function ReportedCommentsScreen() {
+export default function ReportedCommentsScreen({ embedded = false } = {}) {
   const { colors, isDark } = useThemeColor();
   const { t, dateLocale } = useTranslation();
   const navigation = useNavigation();
@@ -33,6 +33,7 @@ export default function ReportedCommentsScreen() {
   const [actionLoading, setActionLoading] = useState(null); // report_id being acted on
 
   useLayoutEffect(() => {
+    if (embedded) return;
     navigation.setOptions({
       headerLeft: () => (
         <TouchableOpacity
@@ -44,7 +45,7 @@ export default function ReportedCommentsScreen() {
         </TouchableOpacity>
       ),
     });
-  }, [navigation, colors.textPrimary]);
+  }, [navigation, colors.textPrimary, embedded]);
 
   const fetchReports = async () => {
     try {

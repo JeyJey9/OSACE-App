@@ -25,7 +25,7 @@ export default {
     },
     tab_bar: {
       title: 'Bara de navigare',
-      text: 'Bara de jos conține secțiunile principale: Noutăți, Activități, Ale Mele și Istoric.',
+      text: 'Bara de jos conține secțiunile principale: Noutăți, Activități și Istoric.',
       primary: 'Mai departe',
     },
     tab_swipe: {

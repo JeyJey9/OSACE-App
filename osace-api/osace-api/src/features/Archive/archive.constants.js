@@ -4,6 +4,7 @@
 const ARCHIVE_PERMISSIONS = {
   CAN_VIEW_ARCHIVE: 'CAN_VIEW_ARCHIVE',
   CAN_UPLOAD_ARCHIVE: 'CAN_UPLOAD_ARCHIVE',
+  CAN_UPLOAD_LARGE_ARCHIVE: 'CAN_UPLOAD_LARGE_ARCHIVE',
   CAN_DELETE_ARCHIVE: 'CAN_DELETE_ARCHIVE',
   CAN_MANAGE_ARCHIVE: 'CAN_MANAGE_ARCHIVE',
 };
@@ -29,6 +30,7 @@ const ARCHIVE_ACTIONS = {
   FOLDER_CREATE: 'FOLDER_CREATE',
   FOLDER_VIEW: 'FOLDER_VIEW',
   FOLDER_UPDATE: 'FOLDER_UPDATE',
+  FOLDER_REORDER: 'FOLDER_REORDER',
   FOLDER_DELETE: 'FOLDER_DELETE',
   DOCUMENT_UPLOAD: 'DOCUMENT_UPLOAD',
   DOCUMENT_VERSION_UPLOAD: 'DOCUMENT_VERSION_UPLOAD',
@@ -43,6 +45,9 @@ const ARCHIVE_ACTIONS = {
   PERMISSION_GRANT: 'PERMISSION_GRANT',
   PERMISSION_REVOKE: 'PERMISSION_REVOKE',
   STRUCTURE_INIT: 'STRUCTURE_INIT',
+  SHARE_CREATE: 'SHARE_CREATE',
+  SHARE_REVOKE: 'SHARE_REVOKE',
+  SHARE_ACCESS: 'SHARE_ACCESS',
 };
 
 // Categorii de documente
@@ -140,12 +145,59 @@ const ALLOWED_ARCHIVE_MIMES = [
   'application/zip',
   'application/x-zip-compressed',
   'application/x-rar-compressed',
+  'application/vnd.rar',
   'application/x-7z-compressed',
   'application/gzip',
-  // Imagini
+  // Imagini & RAW
   'image/jpeg',
   'image/png',
   'image/webp',
+  'image/tiff',
+  'image/heic',
+  'image/heif',
+  'image/x-adobe-dng',
+  'image/x-canon-cr2',
+  'image/x-canon-cr3',
+  'image/x-nikon-nef',
+  'image/x-sony-arw',
+  // Design & Editing
+  'image/vnd.adobe.photoshop',
+  'application/photoshop',
+  'application/postscript',
+  'application/illustrator',
+  'application/x-indesign',
+  // Video
+  'video/mp4',
+  'video/quicktime',
+  'video/x-matroska',
+  'video/x-msvideo',
+  'video/webm',
+  'video/x-m4v',
+  // Audio
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/wav',
+  'audio/x-wav',
+  'audio/flac',
+  'audio/aac',
+  'audio/mp4',
+  'application/octet-stream',
+];
+
+const ALLOWED_ARCHIVE_EXTENSIONS = [
+  // Documente & Office & Text
+  '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.txt', '.csv', '.md',
+  // Arhive
+  '.zip', '.rar', '.7z', '.gz',
+  // Imagini & RAW
+  '.jpg', '.jpeg', '.png', '.webp', '.heic', '.heif', '.tif', '.tiff',
+  '.dng', '.cr2', '.cr3', '.nef', '.arw', '.raf', '.orf',
+  // Video
+  '.mp4', '.mov', '.mkv', '.avi', '.webm', '.m4v',
+  // Audio
+  '.mp3', '.wav', '.flac', '.aac', '.m4a',
+  // Design & Editing
+  '.psd', '.ai', '.prproj', '.aep', '.indd', '.eps',
 ];
 
 module.exports = {
@@ -158,4 +210,5 @@ module.exports = {
   DEPARTMENTS,
   DEFAULT_FOLDER_STRUCTURE,
   ALLOWED_ARCHIVE_MIMES,
+  ALLOWED_ARCHIVE_EXTENSIONS,
 };

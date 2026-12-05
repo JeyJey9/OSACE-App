@@ -1,5 +1,22 @@
 // src/utils/formatters.js
-import api from '../services/api';
+import api, { API_BASE } from '../services/api';
+
+export function buildApiUrl(relativePath) {
+  if (!relativePath) return '';
+  if (/^https?:\/\//i.test(relativePath)) return relativePath;
+  const normalized = relativePath.startsWith('/') ? relativePath : `/${relativePath}`;
+  return `${API_BASE}${normalized}`;
+}
+
+export function triggerUrlDownload(url, filename = null) {
+  const link = document.createElement('a');
+  link.href = url;
+  if (filename) link.setAttribute('download', filename);
+  link.rel = 'noopener noreferrer';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
 
 export function formatBytes(bytes) {
   if (!bytes || Number(bytes) === 0) return '0 B';
@@ -56,15 +73,83 @@ export async function parseBlobError(err, fallbackMsg = 'Eroare la procesarea fi
 
 export async function downloadDocument(doc) {
   if (!doc?.id) return;
+  try {
+    const res = await api.post(`/archive/documents/${doc.id}/ticket`, { mode: 'download' });
+    if (res.data?.url) {
+      triggerUrlDownload(buildApiUrl(res.data.url), doc.original_name || doc.name || `document-${doc.id}`);
+      return;
+    }
+  } catch (err) {
+    // Dacă serverul nu suportă încă ticketul sau e eroare de rețea non-permisiune, reîncercăm clasic pentru fișiere mici
+    if (err?.response?.status === 403 || err?.response?.status === 404) {
+      throw err;
+    }
+  }
+
   const response = await api.get(`/archive/documents/${doc.id}/download`, {
     responseType: 'blob',
   });
   const blobUrl = window.URL.createObjectURL(new Blob([response.data]));
-  const link = document.createElement('a');
-  link.href = blobUrl;
-  link.setAttribute('download', doc.original_name || doc.name || `document-${doc.id}`);
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
+  triggerUrlDownload(blobUrl, doc.original_name || doc.name || `document-${doc.id}`);
   window.URL.revokeObjectURL(blobUrl);
+}
+
+export async function downloadDocumentsAsZip(documentIds, zipName = 'osace-arhiva.zip') {
+  if (!Array.isArray(documentIds) || documentIds.length === 0) return;
+  const res = await api.post('/archive/documents/bulk-zip-ticket', {
+    documentIds,
+    zipName,
+  });
+  if (res.data?.url) {
+    triggerUrlDownload(buildApiUrl(res.data.url), zipName);
+  }
+}
+
+async function readAllDirectoryEntries(reader) {
+  const entries = [];
+  let batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+  while (batch && batch.length > 0) {
+    entries.push(...batch);
+    batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+  }
+  return entries;
+}
+
+async function traverseFileSystemEntry(entry, parentRelPath = '') {
+  if (!entry) return [];
+  if (entry.isFile) {
+    const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
+    if (parentRelPath) {
+      file._relativePath = parentRelPath;
+    }
+    return [file];
+  }
+  if (entry.isDirectory) {
+    const dirRel = parentRelPath ? `${parentRelPath}/${entry.name}` : entry.name;
+    const reader = entry.createReader();
+    const children = await readAllDirectoryEntries(reader);
+    const collected = [];
+    for (const child of children) {
+      const subFiles = await traverseFileSystemEntry(child, dirRel);
+      collected.push(...subFiles);
+    }
+    return collected;
+  }
+  return [];
+}
+
+export async function readDroppedFilesWithPaths(dataTransfer) {
+  const items = Array.from(dataTransfer?.items || []);
+  if (items.length > 0 && typeof items[0]?.webkitGetAsEntry === 'function') {
+    const entries = items.map((i) => i.webkitGetAsEntry()).filter(Boolean);
+    if (entries.length > 0) {
+      const result = [];
+      for (const entry of entries) {
+        const list = await traverseFileSystemEntry(entry, '');
+        result.push(...list);
+      }
+      if (result.length > 0) return result;
+    }
+  }
+  return Array.from(dataTransfer?.files || []);
 }

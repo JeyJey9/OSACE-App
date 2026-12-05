@@ -13,7 +13,6 @@ import api from '../services/api';
 import { useTutorial } from '../features/Tutorial/TutorialContext';
 
 import HomeScreen from '../features/Home/screens/HomeScreen';
-import MyEventsScreen from '../features/Event/screens/MyEventsScreen';
 import HistoryScreen from '../features/History/screens/HistoryScreen';
 import NewsFeedScreen from '../features/Feed/screens/NewsFeedScreen';
 import ManagementNavigator from './ManagementNavigator';
@@ -145,9 +144,6 @@ const FloatingTabBar = React.memo(function FloatingTabBar({ state, descriptors, 
         if (route.name === 'Activități') {
           iconName = isFocused ? 'list-circle' : 'list-circle-outline';
           displayLabel = t ? t('navigation.tabs.events') : route.name;
-        } else if (route.name === 'Activitățile Mele') {
-          iconName = isFocused ? 'person-circle' : 'person-circle-outline';
-          displayLabel = t ? t('navigation.tabs.myEvents') : route.name;
         } else if (route.name === 'Istoric') {
           iconName = isFocused ? 'archive' : 'archive-outline';
           displayLabel = t ? t('navigation.tabs.history') : route.name;
@@ -229,9 +225,6 @@ function NewsFeedTab(props) {
 }
 function HomeTab(props) {
   return <HeaderOffsetWrapper><HomeScreen {...props} /></HeaderOffsetWrapper>;
-}
-function MyEventsTab(props) {
-  return <HeaderOffsetWrapper><MyEventsScreen {...props} /></HeaderOffsetWrapper>;
 }
 function HistoryTab(props) {
   return <HeaderOffsetWrapper><HistoryScreen {...props} /></HeaderOffsetWrapper>;
@@ -348,7 +341,6 @@ export default function AppTabs() {
         >
           <Tab.Screen name="Noutăți" component={NewsFeedTab} />
           <Tab.Screen name="Activități" component={HomeTab} />
-          <Tab.Screen name="Activitățile Mele" component={MyEventsTab} />
           <Tab.Screen name="Istoric" component={HistoryTab} />
 
           {user && user.role === 'admin' && (

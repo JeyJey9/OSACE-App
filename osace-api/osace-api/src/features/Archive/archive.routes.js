@@ -2,9 +2,13 @@
 const express = require('express');
 const router = express.Router();
 const multer = require('multer');
+const jwt = require('jsonwebtoken');
+const rateLimit = require('express-rate-limit');
 const { checkDriveConnection, getDriveConfig } = require('../../config/googleDrive');
 const archiveService = require('./archive.service');
-const { ARCHIVE_PERMISSIONS } = require('./archive.constants');
+const googleDriveService = require('../../services/googleDriveService');
+const { StreamingZipWriter } = require('../../utils/zipStream');
+const { ARCHIVE_PERMISSIONS, ARCHIVE_ACTIONS } = require('./archive.constants');
 const {
   isUserVerified,
   getUserGlobalArchivePermissions,
@@ -23,10 +27,25 @@ const config = getDriveConfig();
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
-    fileSize: (config.maxUploadMb || 50) * 1024 * 1024,
+    fileSize: Math.max(config.maxUploadMb || 150, 150) * 1024 * 1024,
     files: 1,
   },
 });
+
+const ALLOWED_DIRECT_ORIGINS = [
+  'https://drive.osace.ro',
+  'https://app.osace.ro',
+  'https://osace.ro',
+];
+
+function isAllowedDirectOrigin(origin) {
+  if (!origin) return true;
+  if (ALLOWED_DIRECT_ORIGINS.includes(origin)) return true;
+  if (process.env.NODE_ENV !== 'production') {
+    return /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin);
+  }
+  return false;
+}
 
 function getClientIp(req) {
   return req.ip || req.headers['x-forwarded-for'] || req.connection?.remoteAddress || null;
@@ -40,6 +59,139 @@ function escapeCsvCell(val) {
   return s;
 }
 
+const publicShareLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Prea multe cereri. Încearcă din nou în câteva minute.' },
+});
+
+function signArchiveTicket(payload, expiresIn = '10m') {
+  return jwt.sign(payload, process.env.JWT_SECRET, {
+    algorithm: 'HS256',
+    expiresIn,
+  });
+}
+
+function verifyArchiveTicket(token, expectedPurpose) {
+  try {
+    const decoded = jwt.verify(String(token || ''), process.env.JWT_SECRET, {
+      algorithms: ['HS256'],
+    });
+    if (!decoded || decoded.purpose !== expectedPurpose) {
+      const err = new Error('Ticket de acces invalid.');
+      err.statusCode = 403;
+      throw err;
+    }
+    return decoded;
+  } catch (err) {
+    if (!err.statusCode) {
+      err.statusCode = 401;
+      err.message = 'Ticket-ul de acces a expirat sau este invalid.';
+    }
+    throw err;
+  }
+}
+
+async function streamDocumentModeResponse({ pool, req, res, doc, mode, actorUserId = null, ip = null, extraAuditDetails = {} }) {
+  if (mode === 'thumbnail') {
+    const thumb = await googleDriveService.getFileThumbnail(doc.drive_file_id);
+    if (!thumb || !thumb.buffer) {
+      return res.status(404).json({ error: 'Thumbnail indisponibil pentru acest document.' });
+    }
+    res.setHeader('Content-Type', thumb.contentType || 'image/jpeg');
+    res.setHeader('Content-Length', String(thumb.buffer.length));
+    res.setHeader('Cache-Control', 'private, max-age=600');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return res.send(thumb.buffer);
+  }
+
+  const safeFilename = sanitizeFileName(doc.original_name || doc.name || `document-${doc.id}`);
+
+  if (mode === 'stream') {
+    const rangeHeader = req.headers.range;
+    const driveRes = await googleDriveService.downloadFileStream(doc.drive_file_id, {
+      headers: rangeHeader ? { Range: rangeHeader } : undefined,
+      fullResponse: true,
+    });
+
+    const status = driveRes.status === 206 ? 206 : 200;
+    const upstreamHeaders = driveRes.headers || {};
+    res.status(status);
+    res.setHeader('Content-Type', doc.mime_type || upstreamHeaders['content-type'] || 'application/octet-stream');
+    res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(safeFilename)}"`);
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+
+    if (upstreamHeaders['content-range']) {
+      res.setHeader('Content-Range', upstreamHeaders['content-range']);
+    }
+    if (upstreamHeaders['content-length']) {
+      res.setHeader('Content-Length', upstreamHeaders['content-length']);
+    } else if (status === 200 && doc.size_bytes) {
+      res.setHeader('Content-Length', String(doc.size_bytes));
+    }
+
+    if (!rangeHeader || rangeHeader.startsWith('bytes=0-')) {
+      archiveService.logArchiveAccess(pool, {
+        documentId: doc.id,
+        folderId: doc.folder_id || null,
+        userId: actorUserId,
+        action: ARCHIVE_ACTIONS.DOCUMENT_PREVIEW,
+        ip,
+        details: { name: doc.name, mode: 'stream', ...extraAuditDetails },
+      });
+    }
+
+    res.on('close', () => {
+      if (typeof driveRes.stream?.destroy === 'function') {
+        driveRes.stream.destroy();
+      }
+    });
+    driveRes.stream.on('error', (streamErr) => {
+      console.error('[ArchiveRoute] Stream error:', streamErr.message);
+      if (!res.headersSent) {
+        res.status(500).json({ error: 'Eroare la transmiterea fluxului media.' });
+      }
+    });
+    return driveRes.stream.pipe(res);
+  }
+
+  // Default: 'download' (native streaming download with 0 MB browser RAM)
+  const fileStream = await googleDriveService.downloadFileStream(doc.drive_file_id);
+  res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(safeFilename)}"`);
+  res.setHeader('Content-Type', doc.mime_type || 'application/octet-stream');
+  if (doc.size_bytes) {
+    res.setHeader('Content-Length', String(doc.size_bytes));
+  }
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'private, no-cache, no-store, must-revalidate');
+
+  archiveService.logArchiveAccess(pool, {
+    documentId: doc.id,
+    folderId: doc.folder_id || null,
+    userId: actorUserId,
+    action: ARCHIVE_ACTIONS.DOCUMENT_DOWNLOAD,
+    ip,
+    details: { name: doc.name, mode: 'ticket-download', ...extraAuditDetails },
+  });
+
+  res.on('close', () => {
+    if (typeof fileStream?.destroy === 'function') {
+      fileStream.destroy();
+    }
+  });
+  fileStream.on('error', (streamErr) => {
+    console.error('[ArchiveRoute] Download ticket stream error:', streamErr.message);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Eroare la descărcarea fluxului.' });
+    }
+  });
+  return fileStream.pipe(res);
+}
+
 module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
   // Middleware pre-upload: permite Admin, Coordonator, CAN_UPLOAD_ARCHIVE sau orice user cu permisiune explicita de scriere pe folder
   const requireArchiveUploadAccess = async (req, res, next) => {
@@ -47,8 +199,9 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
       const { userId, role } = req.user;
       if (role === 'admin' || role === 'coordonator') return next();
 
-      const [hasGlobalUpload, folderUploadRes] = await Promise.all([
+      const [hasGlobalUpload, hasLargeUpload, folderUploadRes] = await Promise.all([
         checkGlobalPermission(pool, userId, role, ARCHIVE_PERMISSIONS.CAN_UPLOAD_ARCHIVE),
+        checkGlobalPermission(pool, userId, role, ARCHIVE_PERMISSIONS.CAN_UPLOAD_LARGE_ARCHIVE),
         pool.query(
           `SELECT 1 FROM archive_folder_permissions
            WHERE user_id = $1 AND permission IN ('upload', 'edit', 'manage')
@@ -57,7 +210,7 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
         ),
       ]);
 
-      if (!hasGlobalUpload && folderUploadRes.rowCount === 0) {
+      if (!hasGlobalUpload && !hasLargeUpload && folderUploadRes.rowCount === 0) {
         return res.status(403).json({ error: 'Nu ai permisiunea de a incarca documente in arhiva.' });
       }
       next();
@@ -74,7 +227,7 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
   router.get('/me', verifyToken, async (req, res) => {
     try {
       const { userId } = req.user;
-      const [userRes, globalPerms, rootPerms] = await Promise.all([
+      const [userRes, globalPerms, rootPerms, uploadLimits] = await Promise.all([
         pool.query(
           `SELECT id, display_name, first_name, last_name, email, role, avatar_url,
                   COALESCE(student_verification_status, 'unverified') AS student_verification_status
@@ -83,6 +236,7 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
         ),
         getUserGlobalArchivePermissions(pool, userId),
         getEffectiveFolderPermissions(pool, req.user, null),
+        archiveService.getUserUploadLimits(pool, req.user),
       ]);
 
       if (userRes.rowCount === 0) {
@@ -100,6 +254,7 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
         },
         globalPermissions: Array.from(globalPerms),
         rootPermissions: rootPerms,
+        uploadLimits,
       });
     } catch (err) {
       console.error('[ArchiveRoute] Error in GET /me:', err);
@@ -212,10 +367,16 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
 
   // =========================================================================
   // 4. LISTARE FOLDERE
-  // GET /api/archive/folders?parentId=123
+  // GET /api/archive/folders?parentId=123  sau ?all=true(&uploadable=true)
   // =========================================================================
   router.get('/folders', verifyToken, async (req, res) => {
     try {
+      if (String(req.query.all || '').toLowerCase() === 'true') {
+        const requireUpload = String(req.query.uploadable || '').toLowerCase() === 'true';
+        const allFolders = await archiveService.getAllAccessibleFolders(pool, req.user, { requireUpload });
+        return res.json(allFolders);
+      }
+
       const parentId = req.query.parentId ? parseInt(req.query.parentId, 10) : null;
       if (req.query.parentId && isNaN(parentId)) {
         return res.status(400).json({ error: 'Parametrul parentId este invalid.' });
@@ -292,6 +453,59 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
   });
 
   // =========================================================================
+  // 6A-bis. REORDONARE DIRECTOARE (Drag & Drop)
+  // PUT /api/archive/folders/reorder
+  // NOTA: Trebuie declarata INAINTE de PUT /folders/:id!
+  // =========================================================================
+  router.put('/folders/reorder', verifyToken, async (req, res) => {
+    try {
+      const { parentId = null, orderedIds } = req.body || {};
+      const result = await archiveService.reorderFolders(
+        pool,
+        req.user,
+        { parentId, orderedIds },
+        getClientIp(req)
+      );
+
+      return res.json({
+        message: 'Ordinea directoarelor a fost salvată.',
+        ...result,
+      });
+    } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      console.error('[ArchiveRoute] Error in PUT /folders/reorder:', err);
+      return res.status(500).json({ error: 'Eroare la reordonarea directoarelor.' });
+    }
+  });
+
+  // =========================================================================
+  // 6A-ter. ASIGURARE STRUCTURA SUBFOLDERE PENTRU FOLDER UPLOAD
+  // POST /api/archive/folders/ensure-path
+  // =========================================================================
+  router.post('/folders/ensure-path', [verifyToken, requireArchiveUploadAccess], async (req, res) => {
+    try {
+      const { parentId = null, relativePath = '' } = req.body || {};
+      const parsedParentId = parentId ? parseInt(parentId, 10) : null;
+      const folder = await archiveService.ensureFolderRelativePath(
+        pool,
+        req.user,
+        parsedParentId,
+        relativePath,
+        getClientIp(req)
+      );
+      return res.json({ folder });
+    } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      console.error('[ArchiveRoute] Error in POST /folders/ensure-path:', err);
+      return res.status(500).json({ error: 'Eroare la crearea structurii de subfoldere.' });
+    }
+  });
+
+  // =========================================================================
   // 6B. EDITARE FOLDER
   // PUT /api/archive/folders/:id
   // =========================================================================
@@ -352,7 +566,82 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
   });
 
   // =========================================================================
-  // 7. INCARCARE DOCUMENT NOU (Multipart form-data)
+  // 7. DIRECT RESUMABLE UPLOAD (Init + Finalize direct catre Google Drive)
+  // =========================================================================
+  router.post('/documents/direct-init', [verifyToken, requireArchiveUploadAccess], async (req, res) => {
+    try {
+      const reqOrigin = req.headers.origin;
+      if (reqOrigin && !isAllowedDirectOrigin(reqOrigin)) {
+        return res.status(403).json({ error: 'Origin neautorizat pentru upload direct.' });
+      }
+
+      const { fileName, mimeType, size, folderId, name, category, description } = req.body || {};
+      const parsedFolderId = folderId ? parseInt(folderId, 10) : null;
+
+      const session = await archiveService.initDirectUpload(
+        pool,
+        req.user,
+        {
+          fileName,
+          mimeType,
+          size,
+          folderId: parsedFolderId,
+          name,
+          category,
+          description,
+          origin: reqOrigin || undefined,
+        },
+        getClientIp(req)
+      );
+
+      return res.status(201).json(session);
+    } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      console.error('[ArchiveRoute] Error in POST /documents/direct-init:', err);
+      return res.status(500).json({ error: 'Eroare la initializarea transferului direct.' });
+    }
+  });
+
+  router.post('/documents/direct-finalize', [verifyToken, requireArchiveUploadAccess], async (req, res) => {
+    try {
+      const { driveFileId, folderId, name, originalName, category, departmentId, eventId, academicYear, description, tags } = req.body || {};
+      const parsedFolderId = folderId ? parseInt(folderId, 10) : null;
+
+      const doc = await archiveService.finalizeDirectUpload(
+        pool,
+        req.user,
+        {
+          driveFileId,
+          folderId: parsedFolderId,
+          name,
+          originalName,
+          category,
+          departmentId,
+          eventId,
+          academicYear,
+          description,
+          tags,
+        },
+        getClientIp(req)
+      );
+
+      return res.status(201).json({
+        message: 'Documentul a fost salvat si arhivat cu succes!',
+        document: doc,
+      });
+    } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      console.error('[ArchiveRoute] Error in POST /documents/direct-finalize:', err);
+      return res.status(500).json({ error: 'Eroare la finalizarea transferului direct.' });
+    }
+  });
+
+  // =========================================================================
+  // 7A. INCARCARE DOCUMENT NOU (Multipart form-data)
   // POST /api/archive/documents/upload
   // =========================================================================
   router.post('/documents/upload', [verifyToken, requireArchiveUploadAccess, upload.single('file')], async (req, res) => {
@@ -784,6 +1073,350 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
     } catch (err) {
       console.error('[ArchiveRoute] Error in /access-logs:', err);
       return res.status(500).json({ error: 'Eroare la preluarea jurnalelor de acces.' });
+    }
+  });
+
+  // =========================================================================
+  // 12. DUPLICATE CHECK, STREAMING TICKETS, THUMBNAILS & BULK ZIP
+  // =========================================================================
+  router.post('/documents/check-duplicates', verifyToken, async (req, res) => {
+    try {
+      const { folderId = null, items = [] } = req.body || {};
+      const parsedFolderId = folderId ? parseInt(folderId, 10) : null;
+      const duplicates = await archiveService.checkDuplicateDocuments(pool, req.user, parsedFolderId, items);
+      return res.json({ duplicates });
+    } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      console.error('[ArchiveRoute] Error in POST /documents/check-duplicates:', err);
+      return res.status(500).json({ error: 'Eroare la verificarea duplicatelor.' });
+    }
+  });
+
+  router.post('/documents/:id/ticket', verifyToken, async (req, res) => {
+    try {
+      const documentId = parseInt(req.params.id, 10);
+      if (isNaN(documentId)) {
+        return res.status(400).json({ error: 'ID document invalid.' });
+      }
+      const mode = ['download', 'stream', 'thumbnail'].includes(req.body?.mode) ? req.body.mode : 'download';
+      const doc = await archiveService.getAccessibleDocument(pool, req.user, documentId, 'view');
+
+      const ttl = mode === 'stream' ? '20m' : (mode === 'thumbnail' ? '15m' : '2m');
+      const ticket = signArchiveTicket(
+        {
+          purpose: 'archive_stream_ticket',
+          documentId: doc.id,
+          userId: req.user.userId,
+          role: req.user.role,
+          mode,
+        },
+        ttl
+      );
+
+      return res.json({ ticket, url: `/archive/stream/${ticket}`, mode });
+    } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      console.error('[ArchiveRoute] Error in POST /documents/:id/ticket:', err);
+      return res.status(500).json({ error: 'Eroare la generarea ticketului de acces.' });
+    }
+  });
+
+  router.post('/thumbnails/tickets', verifyToken, async (req, res) => {
+    try {
+      const { documentIds = [] } = req.body || {};
+      const docs = await archiveService.getAccessibleDocumentsBatch(pool, req.user, documentIds);
+      const urls = {};
+      for (const doc of docs) {
+        const ticket = signArchiveTicket(
+          {
+            purpose: 'archive_stream_ticket',
+            documentId: doc.id,
+            userId: req.user.userId,
+            role: req.user.role,
+            mode: 'thumbnail',
+          },
+          '15m'
+        );
+        urls[doc.id] = `/archive/stream/${ticket}`;
+      }
+      return res.json({ urls });
+    } catch (err) {
+      console.error('[ArchiveRoute] Error in POST /thumbnails/tickets:', err);
+      return res.status(500).json({ error: 'Eroare la generarea thumbnail-urilor.' });
+    }
+  });
+
+  router.get('/stream/:ticket', async (req, res) => {
+    try {
+      const decoded = verifyArchiveTicket(req.params.ticket, 'archive_stream_ticket');
+      const doc = await archiveService.getAccessibleDocument(
+        pool,
+        { userId: decoded.userId, role: decoded.role },
+        decoded.documentId,
+        'view'
+      );
+
+      return await streamDocumentModeResponse({
+        pool,
+        req,
+        res,
+        doc,
+        mode: decoded.mode || 'download',
+        actorUserId: decoded.userId,
+        ip: getClientIp(req),
+      });
+    } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      console.error('[ArchiveRoute] Error in GET /stream/:ticket:', err);
+      if (!res.headersSent) {
+        return res.status(500).json({ error: 'Eroare la transmiterea fișierului.' });
+      }
+    }
+  });
+
+  router.post('/documents/bulk-zip-ticket', verifyToken, async (req, res) => {
+    try {
+      const { documentIds = [], zipName = 'osace-arhiva.zip' } = req.body || {};
+      const docs = await archiveService.getAccessibleDocumentsBatch(pool, req.user, documentIds);
+      if (docs.length === 0) {
+        return res.status(400).json({ error: 'Niciun document accesibil selectat pentru arhivare.' });
+      }
+
+      const totalBytes = docs.reduce((sum, d) => sum + Number(d.size_bytes || 0), 0);
+      if (totalBytes > 2 * 1024 * 1024 * 1024) {
+        return res.status(413).json({ error: 'Arhiva ZIP depășește limita de 2 GB per descărcare grupată.' });
+      }
+
+      const cleanZipName = sanitizeFileName(String(zipName || 'osace-arhiva.zip').replace(/\.zip$/i, '')) + '.zip';
+      const ticket = signArchiveTicket(
+        {
+          purpose: 'archive_zip_ticket',
+          documentIds: docs.map((d) => d.id),
+          userId: req.user.userId,
+          role: req.user.role,
+          zipName: cleanZipName,
+        },
+        '3m'
+      );
+
+      return res.json({ ticket, url: `/archive/zip/${ticket}`, count: docs.length });
+    } catch (err) {
+      console.error('[ArchiveRoute] Error in POST /documents/bulk-zip-ticket:', err);
+      return res.status(500).json({ error: 'Eroare la pregătirea arhivei ZIP.' });
+    }
+  });
+
+  router.get('/zip/:ticket', async (req, res) => {
+    let clientClosed = false;
+    req.on('close', () => {
+      clientClosed = true;
+    });
+
+    try {
+      const decoded = verifyArchiveTicket(req.params.ticket, 'archive_zip_ticket');
+      const docs = await archiveService.getAccessibleDocumentsBatch(
+        pool,
+        { userId: decoded.userId, role: decoded.role },
+        decoded.documentIds
+      );
+
+      if (docs.length === 0) {
+        return res.status(404).json({ error: 'Documentele nu mai sunt disponibile.' });
+      }
+
+      const zipFilename = sanitizeFileName(decoded.zipName || 'osace-arhiva.zip');
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(zipFilename)}"`);
+      res.setHeader('Cache-Control', 'private, no-cache, no-store, must-revalidate');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+
+      const zipWriter = new StreamingZipWriter(res);
+      for (const doc of docs) {
+        if (clientClosed) break;
+        const docStream = await googleDriveService.downloadFileStream(doc.drive_file_id);
+        await zipWriter.addStream(doc.original_name || doc.name || `document-${doc.id}`, docStream, doc.created_at);
+      }
+
+      if (!clientClosed) {
+        await zipWriter.finalize();
+      }
+
+      await archiveService.logArchiveAccess(pool, {
+        userId: decoded.userId,
+        action: ARCHIVE_ACTIONS.DOCUMENT_DOWNLOAD,
+        ip: getClientIp(req),
+        details: { bulkZip: true, count: docs.length, documentIds: docs.map((d) => d.id) },
+      });
+    } catch (err) {
+      console.error('[ArchiveRoute] Error in GET /zip/:ticket:', err);
+      if (!res.headersSent) {
+        return res.status(err.statusCode || 500).json({ error: err.message || 'Eroare la generarea arhivei ZIP.' });
+      }
+      if (!res.writableEnded) res.end();
+    }
+  });
+
+  // =========================================================================
+  // 13. LINK-URI PUBLICE DE PARTAJARE (Cu expirare & parolă opțională)
+  // =========================================================================
+  router.post('/shares', verifyToken, async (req, res) => {
+    try {
+      const share = await archiveService.createShareLink(pool, req.user, req.body || {}, getClientIp(req));
+      return res.status(201).json({ share });
+    } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      console.error('[ArchiveRoute] Error in POST /shares:', err);
+      return res.status(500).json({ error: 'Eroare la crearea link-ului de partajare.' });
+    }
+  });
+
+  router.get('/shares', verifyToken, async (req, res) => {
+    try {
+      const { documentId, folderId } = req.query;
+      const shares = await archiveService.listShareLinks(pool, req.user, { documentId, folderId });
+      return res.json(shares);
+    } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      console.error('[ArchiveRoute] Error in GET /shares:', err);
+      return res.status(500).json({ error: 'Eroare la preluarea link-urilor de partajare.' });
+    }
+  });
+
+  router.delete('/shares/:id', verifyToken, async (req, res) => {
+    try {
+      const result = await archiveService.revokeShareLink(pool, req.user, req.params.id, getClientIp(req));
+      return res.json(result);
+    } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      console.error('[ArchiveRoute] Error in DELETE /shares/:id:', err);
+      return res.status(500).json({ error: 'Eroare la revocarea link-ului de partajare.' });
+    }
+  });
+
+  router.post('/public/share/:token', publicShareLimiter, async (req, res) => {
+    try {
+      const result = await archiveService.resolvePublicShare(
+        pool,
+        req.params.token,
+        req.body?.password || null,
+        getClientIp(req)
+      );
+
+      const attachPublicUrls = (doc) => {
+        const basePayload = {
+          purpose: 'archive_share_file',
+          shareToken: req.params.token,
+          shareId: result.share.id,
+          documentId: doc.id,
+        };
+        const streamTicket = signArchiveTicket({ ...basePayload, mode: 'stream' }, '30m');
+        const thumbTicket = signArchiveTicket({ ...basePayload, mode: 'thumbnail' }, '30m');
+        const downloadTicket = result.share.allowDownload
+          ? signArchiveTicket({ ...basePayload, mode: 'download' }, '30m')
+          : null;
+
+        return {
+          ...doc,
+          streamUrl: `/archive/public/share-file/${streamTicket}`,
+          thumbnailUrl: `/archive/public/share-file/${thumbTicket}`,
+          downloadUrl: downloadTicket ? `/archive/public/share-file/${downloadTicket}` : null,
+        };
+      };
+
+      if (result.type === 'document' && result.document) {
+        result.document = attachPublicUrls(result.document);
+      } else if (result.type === 'folder' && Array.isArray(result.documents)) {
+        result.documents = result.documents.map(attachPublicUrls);
+      }
+
+      return res.json(result);
+    } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      console.error('[ArchiveRoute] Error in POST /public/share/:token:', err);
+      return res.status(500).json({ error: 'Eroare la accesarea link-ului de partajare.' });
+    }
+  });
+
+  router.get('/public/share-file/:ticket', publicShareLimiter, async (req, res) => {
+    try {
+      const decoded = verifyArchiveTicket(req.params.ticket, 'archive_share_file');
+      const mode = ['download', 'stream', 'thumbnail'].includes(decoded.mode) ? decoded.mode : 'stream';
+
+      const shareRes = await pool.query('SELECT * FROM archive_share_links WHERE id = $1 AND token = $2', [
+        decoded.shareId,
+        decoded.shareToken,
+      ]);
+      if (shareRes.rowCount === 0 || !shareRes.rows[0].is_active) {
+        return res.status(404).json({ error: 'Link-ul de partajare a fost revocat.' });
+      }
+      const share = shareRes.rows[0];
+      if (share.expires_at && new Date(share.expires_at) < new Date()) {
+        return res.status(410).json({ error: 'Acest link de partajare a expirat.' });
+      }
+      if (mode === 'download' && !share.allow_download) {
+        return res.status(403).json({ error: 'Descărcarea este dezactivată pentru acest link.' });
+      }
+      if (
+        mode === 'download' &&
+        share.max_downloads !== null &&
+        share.max_downloads !== undefined &&
+        Number(share.download_count) >= Number(share.max_downloads)
+      ) {
+        return res.status(410).json({ error: 'Limita maximă de descărcări a fost atinsă.' });
+      }
+
+      const docRes = await pool.query(
+        `SELECT * FROM archive_documents WHERE id = $1 AND status = 'active'`,
+        [decoded.documentId]
+      );
+      if (docRes.rowCount === 0) {
+        return res.status(404).json({ error: 'Documentul nu mai este disponibil.' });
+      }
+      const doc = docRes.rows[0];
+
+      if (share.document_id && share.document_id !== doc.id) {
+        return res.status(403).json({ error: 'Acces neautorizat.' });
+      }
+      if (share.folder_id && share.folder_id !== doc.folder_id) {
+        return res.status(403).json({ error: 'Documentul nu aparține folderului partajat.' });
+      }
+
+      if (mode === 'download') {
+        await archiveService.incrementShareDownloadCount(pool, share.id);
+      }
+
+      return await streamDocumentModeResponse({
+        pool,
+        req,
+        res,
+        doc,
+        mode,
+        actorUserId: null,
+        ip: getClientIp(req),
+        extraAuditDetails: { viaShareId: share.id },
+      });
+    } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      console.error('[ArchiveRoute] Error in GET /public/share-file/:ticket:', err);
+      if (!res.headersSent) {
+        return res.status(500).json({ error: 'Eroare la servirea fișierului partajat.' });
+      }
     }
   });
 

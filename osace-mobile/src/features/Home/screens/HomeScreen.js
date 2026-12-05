@@ -53,9 +53,50 @@ export default function HomeScreen({ navigation }) {
     // silent = true → nu arată skeleton (date din cache sunt deja vizibile)
     if (!silent) setLoading(true);
     try {
-      const response = await api.get('/api/events');
-      screenCache.set(CACHE_KEY, response.data);
-      setEvents(response.data);
+      const [eventsRes, myEventsRes] = await Promise.all([
+        api.get('/api/events?include_registered=1'),
+        api.get('/api/profile/my-events').catch(() => ({ data: [] })),
+      ]);
+
+      const mergedMap = new Map();
+      const allEvents = Array.isArray(eventsRes.data) ? eventsRes.data : [];
+      const registeredEvents = Array.isArray(myEventsRes?.data) ? myEventsRes.data : [];
+
+      for (const ev of allEvents) {
+        mergedMap.set(ev.id, {
+          ...ev,
+          is_attending: Boolean(ev.is_attending),
+          confirmation_status: ev.confirmation_status ?? null,
+        });
+      }
+
+      for (const myEv of registeredEvents) {
+        const existing = mergedMap.get(myEv.id);
+        if (existing) {
+          mergedMap.set(myEv.id, {
+            ...existing,
+            is_attending: true,
+            confirmation_status: myEv.confirmation_status || existing.confirmation_status || 'registered',
+          });
+        } else {
+          mergedMap.set(myEv.id, {
+            ...myEv,
+            is_attending: true,
+            confirmation_status: myEv.confirmation_status || 'registered',
+            top_participants: myEv.top_participants || [],
+            participant_count: myEv.participant_count ?? 0,
+          });
+        }
+      }
+
+      const merged = Array.from(mergedMap.values()).sort((a, b) => {
+        const timeA = a.start_time ? new Date(String(a.start_time).replace(' ', 'T')).getTime() : 0;
+        const timeB = b.start_time ? new Date(String(b.start_time).replace(' ', 'T')).getTime() : 0;
+        return timeA - timeB;
+      });
+
+      screenCache.set(CACHE_KEY, merged);
+      setEvents(merged);
     } catch (error) {
       console.error("Eroare la preluarea activităților:", error);
       if (!silent) Alert.alert(t('common.error'), t('events.home.loadError'));
@@ -120,9 +161,38 @@ export default function HomeScreen({ navigation }) {
 
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
 
+  const getAttendanceBadge = (status) => {
+    if (status === 'attended') {
+      return {
+        label: t('events.home.statusAttended'),
+        icon: 'checkmark-circle',
+        color: '#27ae60',
+        bg: isDark ? 'rgba(46, 204, 113, 0.14)' : '#E8F8F5',
+        border: isDark ? 'rgba(46, 204, 113, 0.28)' : 'rgba(46, 204, 113, 0.22)',
+      };
+    }
+    if (status === 'checked_in') {
+      return {
+        label: t('events.home.statusCheckedIn'),
+        icon: 'time',
+        color: '#3498db',
+        bg: isDark ? 'rgba(52, 152, 219, 0.14)' : '#EBF5FB',
+        border: isDark ? 'rgba(52, 152, 219, 0.28)' : 'rgba(52, 152, 219, 0.22)',
+      };
+    }
+    return {
+      label: t('events.home.statusRegistered'),
+      icon: 'checkmark-circle-outline',
+      color: STANDARD_BLUE,
+      bg: isDark ? `${STANDARD_BLUE}1F` : `${STANDARD_BLUE}14`,
+      border: isDark ? `${STANDARD_BLUE}45` : `${STANDARD_BLUE}30`,
+    };
+  };
+
   const renderEventItem = ({ item }) => {
     const tag = CATEGORY_TAGS[item.category] || CATEGORY_TAGS.default;
     const participants = item.top_participants || [];
+    const attendanceBadge = item.is_attending ? getAttendanceBadge(item.confirmation_status) : null;
 
     return (
       <TouchableOpacity
@@ -152,6 +222,19 @@ export default function HomeScreen({ navigation }) {
             </View>
             <Text style={styles.eventDetails} numberOfLines={1}>{item.location}</Text>
           </View>
+          {attendanceBadge && (
+            <View
+              style={[
+                styles.attendanceBadge,
+                { backgroundColor: attendanceBadge.bg, borderColor: attendanceBadge.border },
+              ]}
+            >
+              <Ionicons name={attendanceBadge.icon} size={15} color={attendanceBadge.color} />
+              <Text style={[styles.attendanceBadgeText, { color: attendanceBadge.color }]} numberOfLines={1}>
+                {attendanceBadge.label}
+              </Text>
+            </View>
+          )}
         </View>
 
         <View style={styles.cardFooter}>
@@ -313,6 +396,21 @@ const createStyles = (colors, isDark) => StyleSheet.create({
     color: colors.textSecondary,
     fontWeight: '500',
     flex: 1,
+  },
+  attendanceBadge: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  attendanceBadgeText: {
+    fontSize: 12,
+    fontWeight: '700',
   },
 
   cardFooter: {

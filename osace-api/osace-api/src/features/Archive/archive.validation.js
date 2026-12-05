@@ -2,6 +2,7 @@
 const path = require('path');
 const {
   ALLOWED_ARCHIVE_MIMES,
+  ALLOWED_ARCHIVE_EXTENSIONS,
   DOCUMENT_CATEGORIES,
   ACCESS_MODES,
   VALID_FOLDER_PERMISSIONS,
@@ -19,37 +20,57 @@ function sanitizeFileName(fileName) {
 }
 
 /**
- * Valideaza un fisier pentru upload
+ * Valideaza metadata unui fisier (nume, extensie, MIME si dimensiune vs limita maxima)
  */
-function validateUploadFile(file) {
-  if (!file) {
-    throw new Error('Niciun fisier nu a fost transmis pentru incarcare.');
+function validateUploadMetadata({ fileName, mimeType, size, maxUploadMb = null }) {
+  if (!fileName) {
+    throw new Error('Numele fisierului lipseste.');
   }
 
-  const mime = (file.mimetype || '').toLowerCase();
   const config = getDriveConfig();
-  const maxBytes = config.maxUploadMb * 1024 * 1024;
+  const limitMb = maxUploadMb || config.maxUploadMb || 150;
+  const maxBytes = limitMb * 1024 * 1024;
+  const numericSize = Number(size);
 
-  if (file.size > maxBytes) {
-    throw new FileSizeExceededError(file.size, config.maxUploadMb);
+  if (!Number.isFinite(numericSize) || numericSize <= 0) {
+    const err = new Error('Dimensiunea fisierului este invalida.');
+    err.statusCode = 400;
+    err.code = 'INVALID_FILE_SIZE';
+    throw err;
   }
 
-  const ext = path.extname(file.originalname || '').toLowerCase();
-  const allowedExtensions = [
-    '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx',
-    '.txt', '.csv', '.md',
-    '.zip', '.rar', '.7z', '.gz',
-    '.jpg', '.jpeg', '.png', '.webp',
-  ];
+  if (numericSize > maxBytes) {
+    throw new FileSizeExceededError(numericSize, limitMb);
+  }
 
-  const isExtensionAllowed = allowedExtensions.includes(ext);
-  const isMimeAllowed = ALLOWED_ARCHIVE_MIMES.includes(mime) || mime === 'application/octet-stream';
+  const ext = path.extname(String(fileName)).toLowerCase();
+  const mime = String(mimeType || '').toLowerCase();
+
+  const isExtensionAllowed = ALLOWED_ARCHIVE_EXTENSIONS.includes(ext);
+  // Browserele trimit adesea MIME gol sau application/octet-stream pentru formate RAW/editing (.cr3, .arw, .prproj, .aep, .mkv)
+  const isMimeAllowed = !mime || ALLOWED_ARCHIVE_MIMES.includes(mime);
 
   if (!isExtensionAllowed || !isMimeAllowed) {
     throw new InvalidFileTypeError(mime || ext);
   }
 
   return true;
+}
+
+/**
+ * Valideaza un fisier Multer pentru upload clasic
+ */
+function validateUploadFile(file, options = {}) {
+  if (!file) {
+    throw new Error('Niciun fisier nu a fost transmis pentru incarcare.');
+  }
+
+  return validateUploadMetadata({
+    fileName: file.originalname,
+    mimeType: file.mimetype,
+    size: file.size,
+    maxUploadMb: options.maxUploadMb || null,
+  });
 }
 
 /**
@@ -131,6 +152,7 @@ function validateGrantPermissionInput(data) {
 
 module.exports = {
   sanitizeFileName,
+  validateUploadMetadata,
   validateUploadFile,
   validateFolderInput,
   validateDocumentUpdate,

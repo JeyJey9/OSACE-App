@@ -7,10 +7,8 @@ import {
   Alert,
   TouchableOpacity,
   ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
 } from 'react-native';
+import { KeyboardAwareScrollView } from '../../../components/layout/KeyboardAwareView';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Toast from 'react-native-toast-message';
@@ -135,15 +133,11 @@ export default function ConfirmEmailScreen({ route, navigation }) {
       <View style={styles.blobTopRight} />
       <View style={styles.blobBottomLeft} />
 
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={{ flex: 1 }}
+      <KeyboardAwareScrollView
+        isModal
+        contentContainerStyle={styles.scroll}
+        showsVerticalScrollIndicator={false}
       >
-        <ScrollView
-          contentContainerStyle={styles.scroll}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-        >
           {/* Buton Înapoi */}
           <TouchableOpacity
             style={styles.backButton}
@@ -252,8 +246,7 @@ export default function ConfirmEmailScreen({ route, navigation }) {
               <Text style={styles.changeEmailText}>{t('auth.confirmEmail.changeEmail')}</Text>
             </TouchableOpacity>
           </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAwareScrollView>
     </View>
   );
 }

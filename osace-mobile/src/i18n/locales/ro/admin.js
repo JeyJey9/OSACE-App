@@ -20,6 +20,9 @@ export default {
     userDetails: 'Detalii Utilizator',
     studentVerifications: 'Verificări Studenți',
     reportedComments: 'Comentarii Raportate',
+    contributionsHub: 'Contribuții',
+    moderationHub: 'Cereri & Moderare',
+    communicationsHub: 'Comunicare',
   },
   menu: {
     secretSanta: 'Secret Santa',
@@ -38,6 +41,24 @@ export default {
     badges: 'Badge-uri',
     logs: 'Jurnale',
     orgSettings: 'Setări Organizație',
+    pendingTitle: 'De rezolvat acum',
+    pendingStudents: 'Studenți',
+    pendingHours: 'Ore',
+    pendingContributions: 'Contribuții',
+    pendingReports: 'Rapoarte',
+    sections: {
+      operations: 'ACTIVITATE & VOLUNTARI',
+      community: 'COMUNITATE & CONȚINUT',
+      system: 'ANALIZĂ & SISTEM',
+    },
+    contributionsHub: 'Contribuții',
+    contributionsHubSubAdmin: 'Cereri, listă și acordare',
+    contributionsHubSubCoord: 'Acordă o contribuție specială',
+    moderationHub: 'Cereri & Moderare',
+    moderationHubSubAdmin: 'Verificări studenți, ore și rapoarte',
+    moderationHubSubCoord: 'Aprobări ore și rapoarte comentarii',
+    communicationsHub: 'Comunicare',
+    communicationsHubSub: 'Bannere în feed și notificări push',
     accessDenied: 'Se încarcă / Acces interzis...',
     orgModal: {
       title: 'Setări Organizație',
@@ -46,6 +67,22 @@ export default {
       invalidLength: 'Numele președintelui trebuie să aibă între 2 și 120 de caractere.',
       savedBody: 'Numele președintelui pentru documentele PDF a fost actualizat.',
       saveError: 'Nu s-au putut salva setările.',
+    },
+  },
+  hubs: {
+    contributions: {
+      tabRequests: 'Cereri',
+      tabList: 'Listă',
+      tabAssign: 'Acordă',
+    },
+    moderation: {
+      tabStudents: 'Studenți',
+      tabHours: 'Ore',
+      tabReports: 'Rapoarte',
+    },
+    communications: {
+      tabBanners: 'Bannere Feed',
+      tabNotifications: 'Notificări Push',
     },
   },
   banners: {

@@ -11,7 +11,7 @@ export default {
     home: 'Home',
     profile: 'My Profile',
     editProfile: 'Account Settings',
-    dataExport: 'Export Data',
+    dataExport: 'Generate Certificate',
     notificationPreferences: 'Notification Settings',
     blockedUsers: 'Blocked Users',
     leaderboard: 'Leaderboard',

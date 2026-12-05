@@ -352,7 +352,7 @@ const createStyles = (colors, isDark) =>
       borderRadius: 16,
       padding: 15,
       borderWidth: 1.5,
-      borderColor: isDark ? 'rgba(59, 130, 246, 0.35)' : 'rgba(21, 102, 185, 0.2)',
+      borderColor: isDark ? `${colors.primary}59` : `${colors.primary}33`,
       shadowColor: '#000',
       shadowOffset: { width: 0, height: 3 },
       shadowOpacity: isDark ? 0.25 : 0.07,

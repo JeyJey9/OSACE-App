@@ -7,6 +7,7 @@ import api from '../../../../services/api';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Toast from 'react-native-toast-message';
 import ScreenContainer from '../../../../components/layout/ScreenContainer';
+import KeyboardAwareView from '../../../../components/layout/KeyboardAwareView';
 import { useThemeColor } from '../../../../constants/useThemeColor';
 import { useTranslation } from '../../../../i18n/LanguageContext';
 
@@ -187,7 +188,7 @@ export default function AssignHoursScreen() {
         animationType="fade"
         onRequestClose={() => !submitLoading && setModalVisible(false)}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardAwareView isModal style={styles.modalOverlay}>
           <View style={styles.modalContent}>
             <Text style={styles.modalTitle}>{t('admin.users.assignHours.modalTitle')}</Text>
             
@@ -238,7 +239,7 @@ export default function AssignHoursScreen() {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAwareView>
       </Modal>
     </ScreenContainer>
   );

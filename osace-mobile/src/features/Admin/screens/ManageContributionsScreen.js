@@ -17,7 +17,7 @@ const STATUS_CHIPS = [
   { key: 'rejected', color: '#ef4444', icon: 'close-circle-outline' },
 ];
 
-export default function ManageContributionsScreen() {
+export default function ManageContributionsScreen({ embedded = false } = {}) {
   const [contributions, setContributions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -30,6 +30,7 @@ export default function ManageContributionsScreen() {
   const { t, intlLocale } = useTranslation();
 
   useLayoutEffect(() => {
+    if (embedded) return;
     navigation.setOptions({
       headerLeft: () => (
         <TouchableOpacity
@@ -41,7 +42,7 @@ export default function ManageContributionsScreen() {
         </TouchableOpacity>
       ),
     });
-  }, [navigation, colors.textPrimary]);
+  }, [navigation, colors.textPrimary, embedded]);
 
   const fetchContributions = async () => {
     setLoading(true);

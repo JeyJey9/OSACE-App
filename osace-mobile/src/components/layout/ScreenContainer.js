@@ -1,12 +1,11 @@
 import React from 'react';
-import { 
-  ScrollView, 
-  StyleSheet, 
-  ActivityIndicator, 
-  View
+import {
+  StyleSheet,
+  ActivityIndicator,
+  View,
 } from 'react-native';
-// ▼▼▼ NOU: Importăm hook-ul de culori ▼▼▼
 import { useThemeColor } from '../../constants/useThemeColor';
+import { KeyboardAwareView, KeyboardAwareScrollView } from './KeyboardAwareView';
 
 const LoadingState = ({ colors }) => (
   <View style={styles.loadingContainer}>
@@ -14,30 +13,38 @@ const LoadingState = ({ colors }) => (
   </View>
 );
 
-export default function ScreenContainer({ 
-  children, 
-  loading = false, 
+export default function ScreenContainer({
+  children,
+  loading = false,
   scrollable = true,
+  keyboardAvoiding = true,
+  extraScrollHeight = 36,
 }) {
-  // ▼▼▼ NOU: Preluăm culorile ▼▼▼
   const { colors } = useThemeColor();
 
   const containerStyles = [
     styles.container,
-    { backgroundColor: colors.background }, // ◄ Aplicăm culoarea de fundal dinamic
-    loading && styles.loadingBackground 
+    { backgroundColor: colors.background },
+    loading && styles.loadingBackground,
   ];
-  
+
   return (
     <View style={containerStyles}>
       {loading ? (
         <LoadingState colors={colors} />
       ) : scrollable ? (
-        <ScrollView contentContainerStyle={styles.scrollContent}>
+        <KeyboardAwareScrollView
+          enabled={keyboardAvoiding}
+          contentContainerStyle={styles.scrollContent}
+          extraScrollHeight={extraScrollHeight}
+        >
           {children}
-        </ScrollView>
+        </KeyboardAwareScrollView>
+      ) : keyboardAvoiding ? (
+        <KeyboardAwareView style={styles.nonScrollContent}>
+          {children}
+        </KeyboardAwareView>
       ) : (
-        // Non-scrollable: wrap in a View so FlatList contentContainerStyle can add its own padding
         <View style={styles.nonScrollContent}>
           {children}
         </View>
@@ -49,7 +56,6 @@ export default function ScreenContainer({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    // Am șters backgroundColor de aici, deoarece îl setăm dinamic mai sus
   },
   scrollContent: {
     paddingBottom: 110, // Floating tab bar (70px) + 15px offset + safe area buffer

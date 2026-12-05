@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   ScrollView,
 } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import api from '../../../services/api';
 
@@ -52,7 +53,9 @@ const TEMPLATE_DEFS = [
   },
 ];
 
-export default function SendNotificationScreen({ navigation }) {
+export default function SendNotificationScreen({ navigation: navProp, embedded = false } = {}) {
+  const hookNavigation = useNavigation();
+  const navigation = navProp || hookNavigation;
   const { colors, isDark } = useThemeColor();
   const { t } = useTranslation();
   const [title, setTitle] = useState('');
@@ -61,6 +64,7 @@ export default function SendNotificationScreen({ navigation }) {
   const [selectedRoles, setSelectedRoles] = useState(['admin', 'coordonator', 'user']);
 
   useLayoutEffect(() => {
+    if (embedded) return;
     navigation.setOptions({
       headerLeft: () => (
         <TouchableOpacity
@@ -72,7 +76,7 @@ export default function SendNotificationScreen({ navigation }) {
         </TouchableOpacity>
       ),
     });
-  }, [navigation, colors.textPrimary]);
+  }, [navigation, colors.textPrimary, embedded]);
 
   const styles = createStyles(colors, isDark);
 

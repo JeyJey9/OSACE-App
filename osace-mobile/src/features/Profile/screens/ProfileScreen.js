@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useMemo } from 'react';
-import { StyleSheet, Alert, View, TouchableOpacity, Text, Image, Linking } from 'react-native';
+import { StyleSheet, Alert, View, TouchableOpacity, Text, Image, Linking, Platform } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useAuth } from '../../../features/Auth/AuthContext';
 import * as ImagePicker from 'expo-image-picker';
@@ -305,29 +305,36 @@ export default function ProfileScreen() {
         activeOpacity={0.86}
       >
         <View style={[styles.walletPassAccent, { backgroundColor: walletAccentColor }]} />
-        <View style={styles.walletPassLeft}>
+        <View style={styles.walletPassTopRow}>
           <View style={styles.walletLogoBox}>
             <Image source={OSACE_MINI_LOGO} style={styles.walletLogoImg} resizeMode="contain" />
           </View>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={styles.walletPassTitle} numberOfLines={1} adjustsFontSizeToFit>
+          <View style={styles.walletPassInfo}>
+            <Text
+              style={styles.walletPassTitle}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.85}
+            >
               {t('profile.wallet.previewTitle')}
             </Text>
-            <View style={styles.walletMetaRow}>
-              <Text style={styles.walletCodeText} numberOfLines={1} adjustsFontSizeToFit>
-                {memberCode}
-              </Text>
-              <View style={[styles.walletRoleChip, { backgroundColor: walletAccentColor + '22' }]}>
-                <Text style={[styles.walletRoleChipText, { color: walletAccentColor }]} numberOfLines={1}>
-                  {shortPreviewRole}
-                </Text>
-              </View>
-            </View>
+            <Text style={styles.walletCodeText} numberOfLines={1}>
+              {memberCode}
+            </Text>
           </View>
         </View>
-        <View style={styles.walletQrPill}>
-          <Ionicons name="qr-code-outline" size={18} color="#38BDF8" />
-          <Text style={styles.walletQrText}>{t('profile.wallet.openBtn')}</Text>
+        <View style={styles.walletPassBottomRow}>
+          <View style={[styles.walletRoleChip, { backgroundColor: walletAccentColor + '22' }]}>
+            <Text style={[styles.walletRoleChipText, { color: walletAccentColor }]} numberOfLines={1}>
+              {shortPreviewRole}
+            </Text>
+          </View>
+          <View style={styles.walletQrPill}>
+            <Ionicons name="qr-code-outline" size={16} color="#38BDF8" />
+            <Text style={styles.walletQrText} numberOfLines={1}>
+              {t('profile.wallet.openBtn')}
+            </Text>
+          </View>
         </View>
       </TouchableOpacity>
 
@@ -409,10 +416,7 @@ const createStyles = (colors, isDark) => StyleSheet.create({
     backgroundColor: '#0F172A',
     borderRadius: 18,
     paddingHorizontal: 14,
-    paddingVertical: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    paddingVertical: 13,
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: isDark ? 'rgba(255,255,255,0.14)' : 'rgba(15, 23, 42, 0.12)',
@@ -429,12 +433,24 @@ const createStyles = (colors, isDark) => StyleSheet.create({
     bottom: 0,
     width: 4,
   },
-  walletPassLeft: {
+  walletPassTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    flex: 1,
     gap: 11,
-    marginRight: 10,
+  },
+  walletPassInfo: {
+    flex: 1,
+    minWidth: 0,
+  },
+  walletPassBottomRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginTop: 11,
+    paddingTop: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: 'rgba(255,255,255,0.1)',
   },
   walletLogoBox: {
     width: 40,
@@ -456,38 +472,35 @@ const createStyles = (colors, isDark) => StyleSheet.create({
     fontWeight: '800',
     letterSpacing: -0.2,
   },
-  walletMetaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginTop: 4,
-  },
   walletCodeText: {
     color: '#94A3B8',
     fontSize: 11.5,
     fontWeight: '700',
-    fontFamily: 'monospace',
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+    marginTop: 2,
   },
   walletRoleChip: {
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 6,
+    flexShrink: 1,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 8,
   },
   walletRoleChipText: {
-    fontSize: 9.5,
+    fontSize: 10,
     fontWeight: '800',
     letterSpacing: 0.6,
   },
   walletQrPill: {
+    flexShrink: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
     backgroundColor: 'rgba(56, 189, 248, 0.15)',
     borderWidth: 1,
     borderColor: 'rgba(56, 189, 248, 0.35)',
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 12,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 11,
   },
   walletQrText: {
     color: '#38BDF8',

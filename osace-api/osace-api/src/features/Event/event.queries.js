@@ -22,6 +22,29 @@ const HOME_EVENTS_QUERY = `
   ORDER BY e.start_time ASC
 `;
 
+// Query pentru GET /?include_registered=1 (toate activitățile viitoare + statusul utilizatorului)
+const HOME_EVENTS_ALL_QUERY = `
+  SELECT 
+    e.id, e.title, e.description, e.start_time, e.end_time, e.location, e.created_at, e.category,
+    (ea.user_id IS NOT NULL) AS is_attending,
+    ea.confirmation_status,
+    (SELECT COUNT(*) FROM event_attendance WHERE event_id = e.id) as participant_count,
+    (
+      SELECT json_agg(json_build_object('avatar_url', u.avatar_url))
+      FROM (
+        SELECT u.avatar_url 
+        FROM event_attendance ea_sub
+        JOIN users u ON ea_sub.user_id = u.id
+        WHERE ea_sub.event_id = e.id
+        LIMIT 4
+      ) u
+    ) as top_participants
+  FROM events e
+  LEFT JOIN event_attendance ea ON e.id = ea.event_id AND ea.user_id = $1
+  WHERE e.end_time > NOW()
+  ORDER BY e.start_time ASC
+`;
+
 // Query pentru GET /:id/participants (lista de admin)
 // Folosește $1 pentru eventId
 const PARTICIPANTS_QUERY = `
@@ -101,6 +124,7 @@ const PUBLIC_CALENDAR_QUERY = `
 
 module.exports = {
   HOME_EVENTS_QUERY,
+  HOME_EVENTS_ALL_QUERY,
   PARTICIPANTS_QUERY,
   ATTENDEES_QUERY,
   EVENT_DETAILS_QUERY,

@@ -6,10 +6,8 @@ import {
   TextInput,
   TouchableOpacity,
   ActivityIndicator,
-  ScrollView,
-  KeyboardAvoidingView,
-  Platform,
 } from 'react-native';
+import { KeyboardAwareScrollView } from '../../../components/layout/KeyboardAwareView';
 import api from '../../../services/api';
 import Toast from 'react-native-toast-message';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -108,12 +106,11 @@ export default function RegisterScreen({ navigation }) {
       <View style={styles.blobTopRight} />
       <View style={styles.blobBottomLeft} />
 
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
-        <ScrollView
-          contentContainerStyle={styles.scroll}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
+      <KeyboardAwareScrollView
+        isModal
+        contentContainerStyle={styles.scroll}
+        showsVerticalScrollIndicator={false}
+      >
           {/* Header */}
           <View style={styles.heroSection}>
             <View style={[styles.heroIconBox, { backgroundColor: STANDARD_BLUE + '15', borderColor: STANDARD_BLUE + '30' }]}>
@@ -267,8 +264,7 @@ export default function RegisterScreen({ navigation }) {
               </TouchableOpacity>
             </View>
           </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAwareScrollView>
     </View>
   );
 }

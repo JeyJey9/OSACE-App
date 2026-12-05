@@ -11,10 +11,17 @@ function readCachedUser() {
   }
 }
 
+const DEFAULT_UPLOAD_LIMITS = {
+  canUploadLarge: false,
+  maxUploadMb: 150,
+  maxBytes: 150 * 1024 * 1024,
+};
+
 const state = reactive({
   user: readCachedUser(),
   globalPermissions: [],
   rootPermissions: null,
+  uploadLimits: { ...DEFAULT_UPLOAD_LIMITS },
   loaded: false,
   loading: false,
 });
@@ -42,6 +49,7 @@ export function useAuth() {
       state.user = null;
       state.globalPermissions = [];
       state.rootPermissions = null;
+      state.uploadLimits = { ...DEFAULT_UPLOAD_LIMITS };
       state.loaded = true;
       return null;
     }
@@ -64,6 +72,15 @@ export function useAuth() {
         }
         state.globalPermissions = Array.isArray(data.globalPermissions) ? data.globalPermissions : [];
         state.rootPermissions = data.rootPermissions || null;
+        if (data.uploadLimits && typeof data.uploadLimits.maxBytes === 'number') {
+          state.uploadLimits = {
+            canUploadLarge: Boolean(data.uploadLimits.canUploadLarge),
+            maxUploadMb: Number(data.uploadLimits.maxUploadMb) || DEFAULT_UPLOAD_LIMITS.maxUploadMb,
+            maxBytes: Number(data.uploadLimits.maxBytes) || DEFAULT_UPLOAD_LIMITS.maxBytes,
+          };
+        } else {
+          state.uploadLimits = { ...DEFAULT_UPLOAD_LIMITS };
+        }
         state.loaded = true;
         return state.user;
       })
@@ -98,6 +115,7 @@ export function useAuth() {
     state.user = null;
     state.globalPermissions = [];
     state.rootPermissions = null;
+    state.uploadLimits = { ...DEFAULT_UPLOAD_LIMITS };
     state.loaded = false;
   }
 
@@ -106,6 +124,7 @@ export function useAuth() {
     user: computed(() => state.user),
     globalPermissions: computed(() => state.globalPermissions),
     rootPermissions: computed(() => state.rootPermissions),
+    uploadLimits: computed(() => state.uploadLimits),
     loaded: computed(() => state.loaded),
     isAdmin,
     isCoordinator,

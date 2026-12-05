@@ -6,11 +6,8 @@ import {
   TextInput,
   TouchableOpacity,
   Switch,
-  ScrollView,
   ActivityIndicator,
   Alert,
-  KeyboardAvoidingView,
-  Platform,
 } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
@@ -18,6 +15,7 @@ import Toast from 'react-native-toast-message';
 import { useNavigation } from '@react-navigation/native';
 import api from '../../../services/api';
 import ScreenContainer from '../../../components/layout/ScreenContainer';
+import { KeyboardAwareScrollView } from '../../../components/layout/KeyboardAwareView';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import { useTranslation } from '../../../i18n/LanguageContext';
 import AnnouncementBanner from '../../../components/AnnouncementBanner';
@@ -27,7 +25,7 @@ const TARGETS = [
   { id: 'login', labelKey: 'admin.banners.targets.login', icon: 'log-in-outline', variant: 'login' },
 ];
 
-export default function ManageBannersScreen() {
+export default function ManageBannersScreen({ embedded = false } = {}) {
   const navigation = useNavigation();
   const { colors, isDark } = useThemeColor();
   const { t } = useTranslation();
@@ -36,6 +34,7 @@ export default function ManageBannersScreen() {
   const [saving, setSaving] = useState(false);
 
   useLayoutEffect(() => {
+    if (embedded) return;
     navigation.setOptions({
       headerLeft: () => (
         <TouchableOpacity
@@ -49,7 +48,7 @@ export default function ManageBannersScreen() {
         </TouchableOpacity>
       ),
     });
-  }, [navigation, colors.textPrimary, t]);
+  }, [navigation, colors.textPrimary, t, embedded]);
 
   // Stare locală pentru cele două bannere
   const [banners, setBanners] = useState({
@@ -182,16 +181,11 @@ export default function ManageBannersScreen() {
   }
 
   return (
-    <ScreenContainer scrollable={false}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={{ flex: 1 }}
+    <ScreenContainer scrollable={false} keyboardAvoiding={false}>
+      <KeyboardAwareScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
       >
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-        >
           {/* 1. Selector Tab Țintă */}
           <Text style={styles.sectionHeader}>{t('admin.banners.chooseHeader')}</Text>
           <View style={styles.tabsRow}>
@@ -344,8 +338,7 @@ export default function ManageBannersScreen() {
               </>
             )}
           </TouchableOpacity>
-        </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAwareScrollView>
     </ScreenContainer>
   );
 }

@@ -23,6 +23,7 @@ import { useAppConfig } from '../../Config/AppConfigContext';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import { useTranslation } from '../../../i18n/LanguageContext';
 import ScreenContainer from '../../../components/layout/ScreenContainer';
+import { KeyboardAwareScrollView } from '../../../components/layout/KeyboardAwareView';
 
 export default function ManageSecretSantaScreen() {
   const navigation = useNavigation();
@@ -266,8 +267,8 @@ export default function ManageSecretSantaScreen() {
   }
 
   return (
-    <ScreenContainer scrollable={false}>
-      <ScrollView
+    <ScreenContainer scrollable={false} keyboardAvoiding={false}>
+      <KeyboardAwareScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
         refreshControl={
@@ -508,7 +509,7 @@ export default function ManageSecretSantaScreen() {
             })
           )}
         </View>
-      </ScrollView>
+      </KeyboardAwareScrollView>
 
       <DateTimePickerModal
         isVisible={pickerTarget !== null}

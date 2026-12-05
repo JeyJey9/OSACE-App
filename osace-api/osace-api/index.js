@@ -18,6 +18,7 @@ const mailTransporter = require('./src/config/mailer');
 const { UPLOAD_DIRECTORY } = require('./src/config/multer');
 const { getUserAuthState } = require('./src/utils/authCache');
 const { logSystemError } = require('./src/utils/errorLogger');
+const { createActivityLoggerMiddleware } = require('./src/utils/activityLogger');
 
 // --- 1. Importarea Rutelor ---
 const authRoutes = require('./src/features/Auth/auth.routes');
@@ -115,6 +116,7 @@ app.use('/uploads/posts', express.static(path.join(UPLOAD_DIRECTORY, 'posts'), p
 
 // --- Rate Limiting Global ---
 app.set('trust proxy', 1); // Trust first proxy (Nginx) for correct IP
+app.use(createActivityLoggerMiddleware(pool));
 const { globalLimiter } = require('./src/middleware/rateLimiter');
 app.use(globalLimiter);
 
@@ -477,6 +479,7 @@ async function runStartupMigrations() {
       ALTER TABLE archive_documents ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;
       ALTER TABLE archive_documents ADD COLUMN IF NOT EXISTS deleted_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
       ALTER TABLE archive_documents ADD COLUMN IF NOT EXISTS metadata JSONB DEFAULT '{}'::jsonb;
+      ALTER TABLE archive_folders ADD COLUMN IF NOT EXISTS sort_order INTEGER;
     `);
 
     const migratedRes = await pool.query(
@@ -523,12 +526,67 @@ async function runStartupMigrations() {
         ALTER TABLE archive_folder_permissions
           ADD CONSTRAINT archive_folder_permissions_user_folder_uniq UNIQUE (user_id, folder_id);
       EXCEPTION
-        WHEN duplicate_object THEN NULL;
+        WHEN duplicate_object OR duplicate_table THEN NULL;
       END $$;
     `);
     console.log('[DB] Archive access_mode, document versioning/trash columns, and folder permissions hierarchy ensured.');
   } catch (e) {
     console.warn('[DB] Could not ensure Archive schema upgrades:', e.message);
+  }
+
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS vps_activity_log (
+        id BIGSERIAL PRIMARY KEY,
+        category VARCHAR(30) NOT NULL DEFAULT 'system',
+        action VARCHAR(80) NOT NULL,
+        summary TEXT NOT NULL,
+        method VARCHAR(10) NOT NULL,
+        path TEXT NOT NULL,
+        status_code INTEGER NOT NULL,
+        duration_ms INTEGER,
+        user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        actor_label VARCHAR(180),
+        ip_address VARCHAR(64),
+        user_agent TEXT,
+        details JSONB DEFAULT '{}'::jsonb,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_vps_activity_created ON vps_activity_log(created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_vps_activity_category ON vps_activity_log(category, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_vps_activity_user ON vps_activity_log(user_id, created_at DESC);
+    `);
+    console.log('[DB] Table vps_activity_log ensured.');
+  } catch (e) {
+    console.warn('[DB] Could not ensure vps_activity_log table:', e.message);
+  }
+
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS archive_share_links (
+        id SERIAL PRIMARY KEY,
+        token VARCHAR(64) UNIQUE NOT NULL,
+        document_id INTEGER REFERENCES archive_documents(id) ON DELETE CASCADE,
+        folder_id INTEGER REFERENCES archive_folders(id) ON DELETE CASCADE,
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        label VARCHAR(160),
+        password_hash TEXT,
+        expires_at TIMESTAMPTZ,
+        max_downloads INTEGER,
+        download_count INTEGER NOT NULL DEFAULT 0,
+        allow_download BOOLEAN NOT NULL DEFAULT true,
+        is_active BOOLEAN NOT NULL DEFAULT true,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        last_accessed_at TIMESTAMPTZ,
+        CHECK ((document_id IS NOT NULL AND folder_id IS NULL) OR (document_id IS NULL AND folder_id IS NOT NULL))
+      );
+      CREATE INDEX IF NOT EXISTS idx_archive_share_links_token ON archive_share_links(token);
+      CREATE INDEX IF NOT EXISTS idx_archive_share_links_doc ON archive_share_links(document_id);
+      CREATE INDEX IF NOT EXISTS idx_archive_share_links_folder ON archive_share_links(folder_id);
+    `);
+    console.log('[DB] Table archive_share_links ensured.');
+  } catch (e) {
+    console.warn('[DB] Could not ensure archive_share_links table:', e.message);
   }
 }
 

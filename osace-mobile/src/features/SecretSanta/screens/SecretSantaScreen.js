@@ -12,8 +12,6 @@ import {
   Image,
   Switch,
   Animated,
-  KeyboardAvoidingView,
-  Platform,
 } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
@@ -26,6 +24,7 @@ import { useAppConfig } from '../../Config/AppConfigContext';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import { useTranslation } from '../../../i18n/LanguageContext';
 import ScreenContainer from '../../../components/layout/ScreenContainer';
+import { KeyboardAwareScrollView } from '../../../components/layout/KeyboardAwareView';
 import EmptyState from '../../../components/EmptyState';
 
 export default function SecretSantaScreen() {
@@ -235,17 +234,12 @@ export default function SecretSantaScreen() {
       : null;
 
   return (
-    <ScreenContainer scrollable={false}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={{ flex: 1 }}
+    <ScreenContainer scrollable={false} keyboardAvoiding={false}>
+      <KeyboardAwareScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#dc2626" />}
       >
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#dc2626" />}
-        >
           {/* Festive Hero Card */}
           <View style={styles.heroCard}>
             <View style={styles.heroHeaderRow}>
@@ -515,8 +509,7 @@ export default function SecretSantaScreen() {
               )}
             </>
           )}
-        </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAwareScrollView>
     </ScreenContainer>
   );
 }

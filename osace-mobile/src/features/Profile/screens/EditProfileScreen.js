@@ -1,5 +1,5 @@
 import React, { useState, useLayoutEffect } from 'react';
-import { Alert, TouchableOpacity, KeyboardAvoidingView, Platform } from 'react-native';
+import { Alert, TouchableOpacity } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useThemeColor } from '../../../constants/useThemeColor';
@@ -116,11 +116,6 @@ export default function EditProfileScreen() {
   };
 
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1 }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
-    >
       <ScreenContainer scrollable={true}>
         {/* Card pentru Schimbarea Datelor Publice */}
         <FormCard title={t('profile.edit.personalInfoTitle')}>
@@ -177,6 +172,5 @@ export default function EditProfileScreen() {
           />
         </FormCard>
       </ScreenContainer>
-    </KeyboardAvoidingView>
   );
 }

@@ -25,7 +25,8 @@ import { useTranslation } from '../../../i18n/LanguageContext';
 
 export default function HistoryScreen() {
   const navigation = useNavigation();
-  const { reloadUser } = useAuth();
+  const { user, reloadUser } = useAuth();
+  const currentUserId = user?.userId || user?.id;
   const { t, intlLocale } = useTranslation();
 
   // ─── Cache: folosim cheie compusă din mod + an pentru fiecare combinație de filtre ───
@@ -65,11 +66,44 @@ export default function HistoryScreen() {
     const cacheKey = getCacheKey(mode, yearParam);
     if (!silent) setLoading(true);
     try {
-      const endpoint = mode === 'mine' ? '/api/profile/my-past-events' : '/api/profile/all-past-events';
       const yearQuery = yearParam && yearParam !== 'all' ? `?year=${yearParam}` : '?year=all';
-      const response = await api.get(`${endpoint}${yearQuery}`);
-      screenCache.set(cacheKey, response.data);
-      setPastEvents(response.data);
+      if (mode === 'mine') {
+        const [eventsRes, contribRes] = await Promise.all([
+          api.get(`/api/profile/my-past-events${yearQuery}`),
+          currentUserId
+            ? api.get(`/api/profile/${currentUserId}/contributions${yearQuery}`).catch(() => ({ data: [] }))
+            : Promise.resolve({ data: [] }),
+        ]);
+
+        const eventItems = (Array.isArray(eventsRes.data) ? eventsRes.data : []).map((ev) => ({
+          ...ev,
+          _itemType: 'event',
+          _sortDate: ev.start_time || ev.end_time || '',
+        }));
+
+        const contribItems = (Array.isArray(contribRes?.data) ? contribRes.data : []).map((c) => ({
+          ...c,
+          _itemType: 'contribution',
+          _sortDate: c.created_at || '',
+        }));
+
+        const merged = [...eventItems, ...contribItems].sort((a, b) => {
+          const timeA = a._sortDate ? new Date(String(a._sortDate).replace(' ', 'T')).getTime() : 0;
+          const timeB = b._sortDate ? new Date(String(b._sortDate).replace(' ', 'T')).getTime() : 0;
+          return timeB - timeA;
+        });
+
+        screenCache.set(cacheKey, merged);
+        setPastEvents(merged);
+      } else {
+        const response = await api.get(`/api/profile/all-past-events${yearQuery}`);
+        const eventItems = (Array.isArray(response.data) ? response.data : []).map((ev) => ({
+          ...ev,
+          _itemType: 'event',
+        }));
+        screenCache.set(cacheKey, eventItems);
+        setPastEvents(eventItems);
+      }
     } catch (error) {
       console.error("Eroare la preluarea istoricului:", error);
       if (!silent) Alert.alert(t('common.error'), t('events.history.loadError'));
@@ -113,7 +147,7 @@ export default function HistoryScreen() {
       }
       fetchAvailableYears();
       fetchPastEvents(viewMode, selectedYear, { silent: hasCached });
-    }, [viewMode, selectedYear])
+    }, [viewMode, selectedYear, currentUserId])
   );
 
   const handleYearChange = (yearStartYear) => {
@@ -121,25 +155,76 @@ export default function HistoryScreen() {
   };
 
   const stats = useMemo(() => {
-    let total = 0, social = 0, proiect = 0, sedinta = 0;
+    let total = 0, social = 0, proiect = 0, sedinta = 0, contributie = 0;
 
-    pastEvents.forEach(event => {
-      if (event.confirmation_status === 'attended' || event.confirmation_status === 'checked_in') {
-        const hours = parseFloat(event.awarded_hours ?? event.duration_hours) || 0;
+    pastEvents.forEach((item) => {
+      if (item._itemType === 'contribution') {
+        const hours = parseFloat(item.awarded_hours) || 0;
+        contributie += hours;
+        total += hours;
+        return;
+      }
+
+      if (item.confirmation_status === 'attended' || item.confirmation_status === 'checked_in') {
+        const hours = parseFloat(item.awarded_hours ?? item.duration_hours) || 0;
         total += hours;
 
-        if (event.category === 'social') social += hours;
-        else if (event.category === 'proiect') proiect += hours;
-        else if (event.category === 'sedinta') sedinta += hours;
+        if (item.category === 'social') social += hours;
+        else if (item.category === 'proiect') proiect += hours;
+        else if (item.category === 'sedinta') sedinta += hours;
       }
     });
 
-    return { total, social, proiect, sedinta };
+    return { total, social, proiect, sedinta, contributie };
   }, [pastEvents]);
 
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
 
   const renderHistoryItem = ({ item }) => {
+    if (item._itemType === 'contribution') {
+      const contribColor = isDark ? '#a855f7' : '#8e44ad';
+      const statusBg = isDark ? 'rgba(46, 204, 113, 0.15)' : '#E8F8F5';
+      const statusColor = '#27ae60';
+
+      return (
+        <View style={[styles.eventItem, { borderColor: isDark ? 'rgba(255,255,255,0.06)' : colors.border }]}>
+          <View style={styles.cardHeader}>
+            <Text style={styles.eventTitle} numberOfLines={2}>{item.title}</Text>
+            <View style={[styles.tagBadge, { backgroundColor: 'rgba(142, 68, 173, 0.16)' }]}>
+              <Text style={[styles.tagText, { color: contribColor }]}>{t('events.history.categoryContribution')}</Text>
+            </View>
+          </View>
+
+          <View style={styles.cardBody}>
+            {Boolean(item.description) && (
+              <Text style={styles.contributionDesc}>{item.description}</Text>
+            )}
+            <View style={styles.infoRow}>
+              <View style={styles.infoIconWrapper}>
+                <Ionicons name="calendar-outline" size={14} color={colors.textSecondary} />
+              </View>
+              <Text style={styles.eventDetails} maxFontSizeMultiplier={1}>{formatData(item.created_at)}</Text>
+            </View>
+            <View style={styles.infoRow}>
+              <View style={styles.infoIconWrapper}>
+                <Ionicons name="star" size={14} color="#f1c40f" />
+              </View>
+              <Text style={styles.eventHours}>
+                {t('events.history.hoursEarned', { hours: parseFloat(item.awarded_hours ?? 0).toFixed(1) })}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.cardFooter}>
+            <View style={[styles.statusBadge, { backgroundColor: statusBg, borderColor: isDark ? statusColor + '30' : statusColor + '20' }]}>
+              <Ionicons name="checkmark-circle" size={14} color={statusColor} />
+              <Text style={[styles.statusText, { color: statusColor }]}>{t('events.history.statusApproved')}</Text>
+            </View>
+          </View>
+        </View>
+      );
+    }
+
     const isAttended = item.confirmation_status === 'attended';
     const isCheckedIn = item.confirmation_status === 'checked_in';
     const isAbsent = item.confirmation_status === 'absent';
@@ -235,20 +320,31 @@ export default function HistoryScreen() {
               </View>
             </View>
 
-            <View style={styles.miniCardRow}>
-              <View style={[styles.miniCard, { backgroundColor: 'rgba(39, 174, 96, 0.12)' }]}>
-                <Text style={[styles.miniCardValue, { color: '#27ae60' }]}>{stats.social.toFixed(1)}</Text>
-                <Text style={styles.miniCardLabel}>{t('events.history.miniSocial')}</Text>
+            <View style={styles.miniCardGrid}>
+              <View style={styles.miniCardRow}>
+                <View style={[styles.miniCard, { backgroundColor: 'rgba(39, 174, 96, 0.12)' }]}>
+                  <Text style={[styles.miniCardValue, { color: '#27ae60' }]}>{stats.social.toFixed(1)}</Text>
+                  <Text style={styles.miniCardLabel}>{t('events.history.miniSocial')}</Text>
+                </View>
+
+                <View style={[styles.miniCard, { backgroundColor: 'rgba(243, 156, 18, 0.12)' }]}>
+                  <Text style={[styles.miniCardValue, { color: '#f39c12' }]}>{stats.proiect.toFixed(1)}</Text>
+                  <Text style={styles.miniCardLabel}>{t('events.history.miniProject')}</Text>
+                </View>
               </View>
 
-              <View style={[styles.miniCard, { backgroundColor: 'rgba(243, 156, 18, 0.12)' }]}>
-                <Text style={[styles.miniCardValue, { color: '#f39c12' }]}>{stats.proiect.toFixed(1)}</Text>
-                <Text style={styles.miniCardLabel}>{t('events.history.miniProject')}</Text>
-              </View>
+              <View style={styles.miniCardRow}>
+                <View style={[styles.miniCard, { backgroundColor: 'rgba(52, 152, 219, 0.12)' }]}>
+                  <Text style={[styles.miniCardValue, { color: '#3498db' }]}>{stats.sedinta.toFixed(1)}</Text>
+                  <Text style={styles.miniCardLabel}>{t('events.history.miniMeeting')}</Text>
+                </View>
 
-              <View style={[styles.miniCard, { backgroundColor: 'rgba(52, 152, 219, 0.12)' }]}>
-                <Text style={[styles.miniCardValue, { color: '#3498db' }]}>{stats.sedinta.toFixed(1)}</Text>
-                <Text style={styles.miniCardLabel}>{t('events.history.miniMeeting')}</Text>
+                <View style={[styles.miniCard, { backgroundColor: 'rgba(142, 68, 173, 0.14)' }]}>
+                  <Text style={[styles.miniCardValue, { color: isDark ? '#a855f7' : '#8e44ad' }]}>
+                    {stats.contributie.toFixed(1)}
+                  </Text>
+                  <Text style={styles.miniCardLabel}>{t('events.history.miniContribution')}</Text>
+                </View>
               </View>
             </View>
           </>
@@ -285,7 +381,7 @@ export default function HistoryScreen() {
           <FlatList
             data={pastEvents}
             renderItem={renderHistoryItem}
-            keyExtractor={(item, index) => item.id ? item.id.toString() : index.toString()}
+            keyExtractor={(item, index) => `${item._itemType || 'event'}-${item.id ?? index}`}
             contentContainerStyle={styles.listContent}
             showsVerticalScrollIndicator={false}
 
@@ -394,18 +490,20 @@ export default function HistoryScreen() {
       marginLeft: 4,
     },
 
-    miniCardRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
+    miniCardGrid: {
       paddingHorizontal: 20,
       marginBottom: 25,
+      gap: 10,
+    },
+    miniCardRow: {
+      flexDirection: 'row',
+      gap: 10,
     },
     miniCard: {
       flex: 1,
       paddingVertical: 14,
       borderRadius: 16,
       alignItems: 'center',
-      marginHorizontal: 5,
       borderWidth: isDark ? 1 : 0,
       borderColor: 'rgba(255,255,255,0.05)',
     },
@@ -495,6 +593,12 @@ export default function HistoryScreen() {
       fontSize: 14,
       color: colors.textSecondary,
       fontWeight: '500',
+    },
+    contributionDesc: {
+      fontSize: 13.5,
+      color: colors.textSecondary,
+      lineHeight: 19,
+      marginBottom: 8,
     },
     eventHours: {
       fontSize: 14,

@@ -7,9 +7,8 @@ import {
   Alert,
   TouchableOpacity,
   ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
 } from 'react-native';
+import { KeyboardAwareScrollView } from '../../../components/layout/KeyboardAwareView';
 import api from '../../../services/api';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Toast from 'react-native-toast-message';
@@ -68,9 +67,10 @@ export default function ResetPasswordScreen({ route, navigation }) {
 
   return (
     <View style={styles.container}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={styles.content}
+      <KeyboardAwareScrollView
+        isModal
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
       >
         <Ionicons name="key-outline" size={60} color={colors.primary} style={styles.icon} />
         <Text style={styles.title}>{t('auth.resetPassword.title')}</Text>
@@ -124,7 +124,7 @@ export default function ResetPasswordScreen({ route, navigation }) {
         >
           <Text style={styles.backButtonText}>{t('auth.resetPassword.backBtn')}</Text>
         </TouchableOpacity>
-      </KeyboardAvoidingView>
+      </KeyboardAwareScrollView>
     </View>
   );
 }
@@ -136,8 +136,8 @@ const createStyles = (colors, isDark, insets) => StyleSheet.create({
     paddingTop: insets.top,
     paddingBottom: insets.bottom,
   },
-  content: {
-    flex: 1,
+  scrollContent: {
+    flexGrow: 1,
     justifyContent: 'center',
     padding: 30,
   },

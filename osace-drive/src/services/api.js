@@ -1,8 +1,8 @@
 // src/services/api.js
 import axios from 'axios';
 
-const API_BASE = import.meta.env.PROD 
-  ? 'https://api.osace.ro/api' 
+export const API_BASE = import.meta.env.PROD
+  ? 'https://api.osace.ro/api'
   : 'http://localhost:3000/api';
 
 const api = axios.create({
@@ -25,7 +25,8 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response && error.response.status === 401) {
-      if (window.location.pathname !== '/login') {
+      const path = window.location.pathname || '';
+      if (path !== '/login' && !path.startsWith('/share/')) {
         localStorage.removeItem('userToken');
         localStorage.removeItem('userData');
         window.location.href = '/login';

@@ -45,12 +45,12 @@
 
         <div class="form-field">
           <label>Director Destinație</label>
-          <select v-model="folderId" class="input-control">
-            <option :value="null">/ (Rădăcină)</option>
-            <option v-for="f in availableFolders" :key="f.id" :value="f.id">
-              {{ f.logical_path || f.name }}
-            </option>
-          </select>
+          <FolderPicker
+            v-model="folderId"
+            :folders="availableFolders"
+            :current-folder-id="doc.folder_id ?? null"
+            :loading="isLoadingFolders"
+          />
         </div>
 
         <div class="form-field">
@@ -80,6 +80,7 @@
 import { ref, onMounted } from 'vue';
 import api from '../services/api';
 import { showToast } from '../stores/toast';
+import FolderPicker from './FolderPicker.vue';
 
 const props = defineProps({
   doc: { type: Object, required: true },
@@ -95,25 +96,36 @@ const folderId = ref(props.doc.folder_id ?? null);
 const tagsText = ref(Array.isArray(props.doc.tags) ? props.doc.tags.join(', ') : '');
 const description = ref(props.doc.description || '');
 const availableFolders = ref([...props.foldersList]);
+const isLoadingFolders = ref(true);
 const isSubmitting = ref(false);
 
 async function loadFolderChoices() {
+  isLoadingFolders.value = true;
   try {
-    const rootRes = await api.get('/archive/folders');
-    const top = Array.isArray(rootRes.data) ? rootRes.data : [];
-    const merged = new Map();
-    for (const f of [...props.foldersList, ...top]) {
-      merged.set(f.id, f);
+    const res = await api.get('/archive/folders', { params: { all: 'true', uploadable: 'true' } });
+    const tree = Array.isArray(res.data) ? res.data : [];
+    const seen = new Set(tree.map((f) => f.id));
+
+    const combined = [...tree];
+    for (const f of props.foldersList) {
+      if (f?.id && !seen.has(f.id)) {
+        seen.add(f.id);
+        combined.push(f);
+      }
     }
-    if (props.doc.folder_id && !merged.has(props.doc.folder_id)) {
-      merged.set(props.doc.folder_id, {
+    if (props.doc.folder_id && !seen.has(props.doc.folder_id)) {
+      combined.push({
         id: props.doc.folder_id,
         name: props.doc.folder_name || `Director #${props.doc.folder_id}`,
         logical_path: props.doc.folder_path || props.doc.folder_name || `Director #${props.doc.folder_id}`,
+        depth: 0,
       });
     }
-    availableFolders.value = Array.from(merged.values());
-  } catch {}
+    availableFolders.value = combined;
+  } catch {
+  } finally {
+    isLoadingFolders.value = false;
+  }
 }
 
 async function handleSubmit() {

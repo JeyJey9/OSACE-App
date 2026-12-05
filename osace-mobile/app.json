@@ -59,6 +59,7 @@
         "backgroundColor": "#ffffff"
       },
       "edgeToEdgeEnabled": true,
+      "softwareKeyboardLayoutMode": "resize",
       "package": "ro.osace.app",
       "googleServicesFile": "./google-services.json",
       "permissions": [

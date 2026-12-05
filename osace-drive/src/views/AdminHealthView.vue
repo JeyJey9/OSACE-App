@@ -139,11 +139,18 @@
           <h4>Elemente pe Drive neindexate în DB ({{ reconcileReport.untrackedInDrive.length }})</h4>
           <ul v-if="reconcileReport.untrackedInDrive.length > 0" class="rec-list">
             <li v-for="u in reconcileReport.untrackedInDrive" :key="u.driveId">
-              [{{ u.type }}] {{ u.parentPath }}/{{ u.name }}
+              [{{ u.type }}] {{ u.fullPath || (u.parentPath === '/' ? '/' + u.name : u.parentPath + '/' + u.name) }}
             </li>
           </ul>
           <p v-else class="text-muted small-note">Nu există fișiere neindexate în folderele monitorizate.</p>
         </div>
+      </div>
+
+      <div v-if="reconcileReport.ignoredIntegrations?.length > 0" class="ignored-strip">
+        <strong>Integrări automate (ignorate intenționat):</strong>
+        <span v-for="ig in reconcileReport.ignoredIntegrations" :key="ig.driveId" class="ig-chip">
+          <code>{{ ig.fullPath }}</code> — {{ ig.reason }}
+        </span>
       </div>
     </div>
   </AppShell>
@@ -255,6 +262,20 @@ onMounted(loadHealth);
 .reconcile-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 12px; }
 .reconcile-cols h4 { font-size: 0.85rem; margin-bottom: 8px; }
 .rec-list { padding-left: 18px; font-size: 0.78rem; color: var(--text-secondary); max-height: 220px; overflow-y: auto; }
+.ignored-strip {
+  margin-top: 14px;
+  padding: 10px 12px;
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xs);
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ig-chip { color: var(--text-muted); }
 .small-note { font-size: 0.78rem; }
 .text-muted { color: var(--text-muted); }
 

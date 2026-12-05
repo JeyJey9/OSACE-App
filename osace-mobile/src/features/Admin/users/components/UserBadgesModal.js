@@ -5,6 +5,7 @@ import api from '../../../../services/api';
 import { useThemeColor } from '../../../../constants/useThemeColor';
 import { useTranslation } from '../../../../i18n/LanguageContext';
 import { getDefaultAcademicYear } from '../../../../constants/periodFilters';
+import KeyboardAwareView from '../../../../components/layout/KeyboardAwareView';
 
 export default function UserBadgesModal({ isVisible, onClose, userId, userName }) {
   const { colors, isDark } = useThemeColor();
@@ -242,7 +243,7 @@ export default function UserBadgesModal({ isVisible, onClose, userId, userName }
 
   return (
     <Modal visible={isVisible} animationType="slide" transparent={true} onRequestClose={onClose}>
-      <View style={styles.overlay}>
+      <KeyboardAwareView isModal style={styles.overlay}>
         <View style={styles.modalContent}>
           <View style={styles.header}>
             <Text style={styles.title}>{t('admin.users.badgesModal.modalTitle', { name: userName })}</Text>
@@ -307,7 +308,7 @@ export default function UserBadgesModal({ isVisible, onClose, userId, userName }
             </>
           )}
         </View>
-      </View>
+      </KeyboardAwareView>
     </Modal>
   );
 }

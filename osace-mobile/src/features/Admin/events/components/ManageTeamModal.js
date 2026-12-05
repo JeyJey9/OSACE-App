@@ -13,6 +13,7 @@ import {
 import Ionicons from '@expo/vector-icons/Ionicons';
 import api from '../../../../services/api';
 import { useThemeColor } from '../../../../constants/useThemeColor';
+import KeyboardAwareView from '../../../../components/layout/KeyboardAwareView';
 
 export default function ManageTeamModal({ isVisible, onClose, eventId, eventTitle }) {
   const [team, setTeam] = useState([]);
@@ -108,7 +109,7 @@ export default function ManageTeamModal({ isVisible, onClose, eventId, eventTitl
 
   return (
     <Modal visible={isVisible} animationType="slide" transparent={true} onRequestClose={onClose}>
-      <View style={styles.modalOverlay}>
+      <KeyboardAwareView isModal style={styles.modalOverlay}>
         <View style={styles.modalContent}>
           <View style={styles.header}>
             <View style={{ flex: 1, marginRight: 10 }}>
@@ -173,6 +174,7 @@ export default function ManageTeamModal({ isVisible, onClose, eventId, eventTitl
               <FlatList
                 data={filteredAvailableUsers}
                 keyExtractor={(item) => item.id.toString()}
+                keyboardShouldPersistTaps="handled"
                 renderItem={({ item }) => (
                   <View style={styles.userRow}>
                     <View style={{ flex: 1, marginRight: 10 }}>
@@ -197,7 +199,7 @@ export default function ManageTeamModal({ isVisible, onClose, eventId, eventTitl
             </View>
           )}
         </View>
-      </View>
+      </KeyboardAwareView>
     </Modal>
   );
 }

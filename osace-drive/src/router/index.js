@@ -9,8 +9,16 @@ import AdminPermissionsView from '../views/AdminPermissionsView.vue';
 import AdminErrorsView from '../views/AdminErrorsView.vue';
 import AdminHealthView from '../views/AdminHealthView.vue';
 import AdminStorageView from '../views/AdminStorageView.vue';
+import AdminActivityView from '../views/AdminActivityView.vue';
+import PublicShareView from '../views/PublicShareView.vue';
 
 const routes = [
+  {
+    path: '/share/:token',
+    name: 'public-share',
+    component: PublicShareView,
+    meta: { public: true },
+  },
   {
     path: '/login',
     name: 'login',
@@ -66,6 +74,12 @@ const routes = [
     meta: { requiresAuth: true, requiresAdmin: true },
   },
   {
+    path: '/admin/activity',
+    name: 'admin-activity',
+    component: AdminActivityView,
+    meta: { requiresAuth: true, requiresAdmin: true },
+  },
+  {
     path: '/:pathMatch(.*)*',
     redirect: '/',
   },
@@ -79,6 +93,10 @@ const router = createRouter({
 router.beforeEach(async (to, from, next) => {
   const token = localStorage.getItem('userToken');
   const { user, isAdmin, isManager, fetchMe } = useAuth();
+
+  if (to.meta.public) {
+    return next();
+  }
 
   if (to.meta.requiresAuth && !token) {
     return next({ name: 'login' });

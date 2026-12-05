@@ -1,5 +1,29 @@
 <template>
-  <div class="folder-card" :class="'category-' + (folder.category || 'general')" @click="$emit('open', folder)">
+  <div
+    class="folder-card"
+    :class="[
+      'category-' + (folder.category || 'general'),
+      {
+        'is-draggable': draggable,
+        'is-dragging': isDragging,
+        'is-drag-over': isDragOver,
+        'is-file-drop-target': isFileDropTarget,
+      }
+    ]"
+    :draggable="draggable"
+    @click="$emit('open', folder)"
+  >
+    <span v-if="draggable" class="drag-grip" title="Trage pentru a reordona" aria-hidden="true">
+      <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor">
+        <circle cx="5" cy="3.5" r="1.3" />
+        <circle cx="11" cy="3.5" r="1.3" />
+        <circle cx="5" cy="8" r="1.3" />
+        <circle cx="11" cy="8" r="1.3" />
+        <circle cx="5" cy="12.5" r="1.3" />
+        <circle cx="11" cy="12.5" r="1.3" />
+      </svg>
+    </span>
+
     <div class="folder-icon-box">
       <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" class="folder-svg">
         <path d="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 12H4V8h16v10z"/>
@@ -31,9 +55,7 @@
       </div>
 
       <div class="folder-sub-row">
-        <span class="folder-count">
-          {{ folder.documents_count || 0 }} {{ (folder.documents_count === 1) ? 'fișier' : 'fișiere' }}
-        </span>
+        <span class="folder-count">{{ itemsSummary }}</span>
         <span v-if="folder.department_id" class="badge badge-department">{{ folder.department_id }}</span>
         <span v-else-if="folder.category && folder.category !== 'general'" :class="['badge', `badge-${folder.category}`]">
           {{ formatCategory(folder.category) }}
@@ -68,12 +90,44 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  draggable: {
+    type: Boolean,
+    default: false,
+  },
+  isDragging: {
+    type: Boolean,
+    default: false,
+  },
+  isDragOver: {
+    type: Boolean,
+    default: false,
+  },
+  isFileDropTarget: {
+    type: Boolean,
+    default: false,
+  },
 });
 
 defineEmits(['open', 'edit']);
 
 const effectiveAccessMode = computed(() => {
   return props.folder?.effective_access_mode || props.folder?.access_mode || 'verified_members';
+});
+
+const itemsSummary = computed(() => {
+  const sub = Number(props.folder?.subfolders_count) || 0;
+  const docs = Number(props.folder?.documents_count) || 0;
+
+  if (sub > 0 && docs > 0) {
+    return `${sub} ${sub === 1 ? 'folder' : 'foldere'} • ${docs} ${docs === 1 ? 'fișier' : 'fișiere'}`;
+  }
+  if (sub > 0) {
+    return `${sub} ${sub === 1 ? 'folder' : 'foldere'}`;
+  }
+  if (docs > 0) {
+    return `${docs} ${docs === 1 ? 'fișier' : 'fișiere'}`;
+  }
+  return 'Gol';
 });
 
 function formatCategory(cat) {
@@ -92,9 +146,9 @@ function formatCategory(cat) {
 <style scoped>
 .folder-card {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
-  padding: 12px 14px;
+  padding: 13px 14px;
   background: var(--bg-surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
@@ -109,6 +163,47 @@ function formatCategory(cat) {
   transform: translateY(-1px);
 }
 
+.folder-card.is-draggable {
+  cursor: grab;
+}
+
+.folder-card.is-dragging {
+  opacity: 0.42;
+  transform: scale(0.98);
+  border-style: dashed;
+  border-color: var(--primary);
+  cursor: grabbing;
+}
+
+.folder-card.is-drag-over,
+.folder-card.is-file-drop-target {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.28);
+  background: rgba(59, 130, 246, 0.12);
+}
+
+.folder-card.is-file-drop-target {
+  transform: scale(1.015);
+}
+
+.drag-grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  opacity: 0.28;
+  flex-shrink: 0;
+  margin-left: -4px;
+  margin-right: -4px;
+  margin-top: 10px;
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
+
+.folder-card:hover .drag-grip {
+  opacity: 0.85;
+  color: var(--text-secondary);
+}
+
 .folder-icon-box {
   width: 36px;
   height: 36px;
@@ -119,6 +214,7 @@ function formatCategory(cat) {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-xs);
   flex-shrink: 0;
+  margin-top: 1px;
 }
 
 .folder-svg {
@@ -139,18 +235,24 @@ function formatCategory(cat) {
 
 .folder-title-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
-  margin-bottom: 2px;
+  margin-bottom: 5px;
 }
 
 .folder-name {
-  font-size: 0.8125rem;
+  font-size: 0.84rem;
   font-weight: 600;
   color: var(--text-primary);
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.3;
+  flex: 1;
+  min-width: 0;
 }
 
 .access-chip {
@@ -161,6 +263,7 @@ function formatCategory(cat) {
   height: 17px;
   border-radius: 3px;
   flex-shrink: 0;
+  margin-top: 1px;
 }
 
 .access-restricted {
@@ -178,8 +281,19 @@ function formatCategory(cat) {
 .folder-sub-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  font-size: 0.6875rem;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.7rem;
   color: var(--text-muted);
+}
+
+.edit-folder-btn {
+  flex-shrink: 0;
+  opacity: 0.65;
+  transition: opacity 0.15s ease;
+}
+
+.folder-card:hover .edit-folder-btn {
+  opacity: 1;
 }
 </style>

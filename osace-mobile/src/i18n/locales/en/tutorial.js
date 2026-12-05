@@ -25,7 +25,7 @@ export default {
     },
     tab_bar: {
       title: 'Navigation Bar',
-      text: 'The bottom bar holds your main tabs: Feed, Events, My Events, and History.',
+      text: 'The bottom bar holds your main tabs: Feed, Events, and History.',
       primary: 'Next',
     },
     tab_swipe: {

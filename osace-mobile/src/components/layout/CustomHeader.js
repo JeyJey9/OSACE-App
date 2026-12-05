@@ -243,8 +243,8 @@ export default function CustomHeader({
               <TouchableOpacity
                 onPress={handleSendFeedback}
                 style={[styles.feedbackBtn, {
-                  backgroundColor: isDark ? 'rgba(59, 130, 246, 0.15)' : 'rgba(21, 102, 185, 0.1)',
-                  borderColor: isDark ? 'rgba(59, 130, 246, 0.3)' : 'rgba(21, 102, 185, 0.25)',
+                  backgroundColor: isDark ? `${colors.primary}26` : `${colors.primary}1A`,
+                  borderColor: isDark ? `${colors.primary}4D` : `${colors.primary}40`,
                 }]}
                 activeOpacity={0.7}
               >
@@ -316,8 +316,8 @@ export default function CustomHeader({
                 }}
                 onPress={() => navigation.navigate('ScanScreen', {})}
                 style={[styles.iconButton, {
-                  backgroundColor: isDark ? 'rgba(59, 130, 246, 0.15)' : 'rgba(59, 130, 246, 0.1)',
-                  borderColor: isDark ? 'rgba(59, 130, 246, 0.3)' : 'rgba(59, 130, 246, 0.2)',
+                  backgroundColor: isDark ? `${colors.primary}26` : `${colors.primary}1A`,
+                  borderColor: isDark ? `${colors.primary}4D` : `${colors.primary}33`,
                   marginRight: 6,
                 }]}
                 activeOpacity={0.7}

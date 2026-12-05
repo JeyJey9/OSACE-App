@@ -5,6 +5,7 @@ import { PieChart } from 'react-native-chart-kit';
 import api from '../../../../services/api';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import ScreenContainer from '../../../../components/layout/ScreenContainer';
+import KeyboardAwareView from '../../../../components/layout/KeyboardAwareView';
 import { useThemeColor } from '../../../../constants/useThemeColor';
 import { useTranslation } from '../../../../i18n/LanguageContext';
 import { useAuth } from '../../../Auth/AuthContext';
@@ -395,7 +396,7 @@ export default function UserDetailsScreen() {
 
       {/* ── #2: Add Hours Modal ── */}
       <Modal visible={addHoursVisible} animationType="slide" transparent onRequestClose={() => setAddHoursVisible(false)}>
-        <View style={localStyles.modalOverlay}>
+        <KeyboardAwareView isModal style={localStyles.modalOverlay}>
           <View style={[localStyles.modalBox, { backgroundColor: colors.card }]}>
             <View style={localStyles.modalHeader}>
               <Text style={[localStyles.modalTitle, { color: colors.textPrimary }]}>{t('admin.users.details.addHoursModalTitle', { name: userName })}</Text>
@@ -448,7 +449,7 @@ export default function UserDetailsScreen() {
               {submittingHours ? <ActivityIndicator color="#fff" /> : <Text style={localStyles.submitBtnText}>{t('admin.users.details.submitHoursBtn')}</Text>}
             </TouchableOpacity>
           </View>
-        </View>
+        </KeyboardAwareView>
       </Modal>
     </ScreenContainer>
   );

@@ -9,8 +9,6 @@ import {
   Switch,
   ActivityIndicator,
   Alert,
-  KeyboardAvoidingView,
-  Platform,
 } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Toast from 'react-native-toast-message';
@@ -21,6 +19,7 @@ import api from '../../../services/api';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import { useTranslation } from '../../../i18n/LanguageContext';
 import ScreenContainer from '../../../components/layout/ScreenContainer';
+import { KeyboardAwareScrollView } from '../../../components/layout/KeyboardAwareView';
 
 export default function PollFormScreen() {
   const navigation = useNavigation();
@@ -150,16 +149,11 @@ export default function PollFormScreen() {
   );
 
   return (
-    <ScreenContainer scrollable={false}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={{ flex: 1 }}
+    <ScreenContainer scrollable={false} keyboardAvoiding={false}>
+      <KeyboardAwareScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
       >
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-        >
           <View style={styles.card}>
             <Text style={styles.label}>{t('polls.admin.questionLabel')}</Text>
             <TextInput
@@ -290,8 +284,7 @@ export default function PollFormScreen() {
               </Text>
             )}
           </TouchableOpacity>
-        </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAwareScrollView>
 
       <DateTimePickerModal
         isVisible={pickerVisible}

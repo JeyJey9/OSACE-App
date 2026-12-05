@@ -12,9 +12,12 @@
         :stats="sharedState.stats"
         :drive-health="sharedState.driveHealth"
         :unresolved-errors-count="sharedState.unresolvedErrorsCount"
+        :active-root-folder-id="activeRootFolderId"
         :is-open="isSidebarOpen"
         @close="isSidebarOpen = false"
         @navigate="$emit('navigate', $event)"
+        @reorder="handleSidebarReorder"
+        @drop-documents="$emit('drop-documents', $event)"
       />
 
       <main class="main-content">
@@ -28,6 +31,7 @@
 import { ref, reactive, onMounted } from 'vue';
 import api from '../services/api';
 import { useAuth } from '../stores/auth';
+import { showToast } from '../stores/toast';
 import Navbar from './Navbar.vue';
 import Sidebar from './Sidebar.vue';
 
@@ -39,10 +43,35 @@ const sharedState = reactive({
   loadedAt: 0,
 });
 
-defineEmits(['search', 'navigate']);
+defineProps({
+  activeRootFolderId: {
+    type: Number,
+    default: null,
+  },
+});
+
+const emit = defineEmits(['search', 'navigate', 'folders-reordered', 'drop-documents']);
 
 const isSidebarOpen = ref(false);
 const { isAdmin, isManager, fetchMe } = useAuth();
+
+async function handleSidebarReorder({ orderedIds, nextFolders, rollbackFolders }) {
+  sharedState.topFolders = nextFolders;
+  emit('folders-reordered', nextFolders);
+
+  try {
+    const res = await api.put('/archive/folders/reorder', { parentId: null, orderedIds });
+    if (Array.isArray(res.data?.folders)) {
+      sharedState.topFolders = res.data.folders;
+      emit('folders-reordered', res.data.folders);
+    }
+    showToast('Ordinea directoarelor a fost salvată.', 'success');
+  } catch (err) {
+    sharedState.topFolders = rollbackFolders;
+    emit('folders-reordered', rollbackFolders);
+    showToast(err.response?.data?.error || 'Nu s-a putut salva ordinea directoarelor.', 'error');
+  }
+}
 
 async function refreshShellData(force = false) {
   if (!force && sharedState.loadedAt && Date.now() - sharedState.loadedAt < 30000) {

@@ -11,7 +11,7 @@ export default {
     home: 'Acasă',
     profile: 'Profilul Meu',
     editProfile: 'Setări Cont',
-    dataExport: 'Export Date Personale',
+    dataExport: 'Generare Adeverință',
     notificationPreferences: 'Preferințe Notificări',
     blockedUsers: 'Utilizatori Blocați',
     leaderboard: 'Clasament',

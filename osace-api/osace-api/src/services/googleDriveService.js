@@ -19,6 +19,58 @@ function escapeDriveQuery(val) {
 }
 
 /**
+ * Inițiază o sesiune Google Drive Resumable Upload pentru transfer direct din browser (fără a expune token-ul OAuth2).
+ */
+async function createResumableUploadSession({ name, mimeType, size, parentFolderId, description, properties, origin }) {
+  const oauth2Client = getOAuth2Client();
+  if (!oauth2Client) {
+    throw new Error('Clientul OAuth2 nu este initializat.');
+  }
+
+  const tokenRes = await oauth2Client.getAccessToken();
+  const accessToken = (tokenRes && typeof tokenRes === 'object' && tokenRes.token) ? tokenRes.token : tokenRes;
+
+  const config = getDriveConfig();
+  const targetParent = parentFolderId || config.rootFolderId;
+
+  const fileMetadata = {
+    name,
+    parents: targetParent ? [targetParent] : undefined,
+    description: description || undefined,
+    properties: properties || undefined,
+  };
+
+  const initUrl =
+    'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true&fields=id,name,mimeType,size,md5Checksum,webViewLink,webContentLink,createdTime,modifiedTime,parents';
+
+  const headers = {
+    Authorization: `Bearer ${accessToken}`,
+    'Content-Type': 'application/json; charset=UTF-8',
+    'X-Upload-Content-Type': mimeType || 'application/octet-stream',
+    'X-Upload-Content-Length': String(size),
+  };
+
+  if (origin) {
+    headers.Origin = origin;
+  }
+
+  const initRes = await axios.post(initUrl, fileMetadata, {
+    headers,
+    timeout: 60000,
+  });
+
+  const uploadUrl = initRes.headers.location;
+  if (!uploadUrl) {
+    throw new Error('Google Drive API nu a returnat URL-ul de sesiune resumable (Location header lipseste).');
+  }
+
+  return {
+    uploadUrl,
+    targetParent,
+  };
+}
+
+/**
  * Incarca un fisier mare in Google Drive folosind protocolul Resumable Upload
  * Recomandat si necesar pentru fisiere > 5MB pentru a evita "socket hang up"
  */
@@ -384,13 +436,112 @@ async function untrashFile(fileId) {
   return response.data;
 }
 
+const THUMBNAIL_CACHE_MAX = 250;
+const THUMBNAIL_CACHE_TTL_MS = 10 * 60 * 1000;
+const thumbnailCache = new Map();
+
+/**
+ * Obține thumbnail-ul generat de Google Drive (sau fallback pentru imagini <= 5MB) cu cache LRU în memorie.
+ * @param {string} fileId
+ * @returns {Promise<{buffer: Buffer, contentType: string}|null>}
+ */
+async function getFileThumbnail(fileId) {
+  if (!fileId) return null;
+
+  const cached = thumbnailCache.get(fileId);
+  if (cached && cached.expiresAt > Date.now()) {
+    thumbnailCache.delete(fileId);
+    thumbnailCache.set(fileId, cached);
+    return cached.value;
+  }
+  if (cached) {
+    thumbnailCache.delete(fileId);
+  }
+
+  const drive = ensureDrive();
+  const metaRes = await drive.files.get({
+    fileId,
+    fields: 'thumbnailLink, mimeType, size',
+    supportsAllDrives: true,
+  });
+
+  const { thumbnailLink, mimeType, size } = metaRes.data || {};
+  let result = null;
+
+  if (thumbnailLink) {
+    const thumbUrl = thumbnailLink.replace(/=s\d+$/, '=s480');
+    const oauth2Client = getOAuth2Client();
+    let accessToken = null;
+    if (oauth2Client) {
+      const tokenRes = await oauth2Client.getAccessToken();
+      accessToken = (tokenRes && typeof tokenRes === 'object' && tokenRes.token) ? tokenRes.token : tokenRes;
+    }
+
+    try {
+      const res = await axios.get(thumbUrl, {
+        responseType: 'arraybuffer',
+        timeout: 10000,
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+      });
+      result = {
+        buffer: Buffer.from(res.data),
+        contentType: res.headers['content-type'] || 'image/jpeg',
+      };
+    } catch (_) {
+      // Signed lh3.googleusercontent.com URLs sometimes reject Authorization headers; retry without it
+      try {
+        const resNoAuth = await axios.get(thumbUrl, {
+          responseType: 'arraybuffer',
+          timeout: 10000,
+        });
+        result = {
+          buffer: Buffer.from(resNoAuth.data),
+          contentType: resNoAuth.headers['content-type'] || 'image/jpeg',
+        };
+      } catch (err2) {
+        result = null;
+      }
+    }
+  }
+
+  if (!result && mimeType && mimeType.startsWith('image/') && Number(size || 0) <= 5 * 1024 * 1024) {
+    try {
+      const mediaRes = await drive.files.get(
+        { fileId, alt: 'media', supportsAllDrives: true },
+        { responseType: 'arraybuffer', timeout: 15000 }
+      );
+      result = {
+        buffer: Buffer.from(mediaRes.data),
+        contentType: mimeType || 'image/jpeg',
+      };
+    } catch (_) {
+      result = null;
+    }
+  }
+
+  if (result) {
+    if (thumbnailCache.size >= THUMBNAIL_CACHE_MAX) {
+      const oldestKey = thumbnailCache.keys().next().value;
+      if (oldestKey) thumbnailCache.delete(oldestKey);
+    }
+    thumbnailCache.set(fileId, {
+      value: result,
+      expiresAt: Date.now() + THUMBNAIL_CACHE_TTL_MS,
+    });
+  }
+
+  return result;
+}
+
 module.exports = {
+  createResumableUploadSession,
   createFolder,
   findFolder,
   ensureFolderPath,
   uploadFile,
   getFileMetadata,
   downloadFileStream,
+  getFileThumbnail,
   deleteFile,
   moveFile,
   listFolder,

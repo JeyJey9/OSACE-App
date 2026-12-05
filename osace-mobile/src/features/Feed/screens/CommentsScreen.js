@@ -9,11 +9,11 @@ import {
   ActivityIndicator,
   Alert,
   Image,
-  KeyboardAvoidingView,
-  Platform,
   Modal,
   Pressable,
+  Platform,
 } from 'react-native';
+import KeyboardAwareView from '../../../components/layout/KeyboardAwareView';
 import { useRoute, useFocusEffect, useNavigation } from '@react-navigation/native';
 import api from '../../../services/api';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -217,11 +217,7 @@ export default function CommentsScreen() {
 
   return (
     <View style={styles.mainContainer}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-        style={{ flex: 1 }}
-        keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 0}
-      >
+      <KeyboardAwareView style={{ flex: 1 }}>
         <FlatList
           ref={flatListRef}
           data={comments}
@@ -276,7 +272,7 @@ export default function CommentsScreen() {
             </TouchableOpacity>
           </View>
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardAwareView>
 
       {/* ── Action Menu Modal ── */}
       <Modal

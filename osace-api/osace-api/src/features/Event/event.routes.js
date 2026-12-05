@@ -17,6 +17,7 @@ const {
 // Importăm interogările SQL din fișierul helper
 const {
   HOME_EVENTS_QUERY,
+  HOME_EVENTS_ALL_QUERY,
   PARTICIPANTS_QUERY,
   ATTENDEES_QUERY,
   EVENT_DETAILS_QUERY,
@@ -141,8 +142,10 @@ module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
   // GET / (Lista evenimentelor pentru HomeScreen)
   router.get('/', verifyToken, async (req, res) => {
     const userId = req.user.userId;
+    const includeRegistered = req.query.include_registered === '1' || req.query.include_registered === 'true';
     try {
-      const result = await pool.query(HOME_EVENTS_QUERY, [userId]);
+      const query = includeRegistered ? HOME_EVENTS_ALL_QUERY : HOME_EVENTS_QUERY;
+      const result = await pool.query(query, [userId]);
       res.json(result.rows);
     } catch (error) {
       console.error('Eroare la listarea evenimentelor:', error);

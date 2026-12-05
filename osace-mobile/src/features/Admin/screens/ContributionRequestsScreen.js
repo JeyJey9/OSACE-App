@@ -10,7 +10,7 @@ import ScreenContainer from '../../../components/layout/ScreenContainer';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import { useTranslation } from '../../../i18n/LanguageContext';
 
-export default function ContributionRequestsScreen() {
+export default function ContributionRequestsScreen({ embedded = false } = {}) {
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
   const { colors, isDark } = useThemeColor();
@@ -18,6 +18,7 @@ export default function ContributionRequestsScreen() {
   const navigation = useNavigation();
 
   useLayoutEffect(() => {
+    if (embedded) return;
     navigation.setOptions({
       headerLeft: () => (
         <TouchableOpacity
@@ -29,7 +30,7 @@ export default function ContributionRequestsScreen() {
         </TouchableOpacity>
       ),
     });
-  }, [navigation, colors.textPrimary]);
+  }, [navigation, colors.textPrimary, embedded]);
 
   const fetchRequests = async () => {
     setLoading(true);

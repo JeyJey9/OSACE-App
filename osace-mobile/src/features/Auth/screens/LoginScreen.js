@@ -7,10 +7,8 @@ import {
   TouchableOpacity,
   Image,
   ActivityIndicator,
-  KeyboardAvoidingView,
-  ScrollView,
-  Platform,
 } from 'react-native';
+import { KeyboardAwareScrollView } from '../../../components/layout/KeyboardAwareView';
 import { useNavigation } from '@react-navigation/native';
 import { useAuth } from '../AuthContext';
 import api from '../../../services/api';
@@ -89,15 +87,11 @@ export default function LoginScreen() {
       <View style={styles.blobTopRight} />
       <View style={styles.blobBottomLeft} />
 
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={{ flex: 1 }}
+      <KeyboardAwareScrollView
+        isModal
+        contentContainerStyle={styles.scroll}
+        showsVerticalScrollIndicator={false}
       >
-        <ScrollView
-          contentContainerStyle={styles.scroll}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
           {/* Top-right RO/EN Language Selector */}
           <View style={styles.langRow}>
             <View style={styles.langPillGroup}>
@@ -259,8 +253,7 @@ export default function LoginScreen() {
               <Text style={styles.legalLink} onPress={() => Linking.openURL('https://osace.ro/app#account-deletion')}>{t('auth.login.deleteAccountLink')}</Text>
             </Text>
           </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
+      </KeyboardAwareScrollView>
     </View>
   );
 }

@@ -13,6 +13,7 @@ const { logAction } = require('../../utils/auditLog');
 const ALLOWED_GLOBAL_PERMISSIONS = [
   { key: 'CAN_VIEW_ARCHIVE', group: 'Arhivă & Drive', label: 'Vizualizare Arhivă' },
   { key: 'CAN_UPLOAD_ARCHIVE', group: 'Arhivă & Drive', label: 'Încărcare Arhivă' },
+  { key: 'CAN_UPLOAD_LARGE_ARCHIVE', group: 'Arhivă & Drive', label: 'Upload Fișiere Mari (Media, >150 MB)' },
   { key: 'CAN_DELETE_ARCHIVE', group: 'Arhivă & Drive', label: 'Ștergere Arhivă' },
   { key: 'CAN_MANAGE_ARCHIVE', group: 'Arhivă & Drive', label: 'Administrare Completă Arhivă' },
   { key: 'CAN_CREATE_EVENTS', group: 'Aplicație Mobilă', label: 'Creare Evenimente' },
@@ -378,8 +379,13 @@ module.exports = (pool, verifyToken, verifyAdmin) => {
       const dbFolderIds = new Set(foldersRes.rows.map((f) => f.drive_folder_id));
       const dbDocIds = new Set(docsRes.rows.map((d) => d.drive_file_id));
 
+      const IGNORED_INTEGRATION_FOLDERS = new Map([
+        ['04_Instagram_Media', 'Instagram Sync (automat)'],
+      ]);
+
       const driveItemsSeen = new Set();
       const untrackedInDrive = [];
+      const ignoredIntegrations = [];
       const driveScanQueue = [
         { driveId: config.rootFolderId, path: '/' },
         ...foldersRes.rows.map((f) => ({ driveId: f.drive_folder_id, path: f.logical_path })),
@@ -404,14 +410,26 @@ module.exports = (pool, verifyToken, verifyAdmin) => {
             for (const item of files) {
               driveItemsSeen.add(item.id);
               const isFolder = item.mimeType === 'application/vnd.google-apps.folder';
+              const fullPath = target.path === '/' ? `/${item.name}` : `${target.path}/${item.name}`;
+
               if (isFolder && !dbFolderIds.has(item.id)) {
-                untrackedInDrive.push({
-                  driveId: item.id,
-                  name: item.name,
-                  type: 'folder',
-                  parentPath: target.path,
-                  webViewLink: item.webViewLink || null,
-                });
+                if (target.path === '/' && IGNORED_INTEGRATION_FOLDERS.has(item.name)) {
+                  ignoredIntegrations.push({
+                    driveId: item.id,
+                    name: item.name,
+                    fullPath,
+                    reason: IGNORED_INTEGRATION_FOLDERS.get(item.name),
+                  });
+                } else {
+                  untrackedInDrive.push({
+                    driveId: item.id,
+                    name: item.name,
+                    type: 'folder',
+                    parentPath: target.path,
+                    fullPath,
+                    webViewLink: item.webViewLink || null,
+                  });
+                }
               } else if (!isFolder && !dbDocIds.has(item.id)) {
                 untrackedInDrive.push({
                   driveId: item.id,
@@ -420,6 +438,7 @@ module.exports = (pool, verifyToken, verifyAdmin) => {
                   mimeType: item.mimeType,
                   sizeBytes: item.size ? parseInt(item.size, 10) : 0,
                   parentPath: target.path,
+                  fullPath,
                   webViewLink: item.webViewLink || null,
                 });
               }
@@ -454,6 +473,7 @@ module.exports = (pool, verifyToken, verifyAdmin) => {
         folderScanErrors,
         missingInDrive,
         untrackedInDrive: untrackedInDrive.slice(0, 200),
+        ignoredIntegrations,
       });
     } catch (err) {
       console.error('[AdminOps] Error in /drive/reconcile:', err);
@@ -632,6 +652,128 @@ module.exports = (pool, verifyToken, verifyAdmin) => {
     } catch (err) {
       console.error('[AdminOps] Error revoking all folder perms:', err);
       return res.status(500).json({ error: 'Eroare la revocarea permisiunilor.' });
+    }
+  });
+
+  // =========================================================================
+  // 7. FLUX VIZUAL ACTIVITATE LIVE VPS (Admin Only)
+  // GET /api/admin/ops/activity-stream
+  // DELETE /api/admin/ops/activity-stream/cleanup
+  // =========================================================================
+  router.get('/activity-stream', [verifyToken, verifyAdmin], async (req, res) => {
+    try {
+      const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+      const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 100);
+      const offset = (page - 1) * limit;
+      const { category, status = 'all', search, from, to } = req.query;
+
+      const where = [];
+      const params = [];
+
+      if (category && category !== 'all') {
+        params.push(String(category).trim());
+        where.push(`v.category = $${params.length}`);
+      }
+      if (status === 'success') {
+        where.push(`v.status_code < 400`);
+      } else if (status === 'failed') {
+        where.push(`v.status_code >= 400`);
+      }
+      if (from) {
+        params.push(from);
+        where.push(`v.created_at >= $${params.length}::timestamptz`);
+      }
+      if (to) {
+        params.push(to);
+        where.push(`v.created_at <= $${params.length}::timestamptz`);
+      }
+      if (search && String(search).trim()) {
+        params.push(`%${escapeLikePattern(String(search).trim())}%`);
+        const idx = params.length;
+        where.push(`(
+          v.summary ILIKE $${idx} ESCAPE '\\' OR
+          v.action ILIKE $${idx} ESCAPE '\\' OR
+          v.path ILIKE $${idx} ESCAPE '\\' OR
+          COALESCE(v.actor_label, '') ILIKE $${idx} ESCAPE '\\' OR
+          COALESCE(u.display_name, '') ILIKE $${idx} ESCAPE '\\' OR
+          COALESCE(u.email, '') ILIKE $${idx} ESCAPE '\\' OR
+          COALESCE(v.ip_address, '') ILIKE $${idx} ESCAPE '\\'
+        )`);
+      }
+
+      const whereSQL = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
+      const dataParams = [...params, limit, offset];
+
+      const [logsRes, countRes, kpiRes, byCatRes] = await Promise.all([
+        pool.query(
+          `SELECT v.*, u.display_name AS user_name, u.email AS user_email, u.role AS user_role
+           FROM vps_activity_log v
+           LEFT JOIN users u ON v.user_id = u.id
+           ${whereSQL}
+           ORDER BY v.created_at DESC
+           LIMIT $${dataParams.length - 1} OFFSET $${dataParams.length}`,
+          dataParams
+        ),
+        pool.query(
+          `SELECT COUNT(*)::int
+           FROM vps_activity_log v
+           LEFT JOIN users u ON v.user_id = u.id
+           ${whereSQL}`,
+          params
+        ),
+        pool.query(`
+          SELECT
+            COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '1 hour')::int AS last_hour,
+            COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '24 hours')::int AS last_24h,
+            COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '24 hours' AND status_code >= 400)::int AS failed_24h,
+            COUNT(DISTINCT user_id) FILTER (WHERE created_at >= NOW() - INTERVAL '24 hours' AND user_id IS NOT NULL)::int AS active_users_24h
+          FROM vps_activity_log
+        `),
+        pool.query(`
+          SELECT category, COUNT(*)::int AS count
+          FROM vps_activity_log
+          WHERE created_at >= NOW() - INTERVAL '24 hours'
+          GROUP BY category
+          ORDER BY count DESC
+        `),
+      ]);
+
+      const total = countRes.rows[0].count;
+      const kpi = kpiRes.rows[0] || { last_hour: 0, last_24h: 0, failed_24h: 0, active_users_24h: 0 };
+
+      return res.json({
+        logs: logsRes.rows,
+        total,
+        page,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+        stats: {
+          lastHour: kpi.last_hour,
+          last24h: kpi.last_24h,
+          failed24h: kpi.failed_24h,
+          activeUsers24h: kpi.active_users_24h,
+          byCategory24h: byCatRes.rows,
+        },
+      });
+    } catch (err) {
+      console.error('[AdminOps] Error fetching vps_activity_log:', err);
+      return res.status(500).json({ error: 'Eroare la preluarea fluxului de activitate VPS.' });
+    }
+  });
+
+  router.delete('/activity-stream/cleanup', [verifyToken, verifyAdmin], async (req, res) => {
+    try {
+      const days = Math.max(parseInt(req.query.days, 10) || 14, 1);
+      const delRes = await pool.query(
+        `DELETE FROM vps_activity_log WHERE created_at < NOW() - ($1::int || ' days')::interval`,
+        [days]
+      );
+      return res.json({
+        message: `Au fost șterse ${delRes.rowCount || 0} înregistrări mai vechi de ${days} zile.`,
+        deletedCount: delRes.rowCount || 0,
+      });
+    } catch (err) {
+      console.error('[AdminOps] Error cleaning activity stream:', err);
+      return res.status(500).json({ error: 'Eroare la curățarea activității.' });
     }
   });
 

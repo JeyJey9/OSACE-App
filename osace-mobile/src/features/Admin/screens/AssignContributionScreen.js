@@ -12,17 +12,17 @@ import {
   SafeAreaView,
   useWindowDimensions,
   Platform,
-  KeyboardAvoidingView
 } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import api from '../../../services/api';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Toast from 'react-native-toast-message';
 import ScreenContainer from '../../../components/layout/ScreenContainer';
+import KeyboardAwareView from '../../../components/layout/KeyboardAwareView';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import { useTranslation } from '../../../i18n/LanguageContext';
 
-export default function AssignContributionScreen() {
+export default function AssignContributionScreen({ embedded = false } = {}) {
   const [users, setUsers] = useState([]);
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -46,6 +46,7 @@ export default function AssignContributionScreen() {
   const isCompact = height < 720;
 
   useLayoutEffect(() => {
+    if (embedded) return;
     navigation.setOptions({
       headerLeft: () => (
         <TouchableOpacity
@@ -57,7 +58,7 @@ export default function AssignContributionScreen() {
         </TouchableOpacity>
       ),
     });
-  }, [navigation, colors.textPrimary]);
+  }, [navigation, colors.textPrimary, embedded]);
 
   const fetchData = async () => {
     setLoading(true);
@@ -190,7 +191,6 @@ export default function AssignContributionScreen() {
 
   return (
     <ScreenContainer scrollable={true} loading={loading}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
         <View style={styles.container}>
           {/* HEADER */}
           <View style={styles.headerInfo}>
@@ -342,7 +342,6 @@ export default function AssignContributionScreen() {
             </TouchableOpacity>
           </View>
         </View>
-      </KeyboardAvoidingView>
 
       {/* ========================================================================= */}
       {/* MODAL DEDICAT SELECTARE VOLUNTARI (FULL-SCREEN, RESPONSIV, SEARCH COMPLET) */}
@@ -354,7 +353,8 @@ export default function AssignContributionScreen() {
         onRequestClose={() => setVolunteerModalVisible(false)}
       >
         <SafeAreaView style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
+          <KeyboardAwareView isModal style={{ flex: 1 }}>
+            <View style={styles.modalContent}>
             {/* MODAL HEADER */}
             <View style={styles.modalHeader}>
               <View style={{ flex: 1, marginRight: 10 }}>
@@ -432,7 +432,8 @@ export default function AssignContributionScreen() {
                 {t('admin.contributions.assign.confirmSelectionBtn', { count: selectedUserIds.length })}
               </Text>
             </TouchableOpacity>
-          </View>
+            </View>
+          </KeyboardAwareView>
         </SafeAreaView>
       </Modal>
 

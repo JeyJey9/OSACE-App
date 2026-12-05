@@ -11,8 +11,9 @@ import { useTranslation } from '../../../i18n/LanguageContext';
 import api from '../../../services/api';
 import Toast from 'react-native-toast-message';
 import { format } from 'date-fns';
+import KeyboardAwareView from '../../../components/layout/KeyboardAwareView';
 
-export default function StudentVerificationRequestsScreen() {
+export default function StudentVerificationRequestsScreen({ embedded = false } = {}) {
   const { colors, isDark } = useThemeColor();
   const { t, dateLocale } = useTranslation();
   const navigation = useNavigation();
@@ -20,6 +21,7 @@ export default function StudentVerificationRequestsScreen() {
   const [requests, setRequests] = useState([]);
 
   useLayoutEffect(() => {
+    if (embedded) return;
     navigation.setOptions({
       headerLeft: () => (
         <TouchableOpacity
@@ -31,7 +33,7 @@ export default function StudentVerificationRequestsScreen() {
         </TouchableOpacity>
       ),
     });
-  }, [navigation, colors.textPrimary]);
+  }, [navigation, colors.textPrimary, embedded]);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
   const [rejectModal, setRejectModal] = useState({ visible: false, id: null });
@@ -172,7 +174,7 @@ export default function StudentVerificationRequestsScreen() {
 
       {/* Reject reason modal */}
       <Modal visible={rejectModal.visible} transparent animationType="slide">
-        <View style={s.modalOverlay}>
+        <KeyboardAwareView isModal style={s.modalOverlay}>
           <View style={s.modalCard}>
             <Text style={s.modalTitle}>{t('admin.verifications.rejectModalTitle')}</Text>
             <Text style={s.modalSub}>{t('admin.verifications.rejectModalSub')}</Text>
@@ -194,7 +196,7 @@ export default function StudentVerificationRequestsScreen() {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAwareView>
       </Modal>
     </View>
   );

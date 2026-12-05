@@ -15,7 +15,8 @@ function getDriveConfig() {
     redirectUri: process.env.GOOGLE_DRIVE_REDIRECT_URI || 'http://localhost:3000/api/auth/google/callback',
     refreshToken: process.env.GOOGLE_DRIVE_REFRESH_TOKEN,
     rootFolderId: process.env.GOOGLE_DRIVE_ROOT_FOLDER_ID,
-    maxUploadMb: parseInt(process.env.GOOGLE_DRIVE_MAX_UPLOAD_MB, 10) || 50,
+    maxUploadMb: parseInt(process.env.GOOGLE_DRIVE_MAX_UPLOAD_MB, 10) || 150,
+    largeMaxUploadMb: parseInt(process.env.GOOGLE_DRIVE_LARGE_MAX_UPLOAD_MB, 10) || 51200,
   };
 }
 

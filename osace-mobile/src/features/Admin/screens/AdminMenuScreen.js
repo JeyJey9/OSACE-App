@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
@@ -7,8 +7,6 @@ import {
   Modal,
   TextInput,
   ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
   Alert,
 } from 'react-native';
@@ -19,6 +17,7 @@ import { useAuth } from '../../Auth/AuthContext';
 import { usePermissions } from '../../Auth/PermissionContext';
 import api from '../../../services/api';
 import ScreenContainer from '../../../components/layout/ScreenContainer';
+import KeyboardAwareView from '../../../components/layout/KeyboardAwareView';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import { useTranslation } from '../../../i18n/LanguageContext';
 import {
@@ -47,7 +46,7 @@ export default function AdminMenuScreen({ navigation }) {
 
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
 
-  const fetchCounts = async () => {
+  const fetchCounts = useCallback(async () => {
     try {
       const response = await api.get('/api/admin/pending-counts');
       if (response && response.data) {
@@ -56,14 +55,14 @@ export default function AdminMenuScreen({ navigation }) {
     } catch (error) {
       console.error('Eroare la preluarea numerelor de cereri pending:', error);
     }
-  };
+  }, []);
 
   useFocusEffect(
-    React.useCallback(() => {
+    useCallback(() => {
       if (user && (user.role === 'admin' || user.role === 'coordonator')) {
         fetchCounts();
       }
-    }, [user])
+    }, [user, fetchCounts])
   );
 
   const openOrgSettingsModal = async () => {
@@ -104,23 +103,6 @@ export default function AdminMenuScreen({ navigation }) {
     }
   };
 
-  const renderMenuItem = (title, iconName, targetScreen, badgeCount = 0, onPressOverride = null) => (
-    <TouchableOpacity
-      style={styles.menuItem}
-      onPress={onPressOverride || (() => navigation.navigate(targetScreen))}
-    >
-      {badgeCount > 0 && (
-        <View style={styles.badge}>
-          <Text style={styles.badgeText}>{badgeCount}</Text>
-        </View>
-      )}
-      <View style={styles.iconContainer}>
-        <Ionicons name={iconName} size={32} color={colors.primary} />
-      </View>
-      <Text style={styles.menuText} numberOfLines={2} textAlign="center">{title}</Text>
-    </TouchableOpacity>
-  );
-
   const isAdmin = user?.role === 'admin';
   const isCoordinator = user?.role === 'coordonator';
 
@@ -132,38 +114,224 @@ export default function AdminMenuScreen({ navigation }) {
     );
   }
 
+  const pendingChips = [];
+  if (isAdmin && counts.studentVerifications > 0) {
+    pendingChips.push({
+      key: 'verifications',
+      label: `${t('admin.menu.pendingStudents')} (${counts.studentVerifications})`,
+      onPress: () => navigation.navigate('ModerationHub', { initialTab: 'verifications', counts }),
+    });
+  }
+  if ((isAdmin || isCoordinator) && counts.hourRequests > 0) {
+    pendingChips.push({
+      key: 'hours',
+      label: `${t('admin.menu.pendingHours')} (${counts.hourRequests})`,
+      onPress: () => navigation.navigate('ModerationHub', { initialTab: 'hours', counts }),
+    });
+  }
+  if (isAdmin && counts.contributionRequests > 0) {
+    pendingChips.push({
+      key: 'contributions',
+      label: `${t('admin.menu.pendingContributions')} (${counts.contributionRequests})`,
+      onPress: () =>
+        navigation.navigate('ContributionsHub', {
+          initialTab: 'requests',
+          pendingCount: counts.contributionRequests,
+        }),
+    });
+  }
+  if ((isAdmin || isCoordinator) && counts.reportedComments > 0) {
+    pendingChips.push({
+      key: 'reports',
+      label: `${t('admin.menu.pendingReports')} (${counts.reportedComments})`,
+      onPress: () => navigation.navigate('ModerationHub', { initialTab: 'reports', counts }),
+    });
+  }
+
+  const moderationTotalBadge =
+    (isAdmin ? counts.studentVerifications || 0 : 0) +
+    (counts.hourRequests || 0) +
+    (counts.reportedComments || 0);
+
+  const sections = [
+    {
+      key: 'operations',
+      title: t('admin.menu.sections.operations'),
+      items: [
+        (isAdmin || isCoordinator || hasManagementAccess) && {
+          key: 'activities',
+          title: t('admin.menu.activities'),
+          icon: 'calendar-outline',
+          color: colors.primary,
+          onPress: () => navigation.navigate('AdminManageEvents'),
+        },
+        isAdmin && {
+          key: 'users',
+          title: t('admin.menu.users'),
+          icon: 'people-circle-outline',
+          color: '#3b82f6',
+          onPress: () => navigation.navigate('AdminUserList'),
+        },
+        (isAdmin || isCoordinator) && {
+          key: 'contributions',
+          title: t('admin.menu.contributionsHub'),
+          subtitle: isAdmin
+            ? t('admin.menu.contributionsHubSubAdmin')
+            : t('admin.menu.contributionsHubSubCoord'),
+          icon: 'star-outline',
+          color: '#f59e0b',
+          badgeCount: isAdmin ? counts.contributionRequests : 0,
+          onPress: () =>
+            navigation.navigate('ContributionsHub', {
+              pendingCount: counts.contributionRequests,
+            }),
+        },
+        (isAdmin || isCoordinator) && {
+          key: 'moderation',
+          title: t('admin.menu.moderationHub'),
+          subtitle: isAdmin
+            ? t('admin.menu.moderationHubSubAdmin')
+            : t('admin.menu.moderationHubSubCoord'),
+          icon: 'shield-checkmark-outline',
+          color: '#ef4444',
+          badgeCount: moderationTotalBadge,
+          onPress: () => navigation.navigate('ModerationHub', { counts }),
+        },
+      ].filter(Boolean),
+    },
+    {
+      key: 'community',
+      title: t('admin.menu.sections.community'),
+      items: [
+        isAdmin && {
+          key: 'communications',
+          title: t('admin.menu.communicationsHub'),
+          subtitle: t('admin.menu.communicationsHubSub'),
+          icon: 'megaphone-outline',
+          color: colors.primary,
+          onPress: () => navigation.navigate('CommunicationsHub'),
+        },
+        (isAdmin || isCoordinator) && {
+          key: 'polls',
+          title: t('admin.menu.polls'),
+          icon: 'bar-chart-outline',
+          color: '#10b981',
+          onPress: () => navigation.navigate('ManagePolls'),
+        },
+        isAdmin && {
+          key: 'badges',
+          title: t('admin.menu.badges'),
+          icon: 'ribbon-outline',
+          color: '#a855f7',
+          onPress: () => navigation.navigate('ManageBadges'),
+        },
+        isAdmin && {
+          key: 'secretSanta',
+          title: t('admin.menu.secretSanta'),
+          icon: 'gift-outline',
+          color: '#e11d48',
+          onPress: () => navigation.navigate('ManageSecretSanta'),
+        },
+      ].filter(Boolean),
+    },
+    {
+      key: 'system',
+      title: t('admin.menu.sections.system'),
+      items: [
+        (isAdmin || isCoordinator) && {
+          key: 'statistics',
+          title: t('admin.menu.statistics'),
+          icon: 'stats-chart-outline',
+          color: '#06b6d4',
+          onPress: () => navigation.navigate('Statistics'),
+        },
+        isAdmin && {
+          key: 'logs',
+          title: t('admin.menu.logs'),
+          icon: 'document-text-outline',
+          color: '#64748b',
+          onPress: () => navigation.navigate('AuditLog'),
+        },
+        isAdmin && {
+          key: 'orgSettings',
+          title: t('admin.menu.orgSettings'),
+          icon: 'business-outline',
+          color: colors.primary,
+          onPress: openOrgSettingsModal,
+        },
+      ].filter(Boolean),
+    },
+  ].filter((section) => section.items.length > 0);
+
   return (
     <ScreenContainer scrollable={true}>
-      <View style={styles.menuList}>
-        {/* --- VIZIBIL PENTRU TOȚI (Admin + Coordonator + Permisiuni) --- */}
-        {(isAdmin || isCoordinator || hasManagementAccess) && (
-          renderMenuItem(t('admin.menu.activities'), 'calendar-outline', 'AdminManageEvents')
-        )}
-        {(isAdmin || isCoordinator) && (
-          <>
-            {renderMenuItem(t('admin.menu.hourRequests'), 'time-outline', 'HourRequests', counts.hourRequests)}
-            {renderMenuItem(t('admin.menu.contributionRequest'), 'star-outline', 'AssignContribution')}
-            {renderMenuItem(t('admin.menu.polls'), 'bar-chart-outline', 'ManagePolls')}
-            {renderMenuItem(t('admin.menu.reports'), 'flag-outline', 'ReportedComments', counts.reportedComments)}
-            {renderMenuItem(t('admin.menu.statistics'), 'stats-chart-outline', 'Statistics')}
-          </>
+      <View style={styles.container}>
+        {pendingChips.length > 0 && (
+          <View style={styles.pendingBanner}>
+            <View style={styles.pendingHeader}>
+              <Ionicons name="alert-circle" size={16} color="#ef4444" />
+              <Text style={styles.pendingTitle}>{t('admin.menu.pendingTitle')}</Text>
+            </View>
+            <View style={styles.pendingChipsRow}>
+              {pendingChips.map((chip) => (
+                <TouchableOpacity
+                  key={chip.key}
+                  style={styles.pendingChip}
+                  onPress={chip.onPress}
+                  activeOpacity={0.75}
+                >
+                  <Text style={styles.pendingChipText}>{chip.label}</Text>
+                  <Ionicons name="chevron-forward" size={13} color={isDark ? '#fca5a5' : '#b91c1c'} />
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
         )}
 
-        {/* --- VIZIBIL DOAR PENTRU ADMIN --- */}
-        {isAdmin && (
-          <>
-            {renderMenuItem(t('admin.menu.contributionApprovals'), 'shield-checkmark-outline', 'ContributionRequests', counts.contributionRequests)}
-            {renderMenuItem(t('admin.menu.manageContributions'), 'list-outline', 'ManageContributions')}
-            {renderMenuItem(t('admin.menu.studentVerifications'), 'card-outline', 'StudentVerificationRequests', counts.studentVerifications)}
-            {renderMenuItem(t('admin.menu.users'), 'people-circle-outline', 'AdminUserList')}
-            {renderMenuItem(t('admin.menu.announcementsBanners'), 'megaphone-outline', 'ManageBanners')}
-            {renderMenuItem(t('admin.menu.secretSanta'), 'gift-outline', 'ManageSecretSanta')}
-            {renderMenuItem(t('admin.menu.notification'), 'notifications-outline', 'SendNotification')}
-            {renderMenuItem(t('admin.menu.badges'), 'ribbon-outline', 'ManageBadges')}
-            {renderMenuItem(t('admin.menu.logs'), 'document-text-outline', 'AuditLog')}
-            {renderMenuItem(t('admin.menu.orgSettings'), 'business-outline', null, 0, openOrgSettingsModal)}
-          </>
-        )}
+        {sections.map((section) => (
+          <View key={section.key} style={styles.sectionBlock}>
+            <Text style={styles.sectionTitle}>{section.title}</Text>
+            <View style={styles.sectionCard}>
+              {section.items.map((item, idx) => (
+                <React.Fragment key={item.key}>
+                  <TouchableOpacity
+                    style={styles.rowButton}
+                    onPress={item.onPress}
+                    activeOpacity={0.7}
+                  >
+                    <View style={[styles.iconBox, { backgroundColor: item.color + '1A' }]}>
+                      <Ionicons name={item.icon} size={20} color={item.color} />
+                    </View>
+                    <View style={styles.rowTextWrap}>
+                      <Text style={styles.rowTitle} numberOfLines={1}>
+                        {item.title}
+                      </Text>
+                      {!!item.subtitle && (
+                        <Text style={styles.rowSubtitle} numberOfLines={1}>
+                          {item.subtitle}
+                        </Text>
+                      )}
+                    </View>
+                    {item.badgeCount > 0 && (
+                      <View style={styles.badge}>
+                        <Text style={styles.badgeText}>
+                          {item.badgeCount > 99 ? '99+' : item.badgeCount}
+                        </Text>
+                      </View>
+                    )}
+                    <Ionicons
+                      name="chevron-forward"
+                      size={17}
+                      color={colors.textSecondary}
+                      style={styles.chevron}
+                    />
+                  </TouchableOpacity>
+                  {idx < section.items.length - 1 && <View style={styles.divider} />}
+                </React.Fragment>
+              ))}
+            </View>
+          </View>
+        ))}
       </View>
 
       <Modal
@@ -172,10 +340,7 @@ export default function AdminMenuScreen({ navigation }) {
         animationType="fade"
         onRequestClose={() => !savingOrgSettings && setOrgModalVisible(false)}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.modalOverlay}
-        >
+        <KeyboardAwareView isModal style={styles.modalOverlay}>
           <Pressable
             style={styles.modalBackdrop}
             onPress={() => !savingOrgSettings && setOrgModalVisible(false)}
@@ -229,7 +394,11 @@ export default function AdminMenuScreen({ navigation }) {
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  style={[styles.modalBtn, styles.modalSaveBtn, (loadingOrgSettings || savingOrgSettings) && { opacity: 0.6 }]}
+                  style={[
+                    styles.modalBtn,
+                    styles.modalSaveBtn,
+                    (loadingOrgSettings || savingOrgSettings) && { opacity: 0.6 },
+                  ]}
                   onPress={handleSaveOrgSettings}
                   disabled={loadingOrgSettings || savingOrgSettings}
                 >
@@ -242,7 +411,7 @@ export default function AdminMenuScreen({ navigation }) {
               </View>
             </Pressable>
           </Pressable>
-        </KeyboardAvoidingView>
+        </KeyboardAwareView>
       </Modal>
     </ScreenContainer>
   );
@@ -255,62 +424,127 @@ const createStyles = (colors, isDark) => StyleSheet.create({
     padding: 20,
     color: colors.textPrimary,
   },
-  menuList: {
+  container: {
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    paddingBottom: 10,
+  },
+  pendingBanner: {
+    backgroundColor: isDark ? 'rgba(231, 76, 60, 0.12)' : '#FEF2F2',
+    borderColor: isDark ? 'rgba(231, 76, 60, 0.3)' : '#FECACA',
+    borderWidth: 1,
+    borderRadius: 18,
+    padding: 14,
+    marginBottom: 18,
+  },
+  pendingHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 10,
+  },
+  pendingTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: isDark ? '#fca5a5' : '#b91c1c',
+    letterSpacing: 0.3,
+  },
+  pendingChipsRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    padding: 15,
-    justifyContent: 'space-between',
+    gap: 8,
   },
-  menuItem: {
-    width: '48%',
-    backgroundColor: colors.card,
-    borderRadius: 16,
-    paddingVertical: 24,
-    paddingHorizontal: 10,
+  pendingChip: {
+    flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 15,
+    gap: 4,
+    backgroundColor: isDark ? 'rgba(231, 76, 60, 0.22)' : '#FFFFFF',
+    borderColor: isDark ? 'rgba(231, 76, 60, 0.4)' : '#FCA5A5',
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(255,255,255,0.06)' : 'transparent',
-    position: 'relative',
-    elevation: 3,
-    shadowColor: '#000',
-    shadowOpacity: isDark ? 0.3 : 0.1,
-    shadowRadius: 5,
-    shadowOffset: { width: 0, height: 2 },
-  },
-  badge: {
-    position: 'absolute',
-    top: 10,
-    right: 10,
-    backgroundColor: '#e74c3c',
+    paddingHorizontal: 11,
+    paddingVertical: 6,
     borderRadius: 10,
-    minWidth: 20,
-    height: 20,
+  },
+  pendingChipText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: isDark ? '#fecaca' : '#991b1b',
+  },
+  sectionBlock: {
+    marginBottom: 18,
+  },
+  sectionTitle: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: colors.textSecondary,
+    letterSpacing: 1.4,
+    marginBottom: 8,
+    marginLeft: 4,
+  },
+  sectionCard: {
+    backgroundColor: colors.card,
+    borderRadius: 20,
+    paddingVertical: 4,
+    borderWidth: 1,
+    borderColor: isDark ? 'rgba(255,255,255,0.06)' : colors.border,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: isDark ? 0.2 : 0.05,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  rowButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+  },
+  iconBox: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
-    paddingHorizontal: 5,
-    zIndex: 10,
+    marginRight: 13,
+  },
+  rowTextWrap: {
+    flex: 1,
+    minWidth: 0,
+    paddingRight: 8,
+  },
+  rowTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  rowSubtitle: {
+    fontSize: 12,
+    color: colors.textSecondary,
+    marginTop: 2,
+  },
+  badge: {
+    backgroundColor: '#e74c3c',
+    borderRadius: 10,
+    minWidth: 22,
+    height: 22,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 6,
+    marginRight: 8,
   },
   badgeText: {
     color: '#ffffff',
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '800',
   },
-  iconContainer: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: isDark ? 'rgba(52, 152, 219, 0.15)' : '#eaf4fc',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 12,
+  chevron: {
+    opacity: 0.5,
   },
-  menuText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: colors.textPrimary,
-    textAlign: 'center',
-    lineHeight: 20,
+  divider: {
+    height: 1,
+    backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : '#F1F5F9',
+    marginLeft: 67,
+    marginRight: 14,
   },
   modalOverlay: {
     flex: 1,

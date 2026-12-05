@@ -7,9 +7,8 @@ import {
   Alert,
   TouchableOpacity,
   ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform
 } from 'react-native';
+import { KeyboardAwareScrollView } from '../../../components/layout/KeyboardAwareView';
 import { useFocusEffect } from '@react-navigation/native';
 import api from '../../../services/api';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -68,9 +67,10 @@ export default function ForgotPasswordScreen({ navigation }) {
   return (
     // Înlocuim SafeAreaView cu un View controlat de insets
     <View style={styles.container}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-        style={styles.content}
+      <KeyboardAwareScrollView
+        isModal
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
       >
         <Ionicons name="lock-closed-outline" size={60} color={colors.primary} style={styles.icon} />
         <Text style={styles.title}>{t('auth.forgotPassword.title')}</Text>
@@ -111,7 +111,7 @@ export default function ForgotPasswordScreen({ navigation }) {
           <Text style={styles.backButtonText}>{t('auth.forgotPassword.backBtn')}</Text>
         </TouchableOpacity>
         
-      </KeyboardAvoidingView>
+      </KeyboardAwareScrollView>
     </View>
   );
 }
@@ -124,8 +124,8 @@ const createStyles = (colors, isDark, insets) => StyleSheet.create({
     paddingTop: insets.top,
     paddingBottom: insets.bottom, // Protejăm butoanele de jos
   },
-  content: {
-    flex: 1,
+  scrollContent: {
+    flexGrow: 1,
     justifyContent: 'center',
     padding: 30,
   },

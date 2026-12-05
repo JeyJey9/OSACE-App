@@ -27,6 +27,9 @@ import StatisticsScreen from '../features/Admin/screens/StatisticsScreen';
 import SendNotificationScreen from '../features/Admin/screens/SendNotificationScreen';
 import AuditLogScreen from '../features/Admin/screens/AuditLogScreen';
 import ManageBannersScreen from '../features/Admin/screens/ManageBannersScreen';
+import ContributionsHubScreen from '../features/Admin/screens/ContributionsHubScreen';
+import ModerationHubScreen from '../features/Admin/screens/ModerationHubScreen';
+import CommunicationsHubScreen from '../features/Admin/screens/CommunicationsHubScreen';
 
 // Sub-domeniu: Events
 import ManageEventsScreen from '../features/Admin/events/screens/ManageEventsScreen';
@@ -103,6 +106,10 @@ export default function ManagementNavigator() {
         <Stack.Screen name="HourRequests" component={HourRequestsScreen} options={{ title: t('admin.nav.hourRequests') }} />
         <Stack.Screen name="AssignHours" component={AssignHoursScreen} options={{ title: t('admin.nav.assignHours') }} />
         
+        <Stack.Screen name="ContributionsHub" component={ContributionsHubScreen} options={{ title: t('admin.nav.contributionsHub') }} />
+        <Stack.Screen name="ModerationHub" component={ModerationHubScreen} options={{ title: t('admin.nav.moderationHub') }} />
+        <Stack.Screen name="CommunicationsHub" component={CommunicationsHubScreen} options={{ title: t('admin.nav.communicationsHub') }} />
+
         {/* Ecrane Contribuții Speciale */}
         <Stack.Screen name="AssignContribution" component={AssignContributionScreen} options={{ title: t('admin.nav.assignContribution') }} />
         <Stack.Screen name="ContributionRequests" component={ContributionRequestsScreen} options={{ title: t('admin.nav.contributionRequests') }} />

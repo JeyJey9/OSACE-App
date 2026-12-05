@@ -25,6 +25,7 @@ import { OSACE_LOGO_SRC } from '../../../../constants/osaceLogo';
 import { getPresidentName, escapeHtml } from '../../../../constants/orgConfig';
 
 import ScreenContainer from '../../../../components/layout/ScreenContainer';
+import KeyboardAwareView from '../../../../components/layout/KeyboardAwareView';
 import { useThemeColor } from '../../../../constants/useThemeColor';
 import { useTranslation } from '../../../../i18n/LanguageContext';
 import { useAuth } from '../../../Auth/AuthContext';
@@ -628,7 +629,7 @@ export default function EventParticipantsScreen() {
         onRequestClose={() => setBulkModalVisible(false)}
       >
         <TouchableWithoutFeedback onPress={() => setBulkModalVisible(false)}>
-          <View style={styles.modalOverlay}>
+          <KeyboardAwareView isModal style={styles.modalOverlay}>
             <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
               <View style={[styles.modalCard, { backgroundColor: colors.card }]}>
                 <View style={styles.modalHeader}>
@@ -723,7 +724,7 @@ export default function EventParticipantsScreen() {
                 </View>
               </View>
             </TouchableWithoutFeedback>
-          </View>
+          </KeyboardAwareView>
         </TouchableWithoutFeedback>
       </Modal>
 
@@ -791,7 +792,7 @@ export default function EventParticipantsScreen() {
         onRequestClose={() => setModalVisible(false)}
       >
         <TouchableWithoutFeedback onPress={() => setModalVisible(false)}>
-          <View style={styles.modalOverlay}>
+          <KeyboardAwareView isModal style={styles.modalOverlay}>
             <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
               <View style={[styles.modalCard, { backgroundColor: colors.card }]}>
                 <View style={styles.modalHeader}>
@@ -892,7 +893,7 @@ export default function EventParticipantsScreen() {
                 </View>
               </View>
             </TouchableWithoutFeedback>
-          </View>
+          </KeyboardAwareView>
         </TouchableWithoutFeedback>
       </Modal>
     </ScreenContainer>

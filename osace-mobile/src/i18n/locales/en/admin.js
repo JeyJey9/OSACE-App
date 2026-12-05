@@ -20,6 +20,9 @@ export default {
     userDetails: 'User Details',
     studentVerifications: 'Student Verifications',
     reportedComments: 'Reported Comments',
+    contributionsHub: 'Contributions',
+    moderationHub: 'Requests & Moderation',
+    communicationsHub: 'Communications',
   },
   menu: {
     secretSanta: 'Secret Santa',
@@ -38,6 +41,24 @@ export default {
     badges: 'Badges',
     logs: 'Audit Logs',
     orgSettings: 'Organization Settings',
+    pendingTitle: 'Needs attention',
+    pendingStudents: 'Students',
+    pendingHours: 'Hours',
+    pendingContributions: 'Contributions',
+    pendingReports: 'Reports',
+    sections: {
+      operations: 'OPERATIONS & VOLUNTEERS',
+      community: 'COMMUNITY & CONTENT',
+      system: 'ANALYTICS & SYSTEM',
+    },
+    contributionsHub: 'Contributions',
+    contributionsHubSubAdmin: 'Approvals, list & assign',
+    contributionsHubSubCoord: 'Log a special contribution',
+    moderationHub: 'Requests & Moderation',
+    moderationHubSubAdmin: 'Student IDs, hours & reports',
+    moderationHubSubCoord: 'Hour approvals & comment reports',
+    communicationsHub: 'Communications',
+    communicationsHubSub: 'Feed banners & push notifications',
     accessDenied: 'Loading / Access denied...',
     orgModal: {
       title: 'Organization Settings',
@@ -46,6 +67,22 @@ export default {
       invalidLength: 'President name must be between 2 and 120 characters.',
       savedBody: 'President name for PDF documents has been updated.',
       saveError: 'Could not save settings.',
+    },
+  },
+  hubs: {
+    contributions: {
+      tabRequests: 'Requests',
+      tabList: 'All',
+      tabAssign: 'Assign',
+    },
+    moderation: {
+      tabStudents: 'Students',
+      tabHours: 'Hours',
+      tabReports: 'Reports',
+    },
+    communications: {
+      tabBanners: 'Feed Banners',
+      tabNotifications: 'Push Notifications',
     },
   },
   banners: {
