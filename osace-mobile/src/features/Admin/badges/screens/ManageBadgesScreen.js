@@ -62,7 +62,7 @@ export default function ManageBadgesScreen() {
       ),
       headerRight: () => (
         <TouchableOpacity 
-          onPress={() => navigation.navigate('BadgeForm', { onGoBack: fetchBadges })}
+          onPress={() => navigation.navigate('BadgeForm')}
           activeOpacity={0.7}
           style={{ 
             paddingHorizontal: 8,
@@ -120,7 +120,7 @@ export default function ManageBadgesScreen() {
           </View>
         </View>
         <View style={styles.actions}>
-          <TouchableOpacity onPress={() => navigation.navigate('BadgeForm', { badge: item, onGoBack: fetchBadges })}>
+          <TouchableOpacity onPress={() => navigation.navigate('BadgeForm', { badge: item })}>
             <Ionicons name="pencil" size={22} color="#E67E22" style={styles.actionIcon} />
           </TouchableOpacity>
           <TouchableOpacity onPress={() => handleDelete(item.id, item.name)}>

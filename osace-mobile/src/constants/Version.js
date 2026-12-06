@@ -1,9 +1,26 @@
 // src/constants/Version.js
 // Centrul de stocare al versiunii aplicației mobile OSACE și istoricul de Patch Notes.
 
-export const APP_VERSION = '3.1.0';
+export const APP_VERSION = '3.1.1';
 
 export const PATCH_NOTES = [
+  {
+    version: '3.1.1',
+    items: [
+      'Fundaluri de profil deblocabile (începând cu ZTS 2026), vizibile pe profilul tău, profilul public și pe app.osace.ro.',
+      'Tab-ul Activități unificat: activitățile la care te înscrii rămân vizibile cu statusul tău (Înscris / Prezență scanată / Confirmată), fără tab-ul intermediar „Ale Mele”.',
+      'Contribuțiile speciale aprobate sunt acum incluse și în Istoric (total ore, mini-carduri pe categorii și listă cronologică).',
+      'Meniu Admin / Coordonare reorganizat pe secțiuni cu hub-uri pe tab-uri (Contribuții, Cereri & Moderare, Comunicare) și gestionare fundaluri de profil (upload + acordare după activitate).',
+      'Îmbunătățiri UI & stabilitate: tastatura nu mai acoperă câmpurile de jos pe Android/iOS, cardul de Legitimație Digitală adaptat pe 2 rânduri pe iPhone, butonul QR și cardul de sondaj respectă culoarea temei, iar exportul PDF a fost redenumit în „Generare Adeverință”.',
+    ],
+    itemsEn: [
+      'Unlockable profile backgrounds (starting with ZTS 2026), visible on your profile, public profiles, and app.osace.ro.',
+      'Unified Activities tab: events you register for stay visible with your live status badge (Registered / Scanned / Confirmed), replacing the separate "My Events" tab.',
+      'Approved special contributions are now included in History (total hours, category mini-cards, and chronological list).',
+      'Redesigned Admin / Coordinator menu with grouped sections, tabbed hubs (Contributions, Requests & Moderation, Communications), and profile background management (upload + grant by activity).',
+      'UI & stability fixes: improved keyboard avoidance across iOS/Android, responsive 2-row Digital Volunteer Card on iPhone, theme-aware QR button & poll card border, and clearer "Generate Certificate" wording.',
+    ],
+  },
   {
     version: '3.1.0',
     items: [
@@ -33,6 +50,10 @@ export const PATCH_NOTES = [
       'Filtre pe an și lună pe Profil și în pagina de Statistici, plus distribuția orelor pe categorii.',
     ],
   },
+];
+
+// Versiuni anterioare — afișate în subsolul dark al modalului de Patch Notes (Minecraft Basement).
+export const LEGACY_PATCH_NOTES = [
   {
     version: '3.0.8',
     items: [
@@ -41,10 +62,6 @@ export const PATCH_NOTES = [
       'Corecții de stabilitate și compatibilitate pe iOS și Android.',
     ],
   },
-];
-
-// Versiuni anterioare — afișate în subsolul dark al modalului de Patch Notes (Minecraft Basement).
-export const LEGACY_PATCH_NOTES = [
   {
     version: '3.0.7',
     items: [

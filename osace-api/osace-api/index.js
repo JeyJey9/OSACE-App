@@ -113,6 +113,8 @@ const publicStaticOpts = {
 };
 app.use('/uploads/avatars', express.static(path.join(UPLOAD_DIRECTORY, 'avatars'), publicStaticOpts));
 app.use('/uploads/posts', express.static(path.join(UPLOAD_DIRECTORY, 'posts'), publicStaticOpts));
+app.use('/uploads/backgrounds', express.static(path.join(UPLOAD_DIRECTORY, 'backgrounds'), publicStaticOpts));
+app.use('/assets/backgrounds', express.static(path.join(__dirname, 'assets', 'backgrounds'), publicStaticOpts));
 
 // --- Rate Limiting Global ---
 app.set('trust proxy', 1); // Trust first proxy (Nginx) for correct IP
@@ -587,6 +589,91 @@ async function runStartupMigrations() {
     console.log('[DB] Table archive_share_links ensured.');
   } catch (e) {
     console.warn('[DB] Could not ensure archive_share_links table:', e.message);
+  }
+
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS profile_backgrounds (
+        key VARCHAR(64) PRIMARY KEY,
+        name VARCHAR(120) NOT NULL,
+        description TEXT,
+        image_url TEXT NOT NULL,
+        accent_color VARCHAR(16) DEFAULT '#2563EB',
+        unlock_type VARCHAR(32) NOT NULL DEFAULT 'event_window',
+        unlock_config JSONB DEFAULT '{}'::jsonb,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        is_active BOOLEAN NOT NULL DEFAULT true,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS user_profile_backgrounds (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        background_key VARCHAR(64) NOT NULL REFERENCES profile_backgrounds(key) ON DELETE CASCADE,
+        unlocked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        source VARCHAR(64) DEFAULT 'event_backfill',
+        PRIMARY KEY (user_id, background_key)
+      );
+      CREATE INDEX IF NOT EXISTS idx_user_profile_backgrounds_user ON user_profile_backgrounds(user_id);
+
+      ALTER TABLE users
+        ADD COLUMN IF NOT EXISTS profile_background_key VARCHAR(64) REFERENCES profile_backgrounds(key) ON DELETE SET NULL;
+    `);
+
+    await pool.query(
+      `INSERT INTO profile_backgrounds (key, name, description, image_url, accent_color, unlock_type, unlock_config, sort_order, is_active)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, true)
+       ON CONFLICT (key) DO UPDATE SET
+         name = EXCLUDED.name,
+         description = EXCLUDED.description,
+         image_url = EXCLUDED.image_url,
+         accent_color = EXCLUDED.accent_color,
+         unlock_type = EXCLUDED.unlock_type,
+         unlock_config = EXCLUDED.unlock_config,
+         sort_order = EXCLUDED.sort_order`,
+      [
+        'zts_2026',
+        'ZTS 2026',
+        'Deblocat prin participarea la activitățile Zilele Tehnicii Studențești (5–9 noiembrie 2026).',
+        '/assets/backgrounds/zts_2026.jpg?v=2',
+        '#2563EB',
+        'event_window',
+        JSON.stringify({
+          title_contains: 'ZTS',
+          from: '2026-11-05T00:00:00+02:00',
+          to: '2026-11-09T23:59:59+02:00',
+          one_time_only: true,
+        }),
+        10,
+      ]
+    );
+
+    const ztsBackfillDone = await pool.query(
+      `SELECT 1 FROM app_settings WHERE key = 'profile_bg_zts_2026_backfill_v1'`
+    );
+    if (ztsBackfillDone.rowCount === 0) {
+      const granted = await pool.query(`
+        INSERT INTO user_profile_backgrounds (user_id, background_key, unlocked_at, source)
+        SELECT DISTINCT ea.user_id, 'zts_2026', NOW(), 'zts_2026_backfill'
+        FROM event_attendance ea
+        JOIN events e ON ea.event_id = e.id
+        WHERE ea.confirmation_status = 'attended'
+          AND e.title ILIKE '%ZTS%'
+          AND e.start_time >= TIMESTAMPTZ '2026-11-05 00:00:00+02'
+          AND e.start_time <  TIMESTAMPTZ '2026-11-10 00:00:00+02'
+        ON CONFLICT (user_id, background_key) DO NOTHING
+        RETURNING user_id
+      `);
+      await pool.query(
+        `INSERT INTO app_settings (key, value, updated_at)
+         VALUES ('profile_bg_zts_2026_backfill_v1', 'true', NOW())
+         ON CONFLICT (key) DO NOTHING`
+      );
+      console.log(`[DB] Profile backgrounds ensured & ZTS 2026 one-time backfill granted to ${granted.rowCount} user(s).`);
+    } else {
+      console.log('[DB] Profile backgrounds schema ensured (ZTS 2026 backfill already completed).');
+    }
+  } catch (e) {
+    console.warn('[DB] Could not ensure profile_backgrounds schema/backfill:', e.message);
   }
 }
 

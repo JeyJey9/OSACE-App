@@ -1,10 +1,12 @@
 const express = require('express');
+const path = require('path');
 const router = express.Router();
 const { STATS_QUERY, buildStatsQuery, USER_DETAILS_QUERY } = require('./admin.queries');
 const { logAction } = require('../../utils/auditLog');
 const { getCurrentAcademicYear, parsePeriodParams, getPreviousMonthBounds } = require('../../utils/academicYear');
 const { invalidateUserAuthCache } = require('../../utils/authCache');
 const { sendExpoPush } = require('../../utils/expoPush');
+const { uploadBackground, validateImageMagicBytes, safeUnlink, UPLOAD_DIRECTORY } = require('../../config/multer');
 const {
   invalidateUserBadgeCache,
   clearBadgeCache,
@@ -1138,6 +1140,266 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
     } catch (err) {
       console.error('Eroare la actualizarea setărilor organizației:', err);
       res.status(500).json({ error: 'Eroare server la actualizarea setărilor organizației.' });
+    }
+  });
+
+  // --- 13. Gestionare Fundaluri Profil (Admin Only) ---
+  router.get('/backgrounds', verifyToken, verifyAdmin, async (req, res) => {
+    try {
+      const result = await pool.query(`
+        SELECT pb.key, pb.name, pb.description, pb.image_url, pb.accent_color,
+               pb.unlock_type, pb.is_active, pb.sort_order,
+               COUNT(upb.user_id)::int AS unlocked_count
+        FROM profile_backgrounds pb
+        LEFT JOIN user_profile_backgrounds upb ON upb.background_key = pb.key
+        GROUP BY pb.key
+        ORDER BY pb.sort_order ASC, pb.created_at ASC
+      `);
+      res.json(result.rows);
+    } catch (err) {
+      console.error('Eroare la preluarea fundalurilor admin:', err);
+      res.status(500).json({ error: 'Eroare server la preluarea fundalurilor.' });
+    }
+  });
+
+  router.get('/backgrounds/:key/users', verifyToken, verifyAdmin, async (req, res) => {
+    const { key } = req.params;
+    try {
+      const result = await pool.query(
+        `SELECT u.id, u.display_name, u.first_name, u.last_name, u.email, u.avatar_url,
+                upb.unlocked_at, upb.source
+         FROM user_profile_backgrounds upb
+         JOIN users u ON u.id = upb.user_id
+         WHERE upb.background_key = $1
+         ORDER BY upb.unlocked_at DESC, u.last_name ASC`,
+        [key]
+      );
+      res.json(result.rows);
+    } catch (err) {
+      console.error('Eroare la preluarea deținătorilor de fundal:', err);
+      res.status(500).json({ error: 'Eroare server la preluarea voluntarilor.' });
+    }
+  });
+
+  router.post('/backgrounds/:key/grant', verifyToken, verifyAdmin, async (req, res) => {
+    const { key } = req.params;
+    const { userIds } = req.body || {};
+
+    if (!Array.isArray(userIds) || userIds.length === 0) {
+      return res.status(400).json({ error: 'Selectează cel puțin un utilizator.' });
+    }
+
+    const cleanIds = [...new Set(
+      userIds.map((v) => parseInt(v, 10)).filter((n) => Number.isInteger(n) && n > 0)
+    )];
+    if (cleanIds.length === 0) {
+      return res.status(400).json({ error: 'Lista de utilizatori este invalidă.' });
+    }
+
+    try {
+      const bgCheck = await pool.query('SELECT key FROM profile_backgrounds WHERE key = $1', [key]);
+      if (bgCheck.rowCount === 0) {
+        return res.status(404).json({ error: 'Fundalul nu există.' });
+      }
+
+      const insertRes = await pool.query(
+        `INSERT INTO user_profile_backgrounds (user_id, background_key, unlocked_at, source)
+         SELECT uid, $2, NOW(), 'admin_manual'
+         FROM unnest($1::int[]) AS uid
+         ON CONFLICT (user_id, background_key) DO NOTHING
+         RETURNING user_id`,
+        [cleanIds, key]
+      );
+
+      await logAction(pool, req.user.userId, 'BACKGROUND_GRANT', 'profile_background', null, {
+        key,
+        requestedCount: cleanIds.length,
+        grantedCount: insertRes.rowCount,
+      });
+
+      res.json({
+        success: true,
+        grantedCount: insertRes.rowCount,
+        alreadyHadCount: cleanIds.length - insertRes.rowCount,
+      });
+    } catch (err) {
+      console.error('Eroare la acordarea manuală a fundalului:', err);
+      res.status(500).json({ error: 'Eroare server la acordarea fundalului.' });
+    }
+  });
+
+  router.delete('/backgrounds/:key/users/:userId', verifyToken, verifyAdmin, async (req, res) => {
+    const { key, userId } = req.params;
+    const targetUserId = parseInt(userId, 10);
+    if (!Number.isInteger(targetUserId) || targetUserId <= 0) {
+      return res.status(400).json({ error: 'ID utilizator invalid.' });
+    }
+
+    try {
+      await pool.query(
+        'DELETE FROM user_profile_backgrounds WHERE background_key = $1 AND user_id = $2',
+        [key, targetUserId]
+      );
+      await pool.query(
+        'UPDATE users SET profile_background_key = NULL WHERE id = $1 AND profile_background_key = $2',
+        [targetUserId, key]
+      );
+
+      await logAction(pool, req.user.userId, 'BACKGROUND_REVOKE', 'profile_background', targetUserId, {
+        key,
+      });
+
+      res.json({ success: true });
+    } catch (err) {
+      console.error('Eroare la revocarea fundalului:', err);
+      res.status(500).json({ error: 'Eroare server la revocarea fundalului.' });
+    }
+  });
+
+  router.post('/backgrounds', verifyToken, verifyAdmin, uploadBackground.single('image'), async (req, res) => {
+    if (!req.file) {
+      return res.status(400).json({ error: 'Selectează o imagine pentru fundal.' });
+    }
+
+    const validImage = validateImageMagicBytes(req.file.path);
+    if (!validImage) {
+      return res.status(400).json({ error: 'Fișierul încărcat nu este o imagine validă.' });
+    }
+
+    const rawName = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    if (rawName.length < 2 || rawName.length > 120) {
+      safeUnlink(req.file.path);
+      return res.status(400).json({ error: 'Numele fundalului trebuie să aibă între 2 și 120 de caractere.' });
+    }
+
+    const rawDesc = typeof req.body?.description === 'string' ? req.body.description.trim().slice(0, 500) : '';
+    const rawAccent = typeof req.body?.accent_color === 'string' ? req.body.accent_color.trim() : '';
+    const accentColor = /^#[0-9A-Fa-f]{6}$/.test(rawAccent) ? rawAccent : '#2563EB';
+
+    const slug = rawName
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 42) || 'custom';
+    const key = `bg_${slug}_${Date.now().toString(36).slice(-5)}`;
+    const imageUrl = `/uploads/backgrounds/${req.file.filename}`;
+
+    try {
+      const insertRes = await pool.query(
+        `INSERT INTO profile_backgrounds (key, name, description, image_url, accent_color, unlock_type, unlock_config, sort_order, is_active)
+         VALUES (
+           $1, $2, $3, $4, $5, 'manual', '{}'::jsonb,
+           COALESCE((SELECT MAX(sort_order) FROM profile_backgrounds), 0) + 10,
+           true
+         )
+         RETURNING key, name, description, image_url, accent_color, unlock_type, is_active, sort_order`,
+        [key, rawName, rawDesc, imageUrl, accentColor]
+      );
+
+      await logAction(pool, req.user.userId, 'BACKGROUND_CREATE', 'profile_background', null, {
+        key,
+        name: rawName,
+      });
+
+      res.status(201).json({ ...insertRes.rows[0], unlocked_count: 0 });
+    } catch (err) {
+      safeUnlink(req.file.path);
+      console.error('Eroare la crearea fundalului:', err);
+      res.status(500).json({ error: 'Eroare server la crearea fundalului.' });
+    }
+  });
+
+  router.delete('/backgrounds/:key', verifyToken, verifyAdmin, async (req, res) => {
+    const { key } = req.params;
+    try {
+      const delRes = await pool.query(
+        'DELETE FROM profile_backgrounds WHERE key = $1 RETURNING key, name, image_url',
+        [key]
+      );
+      if (delRes.rowCount === 0) {
+        return res.status(404).json({ error: 'Fundalul nu există.' });
+      }
+
+      const deleted = delRes.rows[0];
+      if (deleted.image_url && deleted.image_url.startsWith('/uploads/backgrounds/')) {
+        const fileName = path.basename(deleted.image_url);
+        safeUnlink(path.join(UPLOAD_DIRECTORY, 'backgrounds', fileName));
+      }
+
+      await logAction(pool, req.user.userId, 'BACKGROUND_DELETE', 'profile_background', null, {
+        key,
+        name: deleted.name,
+      });
+
+      res.json({ success: true });
+    } catch (err) {
+      console.error('Eroare la ștergerea fundalului:', err);
+      res.status(500).json({ error: 'Eroare server la ștergerea fundalului.' });
+    }
+  });
+
+  router.post('/backgrounds/:key/grant-by-events', verifyToken, verifyAdmin, async (req, res) => {
+    const { key } = req.params;
+    const { eventIds } = req.body || {};
+
+    if (!Array.isArray(eventIds) || eventIds.length === 0) {
+      return res.status(400).json({ error: 'Selectează cel puțin o activitate.' });
+    }
+
+    const cleanEventIds = [...new Set(
+      eventIds.map((v) => parseInt(v, 10)).filter((n) => Number.isInteger(n) && n > 0)
+    )];
+    if (cleanEventIds.length === 0) {
+      return res.status(400).json({ error: 'Lista de activități este invalidă.' });
+    }
+
+    try {
+      const bgCheck = await pool.query('SELECT key FROM profile_backgrounds WHERE key = $1', [key]);
+      if (bgCheck.rowCount === 0) {
+        return res.status(404).json({ error: 'Fundalul nu există.' });
+      }
+
+      const result = await pool.query(
+        `WITH eligible AS (
+           SELECT DISTINCT ea.user_id
+           FROM event_attendance ea
+           WHERE ea.event_id = ANY($1::int[])
+             AND ea.confirmation_status = 'attended'
+         ),
+         inserted AS (
+           INSERT INTO user_profile_backgrounds (user_id, background_key, unlocked_at, source)
+           SELECT user_id, $2, NOW(), 'admin_event_grant'
+           FROM eligible
+           ON CONFLICT (user_id, background_key) DO NOTHING
+           RETURNING user_id
+         )
+         SELECT
+           (SELECT COUNT(*)::int FROM eligible) AS eligible_count,
+           (SELECT COUNT(*)::int FROM inserted) AS granted_count`,
+        [cleanEventIds, key]
+      );
+
+      const eligibleCount = result.rows[0]?.eligible_count || 0;
+      const grantedCount = result.rows[0]?.granted_count || 0;
+
+      await logAction(pool, req.user.userId, 'BACKGROUND_GRANT_BY_EVENTS', 'profile_background', null, {
+        key,
+        eventIds: cleanEventIds,
+        eligibleCount,
+        grantedCount,
+      });
+
+      res.json({
+        success: true,
+        eligibleCount,
+        grantedCount,
+        alreadyHadCount: eligibleCount - grantedCount,
+      });
+    } catch (err) {
+      console.error('Eroare la acordarea fundalului după activități:', err);
+      res.status(500).json({ error: 'Eroare server la acordarea fundalului.' });
     }
   });
 

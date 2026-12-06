@@ -14,6 +14,7 @@ import BadgeList from '../components/BadgeList';
 import ContributionList from '../components/ContributionList';
 import ActivityHistoryList from '../components/ActivityHistoryList';
 import ProfileActions from '../components/ProfileActions';
+import ProfileBackgroundSelector from '../components/ProfileBackgroundSelector';
 import VolunteerCardModal from '../components/VolunteerCardModal';
 import ScreenContainer from '../../../components/layout/ScreenContainer';
 import Toast from 'react-native-toast-message';
@@ -49,6 +50,8 @@ export default function ProfileScreen() {
   const [selectedYear, setSelectedYear] = useState(getDefaultAcademicYear);
   const [selectedMonth, setSelectedMonth] = useState('all');
   const [walletModalVisible, setWalletModalVisible] = useState(false);
+  const [backgrounds, setBackgrounds] = useState([]);
+  const [savingBgKey, setSavingBgKey] = useState(null);
 
   const currentUserId = user?.userId || user?.id;
 
@@ -105,6 +108,15 @@ export default function ProfileScreen() {
     }
   };
 
+  const fetchBackgrounds = async () => {
+    try {
+      const response = await api.get('/api/profile/backgrounds');
+      setBackgrounds(Array.isArray(response.data?.backgrounds) ? response.data.backgrounds : []);
+    } catch (_) {
+      // Dacă serverul încă nu are endpoint-ul, ascundem selectorul silențios
+    }
+  };
+
   useFocusEffect(
     useCallback(() => {
       if (!currentUserId) return;
@@ -117,6 +129,7 @@ export default function ProfileScreen() {
             fetchHistory(selectedYear, selectedMonth),
             fetchBadges(),
             fetchContributions(selectedYear, selectedMonth),
+            fetchBackgrounds(),
           ]);
         } catch (error) {
           Alert.alert(t('common.error'), t('profile.loadError'));
@@ -270,9 +283,62 @@ export default function ProfileScreen() {
     }
   };
 
+  const handleSelectBackground = async (key) => {
+    setSavingBgKey(key ?? '__default__');
+    try {
+      const res = await api.put('/api/profile/background', { background_key: key });
+      const nextKey = res.data?.profile_background_key ?? null;
+      const nextUrl = res.data?.profile_background_url ?? null;
+      const nextName = res.data?.profile_background_name ?? null;
+
+      updateUser({
+        profile_background_key: nextKey,
+        profile_background_url: nextUrl,
+        profile_background_name: nextName,
+      });
+      setProfileSummary((prev) =>
+        prev
+          ? {
+              ...prev,
+              profile_background_key: nextKey,
+              profile_background_url: nextUrl,
+              profile_background_name: nextName,
+            }
+          : prev
+      );
+
+      Toast.show({
+        type: 'success',
+        text1: t('profile.successExcl'),
+        text2: nextKey ? t('profile.backgrounds.equippedToast') : t('profile.backgrounds.resetToast'),
+      });
+    } catch (err) {
+      Alert.alert(
+        t('common.error'),
+        err.response?.data?.error || t('profile.backgrounds.saveError')
+      );
+    } finally {
+      setSavingBgKey(null);
+    }
+  };
+
   if (!user || (loading && !pastEvents.length && !contributions.length)) {
     return <ProfileSkeleton />;
   }
+
+  const activeBackgroundKey =
+    profileSummary?.profile_background_key !== undefined
+      ? profileSummary.profile_background_key
+      : user?.profile_background_key ?? null;
+
+  const headerUser = {
+    ...user,
+    profile_background_key: activeBackgroundKey,
+    profile_background_url:
+      profileSummary?.profile_background_url !== undefined
+        ? profileSummary.profile_background_url
+        : user?.profile_background_url ?? null,
+  };
 
   const memberCode = `OSACE-${String(currentUserId || 0).padStart(6, '0')}`;
   const shortPreviewRole = user.role === 'admin'
@@ -289,7 +355,7 @@ export default function ProfileScreen() {
   return (
     <ScreenContainer scrollable={true}>
       <ProfileHeader
-        user={user}
+        user={headerUser}
         roleText={displayRole(user.role)}
         avatarLoading={avatarLoading}
         onAvatarPress={handlePickAvatar}
@@ -373,6 +439,13 @@ export default function ProfileScreen() {
       />
 
       <ThemeSelector />
+
+      <ProfileBackgroundSelector
+        backgrounds={backgrounds}
+        activeKey={activeBackgroundKey}
+        savingKey={savingBgKey}
+        onSelect={handleSelectBackground}
+      />
 
       <BadgeList badges={badges} />
 

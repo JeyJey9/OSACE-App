@@ -32,7 +32,7 @@ const PREDEFINED_ICONS = [
 ];
 
 export default function BadgeFormScreen({ route, navigation }) {
-  const { badge, onGoBack } = route.params || {};
+  const { badge } = route.params || {};
   const isEditing = !!badge;
   const { colors } = useThemeColor();
   const { t } = useTranslation();
@@ -91,7 +91,6 @@ export default function BadgeFormScreen({ route, navigation }) {
         await api.post('/api/admin/badges', badgeData);
       }
       Alert.alert(t('common.success'), isEditing ? t('admin.badges.form.updatedMsg') : t('admin.badges.form.createdMsg'));
-      if (onGoBack) onGoBack();
       navigation.goBack();
     } catch (error) {
       Alert.alert(t('admin.badges.form.saveErrorTitle'), error.response?.data?.error || t('admin.badges.form.saveErrorFallback'));

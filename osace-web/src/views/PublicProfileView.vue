@@ -21,7 +21,11 @@
 
     <div v-else-if="profile" class="profile-container">
       <!-- 1. PROFILE HEADER -->
-      <div class="profile-header glass-panel-elevated">
+      <div
+        class="profile-header glass-panel-elevated"
+        :class="{ 'has-custom-bg': Boolean(profile.profile_background_url) }"
+        :style="profileHeaderBgStyle"
+      >
         <div class="avatar-wrapper">
           <img
             v-if="profile.avatar_url"
@@ -266,6 +270,16 @@ const loading = ref(true);
 const errorMsg = ref('');
 const profile = ref(null);
 const badges = ref([]);
+
+const profileHeaderBgStyle = computed(() => {
+  const url = profile.value?.profile_background_url;
+  if (!url) return {};
+  return {
+    backgroundImage: `linear-gradient(180deg, rgba(8, 12, 22, 0.42), rgba(8, 12, 22, 0.80)), url('${resolveMediaUrl(url)}')`,
+    backgroundSize: 'cover',
+    backgroundPosition: 'center',
+  };
+});
 const contributions = ref([]);
 const pastEvents = ref([]);
 const availableYears = ref([]);
@@ -395,6 +409,19 @@ watch(userId, () => {
   padding: 1.75rem;
   border-radius: 20px;
   flex-wrap: wrap;
+}
+
+.profile-header.has-custom-bg {
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.profile-header.has-custom-bg .user-meta-header h2 {
+  color: #ffffff;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
+}
+
+.profile-header.has-custom-bg .handle {
+  color: rgba(255, 255, 255, 0.85);
 }
 
 .avatar-wrapper {

@@ -167,10 +167,31 @@ const uploadStudentId = multer({
   fileFilter: strictImageFilter
 });
 
+// --- Configurare 4: Upload Fundal Profil (pentru Admin) ---
+const backgroundStorage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    const uploadPath = path.join(UPLOAD_DIRECTORY, 'backgrounds');
+    fs.mkdirSync(uploadPath, { recursive: true });
+    cb(null, uploadPath);
+  },
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase() || '.jpg';
+    const token = crypto.randomBytes(6).toString('hex');
+    cb(null, `bg-${Date.now()}-${token}${ext}`);
+  },
+});
+
+const uploadBackground = multer({
+  storage: backgroundStorage,
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
+  fileFilter: strictImageFilter,
+});
+
 module.exports = {
   uploadAvatar,
   uploadPostImages,
   uploadStudentId,
+  uploadBackground,
   UPLOAD_DIRECTORY,
   PRIVATE_UPLOAD_DIRECTORY,
   STUDENT_IDS_DIR,

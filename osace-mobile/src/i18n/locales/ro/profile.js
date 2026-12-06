@@ -213,4 +213,13 @@ export default {
     legalNoteLine1: 'Conform Regulamentului (UE) 2016/679 (RGPD), Art. 15 — Dreptul de acces.',
     legalNoteLine2: 'Document recunoscut oficial de asociația O.S.A.C.E.',
   },
+  backgrounds: {
+    title: 'Fundal Profil',
+    defaultLabel: 'Implicit',
+    lockedHintTitle: 'Fundal Blocat',
+    unlockedBadge: 'Deblocat',
+    equippedToast: 'Fundalul profilului a fost actualizat.',
+    resetToast: 'Ai revenit la fundalul implicit.',
+    saveError: 'Nu am putut actualiza fundalul.',
+  },
 };

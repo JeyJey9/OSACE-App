@@ -213,4 +213,13 @@ export default {
     legalNoteLine1: 'Pursuant to Regulation (EU) 2016/679 (GDPR), Art. 15 — Right of access.',
     legalNoteLine2: 'Officially recognized by O.S.A.C.E.',
   },
+  backgrounds: {
+    title: 'Profile Background',
+    defaultLabel: 'Default',
+    lockedHintTitle: 'Locked Background',
+    unlockedBadge: 'Unlocked',
+    equippedToast: 'Profile background updated.',
+    resetToast: 'Reset to default background.',
+    saveError: 'Could not update profile background.',
+  },
 };

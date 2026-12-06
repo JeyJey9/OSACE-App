@@ -226,6 +226,14 @@ export default function AdminMenuScreen({ navigation }) {
           onPress: () => navigation.navigate('ManageBadges'),
         },
         isAdmin && {
+          key: 'backgrounds',
+          title: t('admin.menu.backgrounds'),
+          subtitle: t('admin.menu.backgroundsSub'),
+          icon: 'image-outline',
+          color: '#6366f1',
+          onPress: () => navigation.navigate('ManageBackgrounds'),
+        },
+        isAdmin && {
           key: 'secretSanta',
           title: t('admin.menu.secretSanta'),
           icon: 'gift-outline',

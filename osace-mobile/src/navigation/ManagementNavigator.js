@@ -27,6 +27,7 @@ import StatisticsScreen from '../features/Admin/screens/StatisticsScreen';
 import SendNotificationScreen from '../features/Admin/screens/SendNotificationScreen';
 import AuditLogScreen from '../features/Admin/screens/AuditLogScreen';
 import ManageBannersScreen from '../features/Admin/screens/ManageBannersScreen';
+import ManageBackgroundsScreen from '../features/Admin/screens/ManageBackgroundsScreen';
 import ContributionsHubScreen from '../features/Admin/screens/ContributionsHubScreen';
 import ModerationHubScreen from '../features/Admin/screens/ModerationHubScreen';
 import CommunicationsHubScreen from '../features/Admin/screens/CommunicationsHubScreen';
@@ -122,6 +123,7 @@ export default function ManagementNavigator() {
         <Stack.Screen name="SendNotification" component={SendNotificationScreen} options={{ title: t('admin.nav.sendNotification') }} />
         <Stack.Screen name="AuditLog" component={AuditLogScreen} options={{ title: t('admin.nav.auditLog') }} />
         <Stack.Screen name="ManageBadges" component={ManageBadgesScreen} options={{ title: t('admin.nav.manageBadges') }} />
+        <Stack.Screen name="ManageBackgrounds" component={ManageBackgroundsScreen} options={{ title: t('admin.nav.manageBackgrounds') }} />
         <Stack.Screen name="BadgeForm" component={BadgeFormScreen} options={({ route }) => ({ title: route.params?.badge ? t('admin.nav.editBadge') : t('admin.nav.addBadge') })} />
 
         <Stack.Screen name="UserDetails" component={UserDetailsScreen} options={({ route }) => ({ title: route.params?.userName || t('admin.nav.userDetails') })} />

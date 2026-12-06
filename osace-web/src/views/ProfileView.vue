@@ -8,7 +8,11 @@
     <div v-else-if="userProfile" class="profile-container">
       
       <!-- 1. PROFILE HEADER -->
-      <div class="profile-header glass-panel-elevated">
+      <div
+        class="profile-header glass-panel-elevated"
+        :class="{ 'has-custom-bg': Boolean(userProfile.profile_background_url) }"
+        :style="profileHeaderBgStyle"
+      >
         <div class="avatar-wrapper">
           <img 
             v-if="userProfile.avatar_url" 
@@ -227,6 +231,51 @@
         </div>
       </div>
 
+      <!-- 3.5. PROFILE BACKGROUNDS SELECTOR -->
+      <div v-if="profileBackgrounds.length > 0" class="section-card glass-panel">
+        <div class="section-title-row">
+          <div class="title-with-icon">
+            <ImageIcon :size="20" class="text-primary" />
+            <h3>Fundal Profil</h3>
+          </div>
+        </div>
+
+        <div class="backgrounds-grid">
+          <button
+            type="button"
+            class="bg-tile"
+            :class="{ active: !activeBackgroundKey }"
+            :disabled="savingBackgroundKey !== null"
+            @click="selectBackground(null)"
+          >
+            <div class="bg-tile-default">
+              <SparklesIcon :size="20" />
+              <span>Implicit</span>
+            </div>
+            <span v-if="!activeBackgroundKey" class="bg-check-badge">✓</span>
+          </button>
+
+          <button
+            v-for="bg in profileBackgrounds"
+            :key="bg.key"
+            type="button"
+            class="bg-tile"
+            :class="{ active: activeBackgroundKey === bg.key, locked: !bg.unlocked }"
+            :style="{ backgroundImage: `url(${resolveMediaUrl(bg.image_url)})` }"
+            :disabled="savingBackgroundKey !== null"
+            @click="bg.unlocked ? selectBackground(bg.key) : showLockedBackgroundHint(bg)"
+          >
+            <div class="bg-tile-overlay">
+              <div v-if="!bg.unlocked" class="bg-lock-pill">
+                <LockIcon :size="15" />
+              </div>
+              <span class="bg-tile-name">{{ bg.name }}</span>
+            </div>
+            <span v-if="activeBackgroundKey === bg.key && bg.unlocked" class="bg-check-badge">✓</span>
+          </button>
+        </div>
+      </div>
+
       <!-- 4. BADGES CATALOG SECTION -->
       <div class="section-card glass-panel">
         <div class="section-title-row">
@@ -412,7 +461,8 @@ import {
   FlameIcon,
   HeartIcon,
   SparklesIcon,
-  MedalIcon
+  MedalIcon,
+  ImageIcon
 } from 'lucide-vue-next';
 import api from '../services/api';
 import {
@@ -440,6 +490,20 @@ const badgeFilter = ref('all');
 const studentIdFile = ref(null);
 const submittingVerif = ref(false);
 const selectedBadgeModal = ref(null);
+const profileBackgrounds = ref([]);
+const savingBackgroundKey = ref(null);
+
+const activeBackgroundKey = computed(() => userProfile.value?.profile_background_key || null);
+
+const profileHeaderBgStyle = computed(() => {
+  const url = userProfile.value?.profile_background_url;
+  if (!url) return {};
+  return {
+    backgroundImage: `linear-gradient(180deg, rgba(8, 12, 22, 0.42), rgba(8, 12, 22, 0.80)), url('${resolveMediaUrl(url)}')`,
+    backgroundSize: 'cover',
+    backgroundPosition: 'center',
+  };
+});
 
 const isSecretBadge = (badge) =>
   badge.rule_type === 'easter_egg' ||
@@ -464,15 +528,17 @@ const fetchProfileData = async () => {
     if (!userStr) return;
     const { id } = JSON.parse(userStr);
 
-    const [meRes, verifRes, yearsRes] = await Promise.all([
+    const [meRes, verifRes, yearsRes, bgRes] = await Promise.all([
       api.get(`/profile/${id}`),
       api.get('/verification/my-status'),
       api.get('/profile/my-available-years'),
+      api.get('/profile/backgrounds').catch(() => ({ data: { backgrounds: [] } })),
     ]);
 
     userProfile.value = meRes.data;
     verificationInfo.value = verifRes.data;
     availableYears.value = yearsRes.data || [];
+    profileBackgrounds.value = bgRes.data?.backgrounds || [];
 
     // Apel secvențial: /badges auto-deblochează badge-urile ajunse la 100%, apoi /my-badges le citește
     const allBadgesRes = await api.get('/badges');
@@ -647,6 +713,26 @@ const submitVerification = async () => {
   }
 };
 
+const selectBackground = async (key) => {
+  savingBackgroundKey.value = key ?? '__default__';
+  try {
+    const res = await api.put('/profile/background', { background_key: key });
+    if (userProfile.value) {
+      userProfile.value.profile_background_key = res.data?.profile_background_key ?? null;
+      userProfile.value.profile_background_url = res.data?.profile_background_url ?? null;
+      userProfile.value.profile_background_name = res.data?.profile_background_name ?? null;
+    }
+  } catch (err) {
+    alert(err.response?.data?.error || 'Nu s-a putut actualiza fundalul.');
+  } finally {
+    savingBackgroundKey.value = null;
+  }
+};
+
+const showLockedBackgroundHint = (bg) => {
+  alert(`${bg.name}\n\n${bg.description || 'Acest fundal nu este încă deblocat.'}`);
+};
+
 // ── GDPR Export ──────────────────────────────────────
 const exportMyData = async () => {
   try {
@@ -750,6 +836,120 @@ onMounted(() => {
   padding: 2rem;
   border-radius: 20px;
   flex-wrap: wrap;
+}
+
+.profile-header.has-custom-bg {
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.profile-header.has-custom-bg .user-meta-header h2 {
+  color: #ffffff;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
+}
+
+.profile-header.has-custom-bg .handle {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.backgrounds-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+}
+
+.bg-tile {
+  position: relative;
+  width: 152px;
+  height: 88px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  background-color: rgba(15, 23, 42, 0.7);
+  background-size: cover;
+  background-position: center;
+  overflow: hidden;
+  padding: 0;
+  cursor: pointer;
+  transition: transform 0.18s ease, border-color 0.18s ease;
+}
+
+.bg-tile:hover {
+  transform: translateY(-2px);
+}
+
+.bg-tile.active {
+  border: 2.5px solid var(--color-primary);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.25);
+}
+
+.bg-tile-default {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  color: var(--color-text-secondary);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.bg-tile.active .bg-tile-default {
+  color: var(--color-primary);
+}
+
+.bg-tile-overlay {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  background: linear-gradient(180deg, rgba(6, 9, 19, 0.15) 0%, rgba(6, 9, 19, 0.78) 100%);
+}
+
+.bg-tile.locked .bg-tile-overlay {
+  background: rgba(6, 9, 19, 0.68);
+}
+
+.bg-lock-pill {
+  margin: auto;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+}
+
+.bg-tile-name {
+  padding: 0.35rem 0.55rem;
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bg-check-badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--color-primary);
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid #ffffff;
 }
 
 .avatar-wrapper {

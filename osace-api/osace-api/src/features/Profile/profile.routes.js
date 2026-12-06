@@ -111,8 +111,11 @@ module.exports = (pool, verifyToken) => {
     try {
       const periodFilter = parsePeriodParams(req.query.year ?? 'all', req.query.month);
       const userResult = await pool.query(
-        `SELECT id, display_name, first_name, last_name, email, role, created_at, avatar_url, student_verification_status
-         FROM users WHERE id = $1`,
+        `SELECT u.id, u.display_name, u.first_name, u.last_name, u.email, u.role, u.created_at, u.avatar_url, u.student_verification_status,
+                u.profile_background_key, pb.image_url AS profile_background_url, pb.name AS profile_background_name
+         FROM users u
+         LEFT JOIN profile_backgrounds pb ON pb.key = u.profile_background_key AND pb.is_active = true
+         WHERE u.id = $1`,
         [req.user.userId]
       );
 
@@ -634,6 +637,82 @@ router.get('/:id/badges', verifyToken, async (req, res) => {
     }
   });
 
+  // Traseu: GET /api/profile/backgrounds (catalogul fundalurilor + ce e deblocat pentru userul curent)
+  router.get('/backgrounds', verifyToken, async (req, res) => {
+    const userId = req.user.userId;
+    try {
+      const [userRes, bgRes] = await Promise.all([
+        pool.query('SELECT profile_background_key FROM users WHERE id = $1', [userId]),
+        pool.query(
+          `SELECT pb.key, pb.name, pb.description, pb.image_url, pb.accent_color,
+                  (upb.user_id IS NOT NULL) AS unlocked, upb.unlocked_at
+           FROM profile_backgrounds pb
+           LEFT JOIN user_profile_backgrounds upb
+             ON upb.background_key = pb.key AND upb.user_id = $1
+           WHERE pb.is_active = true
+           ORDER BY pb.sort_order ASC, pb.created_at ASC`,
+          [userId]
+        ),
+      ]);
+
+      res.json({
+        active_key: userRes.rows[0]?.profile_background_key || null,
+        backgrounds: bgRes.rows,
+      });
+    } catch (error) {
+      console.error('Eroare la preluarea fundalurilor de profil:', error);
+      res.status(500).json({ error: 'Eroare server.' });
+    }
+  });
+
+  // Traseu: PUT /api/profile/background (echipare sau resetare fundal de profil)
+  router.put('/background', verifyToken, async (req, res) => {
+    const userId = req.user.userId;
+    const rawKey = req.body?.background_key;
+    const key = rawKey ? String(rawKey).trim() : null;
+
+    try {
+      if (!key) {
+        await pool.query('UPDATE users SET profile_background_key = NULL WHERE id = $1', [userId]);
+        return res.json({
+          success: true,
+          profile_background_key: null,
+          profile_background_url: null,
+          profile_background_name: null,
+        });
+      }
+
+      const bgCheck = await pool.query(
+        'SELECT key, name, image_url FROM profile_backgrounds WHERE key = $1 AND is_active = true',
+        [key]
+      );
+      if (bgCheck.rows.length === 0) {
+        return res.status(404).json({ error: 'Fundalul selectat nu există.' });
+      }
+
+      const unlockCheck = await pool.query(
+        'SELECT 1 FROM user_profile_backgrounds WHERE user_id = $1 AND background_key = $2',
+        [userId, key]
+      );
+      if (unlockCheck.rowCount === 0) {
+        return res.status(403).json({ error: 'Nu ai deblocat încă acest fundal.' });
+      }
+
+      const bg = bgCheck.rows[0];
+      await pool.query('UPDATE users SET profile_background_key = $1 WHERE id = $2', [bg.key, userId]);
+
+      res.json({
+        success: true,
+        profile_background_key: bg.key,
+        profile_background_url: bg.image_url,
+        profile_background_name: bg.name,
+      });
+    } catch (error) {
+      console.error('Eroare la actualizarea fundalului de profil:', error);
+      res.status(500).json({ error: 'Eroare server.' });
+    }
+  });
+
   // Ruta dinamică /:id (Profilul PUBLIC al altcuiva)
   // Query params: ?year=2025|all &month=1..12|all, default = current academic year
   router.get('/:id', verifyToken, async (req, res) => {
@@ -647,8 +726,11 @@ router.get('/:id/badges', verifyToken, async (req, res) => {
 
     try {
       const result = await pool.query(
-        `SELECT id, display_name, first_name, last_name, avatar_url, role, created_at
-         FROM users WHERE id = $1`,
+        `SELECT u.id, u.display_name, u.first_name, u.last_name, u.avatar_url, u.role, u.created_at,
+                u.profile_background_key, pb.image_url AS profile_background_url, pb.name AS profile_background_name
+         FROM users u
+         LEFT JOIN profile_backgrounds pb ON pb.key = u.profile_background_key AND pb.is_active = true
+         WHERE u.id = $1`,
         [id]
       );
 
