@@ -1443,5 +1443,144 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
     }
   });
 
+  router.post('/public/share/:token/zip-ticket', publicShareLimiter, async (req, res) => {
+    try {
+      const { share, targetFolder, docs } = await archiveService.resolvePublicShareZipDocs(
+        pool,
+        req.params.token,
+        {
+          password: req.body?.password || null,
+          folderId: req.body?.folderId ?? null,
+          documentIds: Array.isArray(req.body?.documentIds) ? req.body.documentIds : [],
+        }
+      );
+
+      const cleanZipName =
+        sanitizeFileName(String(req.body?.zipName || targetFolder.name || 'osace-share').replace(/\.zip$/i, '')) +
+        '.zip';
+
+      const ticket = signArchiveTicket(
+        {
+          purpose: 'archive_public_zip_ticket',
+          shareId: share.id,
+          shareToken: req.params.token,
+          folderId: targetFolder.id,
+          documentIds: docs.map((d) => d.id),
+          zipName: cleanZipName,
+        },
+        '5m'
+      );
+
+      return res.json({
+        ticket,
+        url: `/archive/public/share-zip/${ticket}`,
+        count: docs.length,
+        zipName: cleanZipName,
+      });
+    } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      console.error('[ArchiveRoute] Error in POST /public/share/:token/zip-ticket:', err);
+      return res.status(500).json({ error: 'Eroare la pregătirea arhivei ZIP.' });
+    }
+  });
+
+  router.get('/public/share-zip/:ticket', publicShareFileLimiter, async (req, res) => {
+    let clientClosed = false;
+    req.on('close', () => {
+      clientClosed = true;
+    });
+
+    try {
+      const decoded = verifyArchiveTicket(req.params.ticket, 'archive_public_zip_ticket');
+      const shareRes = await pool.query('SELECT * FROM archive_share_links WHERE id = $1 AND token = $2', [
+        decoded.shareId,
+        decoded.shareToken,
+      ]);
+      if (shareRes.rowCount === 0 || !shareRes.rows[0].is_active) {
+        return res.status(404).json({ error: 'Link-ul de partajare a fost revocat.' });
+      }
+      const share = shareRes.rows[0];
+      if (share.expires_at && new Date(share.expires_at) < new Date()) {
+        return res.status(410).json({ error: 'Acest link de partajare a expirat.' });
+      }
+      if (!share.allow_download) {
+        return res.status(403).json({ error: 'Descărcarea este dezactivată pentru acest link.' });
+      }
+      if (
+        share.max_downloads !== null &&
+        share.max_downloads !== undefined &&
+        Number(share.download_count) >= Number(share.max_downloads)
+      ) {
+        return res.status(410).json({ error: 'Limita maximă de descărcări a fost atinsă.' });
+      }
+
+      if (!share.folder_id) {
+        return res.status(400).json({ error: 'Arhiva ZIP este disponibilă doar pentru foldere.' });
+      }
+      const inSubtree = await archiveService.isFolderWithinSubtree(pool, share.folder_id, decoded.folderId);
+      if (!inSubtree) {
+        return res.status(403).json({ error: 'Folderul nu aparține resursei partajate.' });
+      }
+
+      const cleanIds = Array.isArray(decoded.documentIds)
+        ? decoded.documentIds.map((x) => parseInt(x, 10)).filter((n) => !isNaN(n) && n > 0)
+        : [];
+      if (cleanIds.length === 0) {
+        return res.status(400).json({ error: 'Niciun fișier selectat.' });
+      }
+
+      const docsRes = await pool.query(
+        `SELECT id, folder_id, drive_file_id, name, original_name, size_bytes, created_at
+         FROM archive_documents
+         WHERE folder_id = $1 AND id = ANY($2::int[]) AND status = 'active'
+         ORDER BY created_at DESC`,
+        [decoded.folderId, cleanIds]
+      );
+      if (docsRes.rowCount === 0) {
+        return res.status(404).json({ error: 'Documentele nu mai sunt disponibile.' });
+      }
+
+      const docs = docsRes.rows;
+      await archiveService.incrementShareDownloadCount(pool, share.id);
+
+      const zipFilename = sanitizeFileName(decoded.zipName || 'osace-share.zip');
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(zipFilename)}"`);
+      res.setHeader('Cache-Control', 'private, no-cache, no-store, must-revalidate');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+
+      const zipWriter = new StreamingZipWriter(res);
+      for (const doc of docs) {
+        if (clientClosed) break;
+        const docStream = await googleDriveService.downloadFileStream(doc.drive_file_id);
+        await zipWriter.addStream(doc.original_name || doc.name || `document-${doc.id}`, docStream, doc.created_at);
+      }
+
+      if (!clientClosed) {
+        await zipWriter.finalize();
+      }
+
+      await archiveService.logArchiveAccess(pool, {
+        folderId: decoded.folderId,
+        userId: null,
+        action: ARCHIVE_ACTIONS.DOCUMENT_DOWNLOAD,
+        ip: getClientIp(req),
+        details: { bulkZip: true, viaShareId: share.id, count: docs.length, documentIds: docs.map((d) => d.id) },
+      });
+    } catch (err) {
+      if (err.statusCode && !res.headersSent) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      console.error('[ArchiveRoute] Error in GET /public/share-zip/:ticket:', err);
+      if (!res.headersSent) {
+        return res.status(500).json({ error: 'Eroare la generarea arhivei ZIP.' });
+      }
+      res.destroy(err);
+    }
+  });
+
   return router;
 };

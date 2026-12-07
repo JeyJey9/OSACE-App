@@ -2850,6 +2850,133 @@ async function incrementShareDownloadCount(pool, shareId) {
   await pool.query('UPDATE archive_share_links SET download_count = download_count + 1 WHERE id = $1', [shareId]);
 }
 
+/**
+ * Validează link-ul public și returnează documentele din folderul curent (exclusiv fișierele directe,
+ * fără subfoldere) eligibile pentru arhivare ZIP (fie o selecție de ID-uri, fie tot folderul curent).
+ */
+async function resolvePublicShareZipDocs(pool, token, { password = null, folderId = null, documentIds = [] } = {}) {
+  const res = await pool.query('SELECT * FROM archive_share_links WHERE token = $1', [String(token || '')]);
+  if (res.rowCount === 0 || !res.rows[0].is_active) {
+    const err = new Error('Link-ul de partajare nu există sau a fost revocat.');
+    err.statusCode = 404;
+    err.code = 'SHARE_NOT_FOUND';
+    throw err;
+  }
+
+  const row = res.rows[0];
+  if (row.expires_at && new Date(row.expires_at) < new Date()) {
+    const err = new Error('Acest link de partajare a expirat.');
+    err.statusCode = 410;
+    err.code = 'SHARE_EXPIRED';
+    throw err;
+  }
+
+  if (!row.allow_download) {
+    const err = new Error('Descărcarea este dezactivată pentru acest link.');
+    err.statusCode = 403;
+    throw err;
+  }
+
+  if (row.max_downloads !== null && row.max_downloads !== undefined && Number(row.download_count) >= Number(row.max_downloads)) {
+    const err = new Error('Limita maximă de descărcări pentru acest link a fost atinsă.');
+    err.statusCode = 410;
+    err.code = 'SHARE_LIMIT_REACHED';
+    throw err;
+  }
+
+  if (row.password_hash) {
+    const provided = password ? String(password).trim() : '';
+    if (!provided) {
+      const err = new Error('Acest link este protejat cu parolă.');
+      err.statusCode = 403;
+      err.code = 'SHARE_PASSWORD_REQUIRED';
+      throw err;
+    }
+    const validPass = await argon2.verify(row.password_hash, provided);
+    if (!validPass) {
+      const err = new Error('Parola introdusă este incorectă.');
+      err.statusCode = 403;
+      err.code = 'SHARE_PASSWORD_INVALID';
+      throw err;
+    }
+  }
+
+  if (!row.folder_id) {
+    const err = new Error('Descărcarea grupată este disponibilă doar pentru foldere partajate.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  let targetFolderId = row.folder_id;
+  if (folderId !== null && folderId !== undefined && folderId !== '') {
+    const parsedId = parseInt(folderId, 10);
+    if (isNaN(parsedId) || parsedId <= 0) {
+      const err = new Error('ID folder invalid.');
+      err.statusCode = 400;
+      throw err;
+    }
+    const inSubtree = await isFolderWithinSubtree(pool, row.folder_id, parsedId);
+    if (!inSubtree) {
+      const err = new Error('Folderul solicitat nu face parte din resursa partajată.');
+      err.statusCode = 403;
+      throw err;
+    }
+    targetFolderId = parsedId;
+  }
+
+  const folderRes = await pool.query('SELECT id, name FROM archive_folders WHERE id = $1', [targetFolderId]);
+  if (folderRes.rowCount === 0) {
+    const err = new Error('Folderul partajat nu mai este disponibil.');
+    err.statusCode = 404;
+    throw err;
+  }
+
+  let docsRes;
+  if (Array.isArray(documentIds) && documentIds.length > 0) {
+    const cleanIds = [...new Set(documentIds.map((x) => parseInt(x, 10)).filter((n) => !isNaN(n) && n > 0))].slice(0, 200);
+    if (cleanIds.length === 0) {
+      const err = new Error('Niciun fișier valid selectat.');
+      err.statusCode = 400;
+      throw err;
+    }
+    docsRes = await pool.query(
+      `SELECT id, folder_id, drive_file_id, name, original_name, size_bytes, created_at
+       FROM archive_documents
+       WHERE folder_id = $1 AND id = ANY($2::int[]) AND status = 'active'
+       ORDER BY created_at DESC`,
+      [targetFolderId, cleanIds]
+    );
+  } else {
+    docsRes = await pool.query(
+      `SELECT id, folder_id, drive_file_id, name, original_name, size_bytes, created_at
+       FROM archive_documents
+       WHERE folder_id = $1 AND status = 'active'
+       ORDER BY created_at DESC
+       LIMIT 200`,
+      [targetFolderId]
+    );
+  }
+
+  if (docsRes.rowCount === 0) {
+    const err = new Error('Nu există fișiere disponibile pentru descărcare în acest folder.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const totalBytes = docsRes.rows.reduce((sum, d) => sum + Number(d.size_bytes || 0), 0);
+  if (totalBytes > 2 * 1024 * 1024 * 1024) {
+    const err = new Error('Arhiva ZIP depășește limita de 2 GB per descărcare grupată.');
+    err.statusCode = 413;
+    throw err;
+  }
+
+  return {
+    share: row,
+    targetFolder: folderRes.rows[0],
+    docs: docsRes.rows,
+  };
+}
+
 module.exports = {
   logArchiveAccess,
   initDefaultFolderStructure,
@@ -2873,6 +3000,7 @@ module.exports = {
   listShareLinks,
   revokeShareLink,
   resolvePublicShare,
+  resolvePublicShareZipDocs,
   isFolderWithinSubtree,
   incrementShareDownloadCount,
   downloadDocument,

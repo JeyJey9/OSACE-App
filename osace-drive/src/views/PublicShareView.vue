@@ -56,6 +56,16 @@
               </template>
             </p>
           </div>
+          <button
+            v-if="canDownloadFolder"
+            class="btn btn-primary btn-sm hero-download-btn"
+            :disabled="isPreparingZip || isNavigating"
+            :title="subfoldersCount > 0 ? 'Descarcă toate fișierele din folderul curent (fără subfoldere)' : 'Descarcă toate fișierele din folder'"
+            @click="downloadCurrentFolderDocs"
+          >
+            <Download :size="15" />
+            <span>{{ isPreparingZip ? 'Se pregătește ZIP...' : `Descarcă folderul (${documentsCount})` }}</span>
+          </button>
         </div>
 
         <!-- Single Document -->
@@ -119,12 +129,64 @@
           </div>
 
           <div v-if="shareData.documents?.length > 0">
-            <div v-if="shareData.subfolders?.length > 0" class="public-section-label">
-              Fișiere ({{ shareData.documents.length }})
+            <div v-if="shareData.subfolders?.length > 0 || canDownloadFolder" class="public-files-toolbar">
+              <div class="public-toolbar-left">
+                <span class="public-section-label public-section-label-inline">
+                  Fișiere ({{ shareData.documents.length }})
+                </span>
+                <button
+                  v-if="canDownloadFolder"
+                  class="btn btn-ghost btn-sm select-all-btn"
+                  :disabled="isPreparingZip || isNavigating"
+                  @click="toggleSelectAll"
+                >
+                  <CheckSquare v-if="allDocsSelected" :size="15" />
+                  <Square v-else :size="15" />
+                  <span>{{ allDocsSelected ? 'Deselectează toate' : 'Selectează toate' }}</span>
+                </button>
+              </div>
+
+              <div v-if="canDownloadFolder && selectedCount > 0" class="public-selection-bar">
+                <span class="selected-count-pill">{{ selectedCount }} selectate</span>
+                <button
+                  class="btn btn-primary btn-sm"
+                  :disabled="isPreparingZip || isNavigating"
+                  @click="downloadSelectedDocs"
+                >
+                  <Download :size="14" />
+                  <span>{{ isPreparingZip ? 'Se pregătește...' : `Descarcă (${selectedCount})` }}</span>
+                </button>
+                <button
+                  class="btn btn-ghost btn-sm"
+                  :disabled="isPreparingZip"
+                  title="Anulează selecția"
+                  @click="clearSelection"
+                >
+                  <X :size="14" />
+                  <span>Anulează</span>
+                </button>
+              </div>
             </div>
+
             <div class="public-grid">
-              <div v-for="doc in shareData.documents" :key="doc.id" class="public-card panel" @click="previewingDoc = doc">
+              <div
+                v-for="doc in shareData.documents"
+                :key="doc.id"
+                class="public-card panel"
+                :class="{ 'is-selected': selectedDocIds.has(doc.id) }"
+                @click="handleCardClick(doc)"
+              >
                 <div class="public-thumb-box">
+                  <button
+                    v-if="canDownloadFolder"
+                    type="button"
+                    class="public-select-check"
+                    :class="{ checked: selectedDocIds.has(doc.id) }"
+                    :aria-label="selectedDocIds.has(doc.id) ? 'Deselectează fișierul' : 'Selectează fișierul'"
+                    @click.stop="toggleDocSelection(doc.id)"
+                  >
+                    <Check v-if="selectedDocIds.has(doc.id)" :size="14" />
+                  </button>
                   <img
                     v-if="doc.thumbnailUrl && !thumbFailed[doc.id]"
                     :src="buildApiUrl(doc.thumbnailUrl)"
@@ -167,15 +229,18 @@
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
-import { Folder, ChevronRight, ArrowLeft } from 'lucide-vue-next';
+import { Folder, ChevronRight, ArrowLeft, Download, Check, CheckSquare, Square, X } from 'lucide-vue-next';
 import api from '../services/api';
 import DocumentPreviewModal from '../components/DocumentPreviewModal.vue';
+import { showToast } from '../stores/toast';
 import { formatBytes, formatDate, buildApiUrl, triggerUrlDownload } from '../utils/formatters';
 
 const route = useRoute();
 const isLoading = ref(true);
 const isNavigating = ref(false);
+const isPreparingZip = ref(false);
 const currentFolderId = ref(null);
+const selectedDocIds = ref(new Set());
 const needsPassword = ref(false);
 const passwordInput = ref('');
 const passwordError = ref('');
@@ -186,6 +251,16 @@ const thumbFailed = reactive({});
 
 const subfoldersCount = computed(() => shareData.value?.subfolders?.length || 0);
 const documentsCount = computed(() => shareData.value?.documents?.length || 0);
+const canDownloadFolder = computed(
+  () =>
+    shareData.value?.type === 'folder' &&
+    Boolean(shareData.value?.share?.allowDownload) &&
+    (shareData.value?.documents?.length || 0) > 0
+);
+const selectedCount = computed(() => selectedDocIds.value.size);
+const allDocsSelected = computed(
+  () => canDownloadFolder.value && selectedCount.value === shareData.value.documents.length
+);
 
 const shareTitle = computed(() => {
   if (!shareData.value) return '';
@@ -213,6 +288,7 @@ async function loadShare(targetFolderId = currentFolderId.value, isSubNav = fals
     needsPassword.value = false;
     shareData.value = res.data;
     currentFolderId.value = targetFolderId;
+    selectedDocIds.value = new Set();
     if (isSubNav) {
       previewingDoc.value = null;
     }
@@ -249,6 +325,82 @@ function goParentFolder() {
 function downloadPublicDoc(doc) {
   if (!doc?.downloadUrl) return;
   triggerUrlDownload(buildApiUrl(doc.downloadUrl), doc.original_name || doc.name);
+}
+
+function toggleDocSelection(docId) {
+  const next = new Set(selectedDocIds.value);
+  if (next.has(docId)) {
+    next.delete(docId);
+  } else {
+    next.add(docId);
+  }
+  selectedDocIds.value = next;
+}
+
+function toggleSelectAll() {
+  if (!canDownloadFolder.value) return;
+  if (allDocsSelected.value) {
+    selectedDocIds.value = new Set();
+  } else {
+    selectedDocIds.value = new Set(shareData.value.documents.map((d) => d.id));
+  }
+}
+
+function clearSelection() {
+  selectedDocIds.value = new Set();
+}
+
+function handleCardClick(doc) {
+  if (canDownloadFolder.value && selectedCount.value > 0) {
+    toggleDocSelection(doc.id);
+    return;
+  }
+  previewingDoc.value = doc;
+}
+
+async function downloadZip({ documentIds = [], zipName }) {
+  if (isPreparingZip.value) return;
+  isPreparingZip.value = true;
+  try {
+    const res = await api.post(`/archive/public/share/${route.params.token}/zip-ticket`, {
+      password: passwordInput.value || undefined,
+      folderId: currentFolderId.value || undefined,
+      documentIds,
+      zipName,
+    });
+    triggerUrlDownload(buildApiUrl(res.data.url), res.data.zipName || 'osace-share.zip');
+    showToast(`Se descarcă arhiva ZIP (${res.data.count} fișiere)...`, 'success');
+  } catch (err) {
+    showToast(err.response?.data?.error || 'Nu s-a putut pregăti arhiva ZIP.', 'error');
+  } finally {
+    isPreparingZip.value = false;
+  }
+}
+
+function downloadSelectedDocs() {
+  if (selectedCount.value === 0) return;
+  if (selectedCount.value === 1) {
+    const [onlyId] = Array.from(selectedDocIds.value);
+    const doc = shareData.value?.documents?.find((d) => d.id === onlyId);
+    if (doc) downloadPublicDoc(doc);
+    return;
+  }
+  downloadZip({
+    documentIds: Array.from(selectedDocIds.value),
+    zipName: `${shareTitle.value}-selectie`,
+  });
+}
+
+function downloadCurrentFolderDocs() {
+  if (!canDownloadFolder.value) return;
+  if (shareData.value.documents.length === 1) {
+    downloadPublicDoc(shareData.value.documents[0]);
+    return;
+  }
+  downloadZip({
+    documentIds: [],
+    zipName: shareTitle.value,
+  });
 }
 
 onMounted(() => loadShare(null, false));
@@ -313,9 +465,15 @@ onMounted(() => loadShare(null, false));
 .share-hero {
   padding: 18px 20px;
   margin-bottom: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
 }
 .share-hero h2 { font-size: 1.1rem; font-weight: 700; margin-bottom: 4px; }
 .hero-meta { font-size: 0.78rem; color: var(--text-muted); }
+.hero-download-btn { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
 
 .single-doc-card {
   padding: 24px;
@@ -345,6 +503,7 @@ onMounted(() => loadShare(null, false));
 .public-card:hover { border-color: var(--border-strong); transform: translateY(-1px); }
 
 .public-thumb-box {
+  position: relative;
   aspect-ratio: 16 / 10;
   background: #0b0c10;
   display: flex;
@@ -352,6 +511,34 @@ onMounted(() => loadShare(null, false));
   justify-content: center;
   overflow: hidden;
   border-bottom: 1px solid var(--border-subtle);
+}
+.public-card.is-selected {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px var(--primary);
+}
+.public-select-check {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: 1.5px solid rgba(255, 255, 255, 0.75);
+  background: rgba(11, 12, 16, 0.62);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 2;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.public-select-check:hover {
+  border-color: var(--primary);
+}
+.public-select-check.checked {
+  background: var(--primary);
+  border-color: var(--primary);
 }
 .public-thumb-box img { width: 100%; height: 100%; object-fit: cover; }
 .ext-pill { font-family: var(--font-mono); font-size: 0.78rem; font-weight: 700; color: var(--text-muted); }
@@ -498,6 +685,54 @@ onMounted(() => loadShare(null, false));
 
 .empty-folder-panel {
   margin: 24px auto;
+}
+
+.public-files-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.public-toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.public-section-label-inline {
+  margin-bottom: 0;
+}
+
+.select-all-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.public-selection-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.selected-count-pill {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--primary);
+  padding: 4px 10px;
+  border-radius: var(--radius-xs);
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.public-selection-bar .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .spinner { width: 28px; height: 28px; border: 2px solid rgba(255,255,255,0.1); border-top-color: var(--primary); border-radius: 50%; animation: spin 0.6s linear infinite; }
