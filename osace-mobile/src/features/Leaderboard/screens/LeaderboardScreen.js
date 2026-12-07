@@ -26,6 +26,7 @@ import {
   buildPeriodQuery,
 } from '../../../constants/periodFilters';
 import { useTranslation } from '../../../i18n/LanguageContext';
+import { MAX_UI_FONT_SCALE } from '../../../utils/responsive';
 
 const RANK_COLORS = {
   1: '#FFD700', // Gold
@@ -226,21 +227,37 @@ export default function LeaderboardScreen() {
             <Text style={styles.youBadgeText}>{t('leaderboard.you')}</Text>
           </View>
         )}
-        <TouchableOpacity onPress={() => openPublicProfile(podiumUser.id)}>
-          <Text style={styles.podiumName} numberOfLines={1}>{podiumUser.display_name}</Text>
+        <TouchableOpacity onPress={() => openPublicProfile(podiumUser.id)} style={{ maxWidth: '100%' }}>
+          <Text
+            style={styles.podiumName}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
+            maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+          >
+            {podiumUser.display_name}
+          </Text>
         </TouchableOpacity>
         {(podiumUser.year_champion_label || singleMonthLabel) && (
           <View style={styles.podiumChampRow}>
             {!!podiumUser.year_champion_label && (
               <View style={[styles.podiumChampChip, { backgroundColor: isDark ? 'rgba(142, 68, 173, 0.22)' : '#f3e8ff' }]}>
-                <Text style={[styles.podiumChampText, { color: isDark ? '#c084fc' : '#7e22ce' }]} numberOfLines={1}>
+                <Text
+                  style={[styles.podiumChampText, { color: isDark ? '#c084fc' : '#7e22ce' }]}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+                >
                   {t('leaderboard.yearBadgeShort')}
                 </Text>
               </View>
             )}
             {!!singleMonthLabel && (
               <View style={styles.podiumChampChip}>
-                <Text style={styles.podiumChampText} numberOfLines={1}>
+                <Text
+                  style={styles.podiumChampText}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+                >
                   🏆 {shortMonth || t('leaderboard.monthFallback')}
                 </Text>
               </View>
@@ -248,11 +265,19 @@ export default function LeaderboardScreen() {
           </View>
         )}
         <View style={styles.podiumHoursContainer}>
-          <Text style={[styles.podiumHours, { color: rankColor }]}>
+          <Text
+            style={[styles.podiumHours, { color: rankColor }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.8}
+            maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+          >
             {getDisplayHours(podiumUser).toFixed(1)}
             <Text style={styles.podiumHoursLabel}> {t('common.hoursUnit')}</Text>
           </Text>
-          <Text style={styles.podiumActivities}>{t('leaderboard.activitiesShort', { count: actCount })}</Text>
+          <Text style={styles.podiumActivities} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+            {t('leaderboard.activitiesShort', { count: actCount })}
+          </Text>
         </View>
       </View>
     );
@@ -272,7 +297,7 @@ export default function LeaderboardScreen() {
         ]}
         onPress={() => openPublicProfile(item.id)}
       >
-        <Text style={[styles.rank, isMe && { color: colors.primary, fontWeight: '900' }]}>
+        <Text style={[styles.rank, isMe && { color: colors.primary, fontWeight: '900' }]} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
           #{item._rank}
         </Text>
         {item.avatar_url ? (
@@ -285,30 +310,36 @@ export default function LeaderboardScreen() {
             <Ionicons name="person" size={20} color={colors.textSecondary} />
           </View>
         )}
-        <View style={{ flex: 1, marginRight: 10 }}>
+        <View style={{ flex: 1, minWidth: 0, marginRight: 10 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            <Text style={[styles.name, isMe && { color: colors.primary, fontWeight: '800' }]} numberOfLines={1}>
+            <Text
+              style={[styles.name, isMe && { color: colors.primary, fontWeight: '800' }]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+            >
               {item.display_name}
             </Text>
             {!!item.year_champion_label && (
               <View style={[styles.rowChampPill, { backgroundColor: 'rgba(142, 68, 173, 0.16)' }]}>
-                <Text style={[styles.rowChampText, { color: '#9b59b6' }]} numberOfLines={1}>{t('leaderboard.yearChampPill')}</Text>
+                <Text style={[styles.rowChampText, { color: '#9b59b6' }]} numberOfLines={1} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+                  {t('leaderboard.yearChampPill')}
+                </Text>
               </View>
             )}
             {!!singleMonthLabel && (
               <View style={[styles.rowChampPill, { backgroundColor: 'rgba(245, 158, 11, 0.16)' }]}>
-                <Text style={[styles.rowChampText, { color: '#d97706' }]} numberOfLines={1}>
+                <Text style={[styles.rowChampText, { color: '#d97706' }]} numberOfLines={1} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
                   🏆 {shortMonth || t('leaderboard.monthChampPill')}
                 </Text>
               </View>
             )}
           </View>
-          <Text style={styles.itemMeta} numberOfLines={1}>
+          <Text style={styles.itemMeta} numberOfLines={1} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
             {actCount} {actLabel}{isMe ? ` · ${t('leaderboard.you')}` : ''}
           </Text>
         </View>
         <View style={styles.hoursContainer}>
-          <Text style={[styles.hours, isMe && { color: colors.primary }]}>
+          <Text style={[styles.hours, isMe && { color: colors.primary }]} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
             {getDisplayHours(item).toFixed(1)}
             <Text style={styles.hoursLabel}> {t('common.hoursUnit')}</Text>
           </Text>
@@ -396,7 +427,9 @@ export default function LeaderboardScreen() {
                         style={[styles.filterButton, isActive && { backgroundColor: cat.color, borderColor: cat.color }]}
                         onPress={() => setSelectedCategory(cat.key)}
                       >
-                        <Text style={isActive ? styles.filterTextActive : styles.filterText}>{cat.label}</Text>
+                        <Text style={isActive ? styles.filterTextActive : styles.filterText} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+                          {cat.label}
+                        </Text>
                       </TouchableOpacity>
                     );
                   })}
@@ -439,7 +472,7 @@ export default function LeaderboardScreen() {
                           style={styles.spotlightAvatar}
                         />
                       ) : null}
-                      <Text style={styles.spotlightText} numberOfLines={1}>
+                      <Text style={styles.spotlightText} numberOfLines={1} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
                         <Text style={styles.spotlightLabel}>{t('leaderboard.volunteerOfMonth', { label: spotlights.previousMonth.label })}</Text>
                         <Text style={styles.spotlightWinner}>{prevMonthWinner.display_name}</Text>
                         <Text style={styles.spotlightHours}> · {parseFloat(prevMonthWinner.total_hours).toFixed(1)}{t('common.hoursShort')}</Text>
@@ -461,7 +494,7 @@ export default function LeaderboardScreen() {
                           style={styles.spotlightAvatar}
                         />
                       ) : null}
-                      <Text style={styles.spotlightText} numberOfLines={1}>
+                      <Text style={styles.spotlightText} numberOfLines={1} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
                         <Text style={styles.spotlightLabelYear}>{t('leaderboard.volunteerOfYear', { label: spotlights.academicYear.label })}</Text>
                         <Text style={styles.spotlightWinner}>{yearWinner.display_name}</Text>
                         <Text style={styles.spotlightHoursYear}> · {parseFloat(yearWinner.total_hours).toFixed(1)}{t('common.hoursShort')}</Text>

@@ -5,7 +5,7 @@
 const HOME_EVENTS_QUERY = `
   SELECT 
     e.id, e.title, e.description, e.start_time, e.end_time, e.location, e.created_at, e.category,
-    (SELECT COUNT(*) FROM event_attendance WHERE event_id = e.id) as participant_count,
+    (SELECT COUNT(*)::int FROM event_attendance WHERE event_id = e.id) as participant_count,
     (
       SELECT json_agg(json_build_object('avatar_url', u.avatar_url))
       FROM (
@@ -28,7 +28,7 @@ const HOME_EVENTS_ALL_QUERY = `
     e.id, e.title, e.description, e.start_time, e.end_time, e.location, e.created_at, e.category,
     (ea.user_id IS NOT NULL) AS is_attending,
     ea.confirmation_status,
-    (SELECT COUNT(*) FROM event_attendance WHERE event_id = e.id) as participant_count,
+    (SELECT COUNT(*)::int FROM event_attendance WHERE event_id = e.id) as participant_count,
     (
       SELECT json_agg(json_build_object('avatar_url', u.avatar_url))
       FROM (
@@ -91,7 +91,7 @@ const EVENT_DETAILS_QUERY = `
     e.category,
     u.display_name as coordinator_name,
     u.avatar_url as coordinator_avatar,
-    (SELECT COUNT(*) FROM event_attendance WHERE event_id = e.id) as participant_count,
+    (SELECT COUNT(*)::int FROM event_attendance WHERE event_id = e.id) as participant_count,
     EXISTS (
       SELECT 1 FROM event_attendance ea_user WHERE ea_user.event_id = e.id AND ea_user.user_id = $2
     ) as is_attending,
@@ -106,7 +106,7 @@ const EVENT_DETAILS_QUERY = `
 const PUBLIC_CALENDAR_QUERY = `
   SELECT 
     e.id, e.title, e.description, e.start_time, e.end_time, e.location, e.category,
-    (SELECT COUNT(*) FROM event_attendance WHERE event_id = e.id) as participant_count,
+    (SELECT COUNT(*)::int FROM event_attendance WHERE event_id = e.id) as participant_count,
     (
       SELECT json_agg(json_build_object('avatar_url', u.avatar_url))
       FROM (

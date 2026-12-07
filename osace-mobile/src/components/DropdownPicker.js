@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Modal, FlatList, SafeAreaView } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Modal, FlatList } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useThemeColor } from '../constants/useThemeColor';
 import { useTranslation } from '../i18n/LanguageContext';
+import { MAX_UI_FONT_SCALE } from '../utils/responsive';
 
 export default function DropdownPicker({ 
   options, // Array of { label: string, value: any }
@@ -14,6 +16,7 @@ export default function DropdownPicker({
   const [modalVisible, setModalVisible] = useState(false);
   const { colors, isDark } = useThemeColor();
   const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
   const resolvedPlaceholder = placeholder || t('common.dropdown.defaultPlaceholder');
   const styles = createStyles(colors, isDark);
 
@@ -30,7 +33,13 @@ export default function DropdownPicker({
         style={[styles.pickerButton, style]} 
         onPress={() => setModalVisible(true)}
       >
-        <Text style={styles.pickerText} numberOfLines={1}>
+        <Text
+          style={styles.pickerText}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.75}
+          maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+        >
           {selectedOption ? selectedOption.label : resolvedPlaceholder}
         </Text>
         <Ionicons name="chevron-down" size={16} color={colors.textSecondary} />
@@ -48,9 +57,9 @@ export default function DropdownPicker({
             activeOpacity={1} 
             onPress={() => setModalVisible(false)} 
           />
-          <SafeAreaView style={styles.modalContent}>
+          <View style={[styles.modalContent, { paddingBottom: Math.max(insets.bottom, 16) }]}>
              <View style={styles.handleBar} />
-             <Text style={styles.modalTitle}>{resolvedPlaceholder}</Text>
+             <Text style={styles.modalTitle} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>{resolvedPlaceholder}</Text>
              <FlatList
                 data={options}
                 keyExtractor={(item) => String(item.value)}
@@ -63,6 +72,8 @@ export default function DropdownPicker({
                       style={[styles.optionText, item.value === selectedValue && styles.optionTextSelected]}
                       numberOfLines={1}
                       adjustsFontSizeToFit
+                      minimumFontScale={0.78}
+                      maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
                     >
                       {item.label}
                     </Text>
@@ -73,7 +84,7 @@ export default function DropdownPicker({
                 )}
                 contentContainerStyle={{ paddingBottom: 20 }}
              />
-          </SafeAreaView>
+          </View>
         </View>
       </Modal>
     </>
@@ -85,7 +96,8 @@ const createStyles = (colors, isDark) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
+    minWidth: 0,
+    paddingHorizontal: 12,
     paddingVertical: 10,
     backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : '#f0f0f0',
     borderRadius: 12,

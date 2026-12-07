@@ -18,6 +18,7 @@ import { useThemeColor } from '../../../constants/useThemeColor';
 import EmptyState from '../../../components/EmptyState';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useTranslation } from '../../../i18n/LanguageContext';
+import { MAX_UI_FONT_SCALE } from '../../../utils/responsive';
 
 // Formatare dată safe — returnează 'N/A' dacă isoString e null/undefined
 const safeDate = (isoString, opts, intlLocale, fallback = 'N/A') => {
@@ -192,6 +193,7 @@ export default function HomeScreen({ navigation }) {
   const renderEventItem = ({ item }) => {
     const tag = CATEGORY_TAGS[item.category] || CATEGORY_TAGS.default;
     const participants = item.top_participants || [];
+    const participantCount = Number(item.participant_count || 0);
     const attendanceBadge = item.is_attending ? getAttendanceBadge(item.confirmation_status) : null;
 
     return (
@@ -201,9 +203,17 @@ export default function HomeScreen({ navigation }) {
         activeOpacity={0.7}
       >
         <View style={styles.cardHeader}>
-          <Text style={styles.eventTitle} numberOfLines={1}>{item.title}</Text>
+          <Text
+            style={styles.eventTitle}
+            numberOfLines={1}
+            maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+          >
+            {item.title}
+          </Text>
           <View style={[styles.tagBadge, { backgroundColor: tag.color + '20' }]}>
-            <Text style={[styles.tagText, { color: tag.color }]}>{tag.label}</Text>
+            <Text style={[styles.tagText, { color: tag.color }]} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+              {tag.label}
+            </Text>
           </View>
         </View>
 
@@ -212,7 +222,7 @@ export default function HomeScreen({ navigation }) {
             <View style={styles.infoIconWrapper}>
               <Ionicons name="calendar-outline" size={14} color={colors.textSecondary} />
             </View>
-            <Text style={styles.eventDetails}>
+            <Text style={styles.eventDetails} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
               {safeDate(item.start_time, { dateStyle: 'medium', timeStyle: 'short' }, intlLocale, t('events.na'))}
             </Text>
           </View>
@@ -220,7 +230,9 @@ export default function HomeScreen({ navigation }) {
             <View style={styles.infoIconWrapper}>
               <Ionicons name="location-outline" size={14} color={colors.textSecondary} />
             </View>
-            <Text style={styles.eventDetails} numberOfLines={1}>{item.location}</Text>
+            <Text style={styles.eventDetails} numberOfLines={1} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+              {item.location}
+            </Text>
           </View>
           {attendanceBadge && (
             <View
@@ -230,7 +242,11 @@ export default function HomeScreen({ navigation }) {
               ]}
             >
               <Ionicons name={attendanceBadge.icon} size={15} color={attendanceBadge.color} />
-              <Text style={[styles.attendanceBadgeText, { color: attendanceBadge.color }]} numberOfLines={1}>
+              <Text
+                style={[styles.attendanceBadgeText, { color: attendanceBadge.color }]}
+                numberOfLines={1}
+                maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+              >
                 {attendanceBadge.label}
               </Text>
             </View>
@@ -252,14 +268,18 @@ export default function HomeScreen({ navigation }) {
                     )}
                   </View>
                 ))}
-                {item.participant_count > participants.length && (
+                {participantCount > participants.length && (
                   <View style={[styles.stackedAvatar, styles.moreAvatar]}>
-                    <Text style={styles.moreAvatarText}>+{item.participant_count - participants.length}</Text>
+                    <Text style={styles.moreAvatarText} maxFontSizeMultiplier={1}>
+                      +{participantCount - participants.length}
+                    </Text>
                   </View>
                 )}
               </View>
             ) : (
-              <Text style={styles.noAttendeesText}>{t('events.home.beFirst')}</Text>
+              <Text style={styles.noAttendeesText} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+                {t('events.home.beFirst')}
+              </Text>
             )}
           </View>
 
@@ -267,7 +287,9 @@ export default function HomeScreen({ navigation }) {
             style={[styles.detailsButton, { backgroundColor: STANDARD_BLUE + '15', borderColor: STANDARD_BLUE + '40', borderWidth: 1 }]}
             onPress={() => navigation.navigate('EventDetail', { eventId: item.id, eventTitle: item.title })}
           >
-            <Text style={[styles.detailsButtonText, { color: STANDARD_BLUE }]}>{t('events.home.detailsBtn')}</Text>
+            <Text style={[styles.detailsButtonText, { color: STANDARD_BLUE }]} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+              {t('events.home.detailsBtn')}
+            </Text>
             <Ionicons name="chevron-forward" size={16} color={STANDARD_BLUE} />
           </TouchableOpacity>
         </View>

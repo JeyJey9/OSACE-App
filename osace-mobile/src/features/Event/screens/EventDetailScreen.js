@@ -8,7 +8,7 @@ import {
   ActivityIndicator, 
   Alert, 
   TouchableOpacity,
-  useWindowDimensions,
+  Platform,
   Image,
   Animated,
   Easing
@@ -20,12 +20,12 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { format } from 'date-fns';
 import RenderHtml from 'react-native-render-html';
 
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import ScreenContainer from '../../../components/layout/ScreenContainer';
 import * as Haptics from 'expo-haptics';
 import { BlurView } from 'expo-blur';
 import { useTranslation } from '../../../i18n/LanguageContext';
+import { useResponsiveLayout, MAX_UI_FONT_SCALE } from '../../../utils/responsive';
 
 const SkeletonAvatar = ({ colors }) => {
   const opacity = useRef(new Animated.Value(0.3)).current;
@@ -64,9 +64,7 @@ export default function EventDetailScreen() {
   const route = useRoute();
   const navigation = useNavigation();
   const { eventId } = route.params;
-  const { width } = useWindowDimensions();
-  
-  const insets = useSafeAreaInsets();
+  const { width, insets, isSmallPhone, isCompact, horizontalPadding } = useResponsiveLayout();
   const { colors, isDark } = useThemeColor();
   const { t, dateLocale } = useTranslation();
 
@@ -95,7 +93,7 @@ export default function EventDetailScreen() {
       setEventData(prev => ({
         ...prev,
         is_attending: true,
-        participant_count: prev.participant_count + 1,
+        participant_count: Number(prev.participant_count || 0) + 1,
         confirmation_status: 'pending' 
       }));
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -134,7 +132,7 @@ export default function EventDetailScreen() {
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
               setEventData(prev => ({
                 ...prev, is_attending: false,
-                participant_count: Math.max(0, prev.participant_count - 1),
+                participant_count: Math.max(0, Number(prev.participant_count || 0) - 1),
                 confirmation_status: null 
               }));
               Toast.show({ type: 'info', text1: t('events.detail.unattendSuccessTitle'), text2: t('events.detail.unattendSuccessBody'), visibilityTime: 3000 });
@@ -156,7 +154,10 @@ export default function EventDetailScreen() {
   const fetchEventDetails = async () => {
     try {
       const response = await api.get(`/api/events/${eventId}`);
-      setEventData(response.data);
+      setEventData({
+        ...response.data,
+        participant_count: Number(response.data?.participant_count || 0),
+      });
     } catch (error) {
       Alert.alert(t('common.error'), t('events.detail.loadError'));
       navigation.goBack();
@@ -193,9 +194,23 @@ export default function EventDetailScreen() {
           <Ionicons name={icon} size={20} color={colors.primary} />
         )}
       </View>
-      <View style={{ flex: 1 }}>
-        <Text style={styles.infoLabel}>{label}</Text>
-        <Text style={styles.infoValue} numberOfLines={2}>{value}</Text>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text
+          style={styles.infoLabel}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.78}
+          maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+        >
+          {label}
+        </Text>
+        <Text
+          style={styles.infoValue}
+          numberOfLines={2}
+          maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+        >
+          {value}
+        </Text>
       </View>
     </View>
   );
@@ -245,30 +260,75 @@ export default function EventDetailScreen() {
     bannerText = t('events.detail.statusMissedOver');
   }
 
+  const heroTint = isDark ? tag.color + '25' : tag.color + '15';
+  const topBarPaddingTop = Math.max(insets.top, Platform.OS === 'ios' ? 44 : 24) + 6;
+  const participantCount = Number(eventData.participant_count || 0);
+
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
+      {/* Fixed Safe-Area Top Bar (never collides with notch, clock or scrolled text) */}
+      <View style={{ backgroundColor: colors.background, zIndex: 10 }}>
+        <View
+          style={[
+            styles.fixedTopBar,
+            {
+              backgroundColor: heroTint,
+              paddingTop: topBarPaddingTop,
+              paddingHorizontal: horizontalPadding,
+            },
+          ]}
+        >
+          <TouchableOpacity
+            style={styles.backButton}
+            onPress={() => navigation.goBack()}
+            hitSlop={8}
+          >
+            <Ionicons name="arrow-back" size={22} color={colors.textPrimary} />
+          </TouchableOpacity>
+          <View style={[styles.tagContainer, { backgroundColor: tag.color + '20' }]}>
+            <Text
+              style={[styles.tagText, { color: tag.color }]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+            >
+              {tag.label}
+            </Text>
+          </View>
+        </View>
+      </View>
+
       <ScrollView 
         style={styles.container}
-        contentContainerStyle={{ paddingBottom: 350 }} // Increased space for floating footer and banners
+        contentContainerStyle={{ paddingBottom: 240 + Math.max(insets.bottom, 20) }}
         showsVerticalScrollIndicator={false}
         bounces={false}
       >
         {/* Dynamic Hero Header */}
-        <View style={[styles.heroHeader, { backgroundColor: isDark ? tag.color + '25' : tag.color + '15' }]}>
-          <TouchableOpacity 
-            style={styles.backButton} 
-            onPress={() => navigation.goBack()}
+        <View
+          style={[
+            styles.heroHeader,
+            {
+              backgroundColor: heroTint,
+              paddingHorizontal: horizontalPadding,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.heroTitle,
+              {
+                fontSize: isSmallPhone ? 22 : isCompact ? 24 : 28,
+                lineHeight: isSmallPhone ? 28 : isCompact ? 30 : 34,
+              },
+            ]}
+            maxFontSizeMultiplier={1.2}
           >
-            <Ionicons name="arrow-back" size={24} color={colors.textPrimary} />
-          </TouchableOpacity>
-          <View style={[styles.tagContainer, { backgroundColor: tag.color + '20' }]}>
-            <Text style={[styles.tagText, { color: tag.color }]}>{tag.label}</Text>
-          </View>
-          <Text style={styles.heroTitle}>{title}</Text>
+            {title}
+          </Text>
         </View>
 
         {/* Floating Info Grid */}
-        <View style={styles.infoCard}>
+        <View style={[styles.infoCard, { marginHorizontal: horizontalPadding }]}>
           
           {/* Custom Timeline for "Când" */}
           <View style={styles.timelineContainer}>
@@ -278,8 +338,12 @@ export default function EventDetailScreen() {
                 <View style={[styles.timelineDot, { backgroundColor: '#27ae60' }]} />
               </View>
               <View style={styles.timelineContent}>
-                <Text style={styles.timelineLabel}>{t('events.detail.startsLabel')}</Text>
-                <Text style={styles.timelineValue}>{format(new Date(safeStartTime), 'dd MMM yyyy, HH:mm', { locale: dateLocale })}</Text>
+                <Text style={styles.timelineLabel} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+                  {t('events.detail.startsLabel')}
+                </Text>
+                <Text style={styles.timelineValue} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+                  {format(new Date(safeStartTime), 'dd MMM yyyy, HH:mm', { locale: dateLocale })}
+                </Text>
               </View>
             </View>
             
@@ -296,29 +360,48 @@ export default function EventDetailScreen() {
                 <View style={[styles.timelineDot, { backgroundColor: '#e74c3c' }]} />
               </View>
               <View style={styles.timelineContent}>
-                <Text style={styles.timelineLabel}>{t('events.detail.endsLabel')}</Text>
-                <Text style={styles.timelineValue}>{format(new Date(safeEndTime), 'dd MMM yyyy, HH:mm', { locale: dateLocale })}</Text>
+                <Text style={styles.timelineLabel} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+                  {t('events.detail.endsLabel')}
+                </Text>
+                <Text style={styles.timelineValue} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+                  {format(new Date(safeEndTime), 'dd MMM yyyy, HH:mm', { locale: dateLocale })}
+                </Text>
               </View>
             </View>
           </View>
 
           <View style={styles.horizontalDivider} />
           
-          <View style={styles.infoRow}>
+          <View style={isCompact ? styles.infoStack : styles.infoRow}>
             <InfoCardItem icon="location-outline" label={t('events.detail.whereLabel')} value={location} />
-            <View style={styles.verticalDivider} />
+            {isCompact ? (
+              <View style={styles.horizontalDivider} />
+            ) : (
+              <View style={styles.verticalDivider} />
+            )}
             <InfoCardItem icon="person-circle-outline" label={t('events.detail.coordinatorLabel')} value={coordinator_name} avatarUrl={coordinator_avatar} />
           </View>
         </View>
 
         {/* Overlapping Avatar Stack for Attendees */}
-        <View style={styles.attendeesBlock}>
+        <View style={[styles.attendeesBlock, { paddingHorizontal: horizontalPadding }]}>
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>{t('events.detail.whoAttending')}</Text>
-            <Text style={styles.attendeesCount}>
-              {eventData.participant_count === 1
+            <Text
+              style={[styles.sectionTitle, { flex: 1, marginRight: 8, marginBottom: 0 }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.78}
+              maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+            >
+              {t('events.detail.whoAttending')}
+            </Text>
+            <Text
+              style={styles.attendeesCount}
+              maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+            >
+              {participantCount === 1
                 ? t('events.detail.registeredSingle')
-                : t('events.detail.registeredCount', { count: eventData.participant_count })}
+                : t('events.detail.registeredCount', { count: participantCount })}
             </Text>
           </View>
           
@@ -361,11 +444,11 @@ export default function EventDetailScreen() {
           </View>
         </View>
 
-        <View style={styles.descriptionBlock}>
-          <Text style={styles.sectionTitle}>{t('events.detail.aboutTitle')}</Text>
+        <View style={[styles.descriptionBlock, { paddingHorizontal: horizontalPadding }]}>
+          <Text style={styles.sectionTitle} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>{t('events.detail.aboutTitle')}</Text>
           <View style={{ width: '100%' }}>
             <RenderHtml
-              contentWidth={width - 40}
+              contentWidth={width - horizontalPadding * 2}
               source={memoizedDescription}
               baseStyle={{
                 color: colors.textPrimary,
@@ -389,6 +472,7 @@ export default function EventDetailScreen() {
         style={[
           styles.floatingFooter, 
           { 
+            paddingHorizontal: horizontalPadding,
             paddingBottom: Math.max(insets.bottom, 20),
             backgroundColor: isDark ? 'rgba(255, 255, 255, 0.04)' : 'rgba(255, 255, 255, 0.1)' 
           }
@@ -416,7 +500,9 @@ export default function EventDetailScreen() {
           <View style={[styles.floatingCard, bannerStyle]}>
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
               <Ionicons name={bannerIcon} size={20} color={bannerColor} />
-              <Text style={[styles.statusBannerText, { color: bannerColor }]}>{bannerText}</Text>
+              <Text style={[styles.statusBannerText, { color: bannerColor }]} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+                {bannerText}
+              </Text>
             </View>
           </View>
         )}
@@ -432,7 +518,13 @@ export default function EventDetailScreen() {
             ) : (
               <>
                 <Ionicons name={is_attending ? "close" : "calendar-clear"} size={22} color={is_attending ? "#e74c3c" : "white"} />
-                <Text style={[styles.actionButtonText, is_attending && { color: '#e74c3c' }]}>
+                <Text
+                  style={[styles.actionButtonText, is_attending && { color: '#e74c3c' }]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.85}
+                  maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+                >
                   {is_attending ? t('events.detail.leaveButton') : t('events.detail.joinButton')}
                 </Text>
               </>
@@ -446,23 +538,28 @@ export default function EventDetailScreen() {
 
 const createStyles = (colors, isDark, insets) => StyleSheet.create({
   container: { flex: 1 },
+  fixedTopBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBottom: 10,
+  },
   heroHeader: {
-    paddingTop: Math.max(insets.top, 40) + 10,
-    paddingBottom: 50,
+    paddingTop: 6,
+    paddingBottom: 46,
     paddingHorizontal: 20,
     borderBottomLeftRadius: 30,
     borderBottomRightRadius: 30,
   },
   backButton: {
-    width: 40, height: 40,
-    borderRadius: 20,
+    width: 38, height: 38,
+    borderRadius: 19,
     backgroundColor: colors.card,
     justifyContent: 'center', alignItems: 'center',
-    marginBottom: 20,
     shadowColor: "#000", shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.1, shadowRadius: 3, elevation: 3,
   },
-  heroTitle: { fontSize: 28, fontWeight: '900', color: colors.textPrimary, lineHeight: 34 },
-  tagContainer: { alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 5, borderRadius: 12, marginBottom: 15 },
+  heroTitle: { fontSize: 26, fontWeight: '900', color: colors.textPrimary, lineHeight: 32 },
+  tagContainer: { paddingHorizontal: 12, paddingVertical: 5, borderRadius: 12 },
   tagText: { fontSize: 12, fontWeight: 'bold', textTransform: 'uppercase', letterSpacing: 1 },
   
   infoCard: {
@@ -476,7 +573,8 @@ const createStyles = (colors, isDark, insets) => StyleSheet.create({
     shadowColor: "#000", shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.08, shadowRadius: 8, elevation: 5,
   },
   infoRow: { flexDirection: 'row', alignItems: 'center' },
-  infoCardItem: { flex: 1, flexDirection: 'row', alignItems: 'center', paddingVertical: 5 },
+  infoStack: { flexDirection: 'column' },
+  infoCardItem: { flex: 1, flexDirection: 'row', alignItems: 'center', paddingVertical: 5, minWidth: 0 },
   infoIconWrapper: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.primary + '15', justifyContent: 'center', alignItems: 'center', marginRight: 12 },
   infoLabel: { fontSize: 12, color: colors.textSecondary, marginBottom: 2 },
   infoValue: { fontSize: 14, fontWeight: '700', color: colors.textPrimary },
@@ -486,7 +584,7 @@ const createStyles = (colors, isDark, insets) => StyleSheet.create({
   attendeesBlock: { marginTop: 25, paddingHorizontal: 20 },
   sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 15 },
   sectionTitle: { fontSize: 22, fontWeight: '900', color: colors.textPrimary, marginBottom: 8 },
-  attendeesCount: { fontSize: 14, color: colors.primary, fontWeight: '600' },
+  attendeesCount: { fontSize: 14, color: colors.primary, fontWeight: '600', flexShrink: 0 },
   
   avatarStackContainer: { paddingVertical: 10, minHeight: 60 },
   stackedAvatar: { width: 44, height: 44, borderRadius: 22, borderWidth: 3, borderColor: colors.background },
@@ -512,7 +610,7 @@ const createStyles = (colors, isDark, insets) => StyleSheet.create({
   },
   attendButton: { backgroundColor: colors.primary },
   unattendButton: { backgroundColor: colors.card, borderWidth: 1.5, borderColor: '#e74c3c', shadowOpacity: 0, elevation: 0 },
-  actionButtonText: { color: 'white', fontSize: 16, fontWeight: 'bold', marginLeft: 8 },
+  actionButtonText: { color: 'white', fontSize: 16, fontWeight: 'bold', marginLeft: 8, flexShrink: 1 },
   
   floatingCard: {
     padding: 15,
@@ -526,7 +624,7 @@ const createStyles = (colors, isDark, insets) => StyleSheet.create({
   statusCheckedIn: { backgroundColor: isDark ? 'rgba(52, 152, 219, 0.2)' : '#EBF5FB', borderWidth: 1, borderColor: 'rgba(52, 152, 219, 0.3)' }, 
   statusAttended: { backgroundColor: isDark ? 'rgba(46, 204, 113, 0.2)' : '#E8F8F5', borderWidth: 1, borderColor: 'rgba(46, 204, 113, 0.3)' },
   statusMissed: { backgroundColor: isDark ? 'rgba(231, 76, 60, 0.2)' : '#FDEDEC', borderWidth: 1, borderColor: 'rgba(231, 76, 60, 0.3)' },
-  statusBannerText: { marginLeft: 8, fontWeight: 'bold', fontSize: 14 },
+  statusBannerText: { marginLeft: 8, fontWeight: 'bold', fontSize: 14, flexShrink: 1 },
   
   checkoutWarningRow: { flexDirection: 'row', alignItems: 'center', marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: 'rgba(231, 76, 60, 0.2)' },
   checkoutWarningText: { color: '#e74c3c', fontSize: 11, fontWeight: '600', marginLeft: 5, flex: 1 },

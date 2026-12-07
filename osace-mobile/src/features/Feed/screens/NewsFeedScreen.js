@@ -10,7 +10,7 @@ import {
   Platform,
   ActivityIndicator,
   PanResponder,
-  Dimensions,
+  useWindowDimensions,
   Animated,
   Easing
 } from 'react-native';
@@ -90,7 +90,9 @@ export default function NewsFeedScreen() {
   // Pe iOS pager-ul e dezactivat pe Noutăți (ca Drawer-ul să nu conflictuieze),
   // deci PanResponder poate prinde gestul fără competiție nativă.
   // Pe Android pager-ul e activ și el gestionează nativ swipe-ul → ignorăm.
-  const { width } = Dimensions.get('window');
+  const { width } = useWindowDimensions();
+  const widthRef = useRef(width);
+  widthRef.current = width;
 
   const rightZonePanResponder = useRef(
     PanResponder.create({
@@ -98,7 +100,7 @@ export default function NewsFeedScreen() {
       onMoveShouldSetPanResponder: (evt, gestureState) => {
         if (Platform.OS !== 'ios') return false;
         const startX = evt.nativeEvent.pageX - gestureState.dx;
-        const fromRightZone = startX >= width * 0.25;
+        const fromRightZone = startX >= widthRef.current * 0.25;
         const swipingLeft = gestureState.dx < -12;
         const isHorizontal = Math.abs(gestureState.dx) > Math.abs(gestureState.dy) + 5;
         return fromRightZone && swipingLeft && isHorizontal;

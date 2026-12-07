@@ -1,5 +1,5 @@
 import React, { useEffect, useCallback, useMemo, useState, useContext, createContext, useRef } from 'react';
-import { Platform, TouchableOpacity, View, StyleSheet, Text } from 'react-native';
+import { Platform, TouchableOpacity, View, StyleSheet, Text, useWindowDimensions } from 'react-native';
 import { createMaterialTopTabNavigator } from '@react-navigation/material-top-tabs';
 import { useNavigationState, useNavigation, DrawerActions } from '@react-navigation/native';
 import { useDrawerStatus } from '@react-navigation/drawer';
@@ -20,6 +20,7 @@ import ManagementNavigator from './ManagementNavigator';
 import { useThemeColor } from '../constants/useThemeColor';
 import { useTranslation } from '../i18n/LanguageContext';
 import CustomHeader from '../components/layout/CustomHeader';
+import { MAX_UI_FONT_SCALE } from '../utils/responsive';
 
 const Tab = createMaterialTopTabNavigator();
 
@@ -71,6 +72,8 @@ async function registerForPushNotificationsAsync() {
 // React.memo previne re-render-uri inutile când pager-ul se actualizează
 const FloatingTabBar = React.memo(function FloatingTabBar({ state, descriptors, navigation, colors, isDark, bottomInset, t }) {
   const { registerTarget, onTabChange, registerNavigation } = useTutorial() || {};
+  const { width } = useWindowDimensions();
+  const isCompactTab = width < 375;
   const tabBarRef = useRef(null);
   const activeTabNameRef = useRef(state.routes[state.index]?.name);
 
@@ -113,6 +116,8 @@ const FloatingTabBar = React.memo(function FloatingTabBar({ state, descriptors, 
         }
       }}
       style={[styles.tabBarContainer, {
+        left: isCompactTab ? 10 : 20,
+        right: isCompactTab ? 10 : 20,
         bottom: Math.max(bottomInset || 0, 15),
         backgroundColor: isDark ? 'rgba(25, 30, 36, 0.95)' : 'rgba(255, 255, 255, 0.95)',
         borderColor: isDark ? 'rgba(255,255,255,0.15)' : 'rgba(0,0,0,0.12)',
@@ -174,8 +179,14 @@ const FloatingTabBar = React.memo(function FloatingTabBar({ state, descriptors, 
             style={styles.tabItem}
             activeOpacity={0.7}
           >
-            <Ionicons name={iconName} size={24} color={color} />
-            <Text style={[styles.tabLabel, { color }]} numberOfLines={1}>
+            <Ionicons name={iconName} size={isCompactTab ? 22 : 24} color={color} />
+            <Text
+              style={[styles.tabLabel, { color }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.72}
+              maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+            >
               {displayLabel}
             </Text>
           </TouchableOpacity>

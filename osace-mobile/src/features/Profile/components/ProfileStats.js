@@ -4,6 +4,7 @@ import { View, Text, StyleSheet } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import { useTranslation } from '../../../i18n/LanguageContext';
+import { useResponsiveLayout, MAX_UI_FONT_SCALE } from '../../../utils/responsive';
 
 const CATEGORY_SEGMENTS = [
   { key: 'social',      color: '#27ae60' },
@@ -22,6 +23,7 @@ export default function ProfileStats({
 }) {
   const { colors, isDark } = useThemeColor();
   const { t } = useTranslation();
+  const { horizontalPadding, isCompact } = useResponsiveLayout();
   const STANDARD_BLUE = colors.primary;
   const styles = createStyles(colors, isDark, STANDARD_BLUE);
 
@@ -36,19 +38,51 @@ export default function ProfileStats({
   const segSum = segments.reduce((acc, s) => acc + s.hours, 0);
 
   return (
-    <View style={styles.cardContainer}>
+    <View style={[styles.cardContainer, { paddingHorizontal: horizontalPadding }]}>
       <View style={styles.row}>
         {/* Total Hours Card */}
-        <View style={styles.hoursCard}>
-          <Text style={styles.hoursValue}>{safeTotal.toFixed(1)}</Text>
-          <Text style={styles.hoursLabel}>{t('profile.stats.totalHours')}</Text>
+        <View style={[styles.hoursCard, isCompact && { padding: 15 }]}>
+          <Text
+            style={[styles.hoursValue, isCompact && { fontSize: 30 }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.75}
+            maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+          >
+            {safeTotal.toFixed(1)}
+          </Text>
+          <Text
+            style={styles.hoursLabel}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.72}
+            maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+          >
+            {t('profile.stats.totalHours')}
+          </Text>
         </View>
 
         {/* Info Card */}
         {infoTitle && infoValue && (
-          <View style={styles.infoCard}>
-            <Text style={styles.infoLabel}>{infoTitle}</Text>
-            <Text style={styles.infoValue} numberOfLines={1} adjustsFontSizeToFit>{infoValue}</Text>
+          <View style={[styles.infoCard, isCompact && { padding: 15 }]}>
+            <Text
+              style={styles.infoLabel}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.72}
+              maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+            >
+              {infoTitle}
+            </Text>
+            <Text
+              style={styles.infoValue}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.72}
+              maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+            >
+              {infoValue}
+            </Text>
           </View>
         )}
       </View>
@@ -58,17 +92,49 @@ export default function ProfileStats({
         <View style={[styles.row, { marginTop: 10 }]}>
           <View style={[styles.miniCard, { marginRight: 10 }]}>
             <Ionicons name="trophy-outline" size={16} color="#f59e0b" style={{ marginRight: 8 }} />
-            <View>
-              <Text style={styles.miniValue}>{rank ? `#${rank}` : '—'}</Text>
-              <Text style={styles.miniLabel}>{t('profile.stats.rank')}</Text>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text
+                style={styles.miniValue}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.75}
+                maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+              >
+                {rank ? `#${rank}` : '—'}
+              </Text>
+              <Text
+                style={styles.miniLabel}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.72}
+                maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+              >
+                {t('profile.stats.rank')}
+              </Text>
             </View>
           </View>
 
           <View style={styles.miniCard}>
             <Ionicons name="checkmark-done-circle-outline" size={16} color={STANDARD_BLUE} style={{ marginRight: 8 }} />
-            <View>
-              <Text style={styles.miniValue}>{eventsCount ?? 0}</Text>
-              <Text style={styles.miniLabel}>{t('profile.stats.activities')}</Text>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text
+                style={styles.miniValue}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.75}
+                maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+              >
+                {eventsCount ?? 0}
+              </Text>
+              <Text
+                style={styles.miniLabel}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.72}
+                maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+              >
+                {t('profile.stats.activities')}
+              </Text>
             </View>
           </View>
         </View>

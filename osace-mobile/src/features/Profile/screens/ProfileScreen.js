@@ -32,6 +32,7 @@ import {
 } from '../../../constants/periodFilters';
 import { useTranslation } from '../../../i18n/LanguageContext';
 import { useAppConfig } from '../../Config/AppConfigContext';
+import { MAX_UI_FONT_SCALE } from '../../../utils/responsive';
 
 const OSACE_MINI_LOGO = require('../../../assets/osace.png');
 
@@ -400,23 +401,36 @@ export default function ProfileScreen() {
               numberOfLines={1}
               adjustsFontSizeToFit
               minimumFontScale={0.85}
+              maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
             >
               {t('profile.wallet.previewTitle')}
             </Text>
-            <Text style={styles.walletCodeText} numberOfLines={1}>
+            <Text
+              style={styles.walletCodeText}
+              numberOfLines={1}
+              maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+            >
               {memberCode}
             </Text>
           </View>
         </View>
         <View style={styles.walletPassBottomRow}>
           <View style={[styles.walletRoleChip, { backgroundColor: walletAccentColor + '22' }]}>
-            <Text style={[styles.walletRoleChipText, { color: walletAccentColor }]} numberOfLines={1}>
+            <Text
+              style={[styles.walletRoleChipText, { color: walletAccentColor }]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+            >
               {shortPreviewRole}
             </Text>
           </View>
           <View style={styles.walletQrPill}>
             <Ionicons name="qr-code-outline" size={16} color="#38BDF8" />
-            <Text style={styles.walletQrText} numberOfLines={1}>
+            <Text
+              style={styles.walletQrText}
+              numberOfLines={1}
+              maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+            >
               {t('profile.wallet.openBtn')}
             </Text>
           </View>
@@ -437,16 +451,28 @@ export default function ProfileScreen() {
             <Ionicons name="storefront-outline" size={20} color="#0284c7" />
           </View>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={styles.pointsShopTitle} numberOfLines={1}>
+            <Text
+              style={styles.pointsShopTitle}
+              numberOfLines={1}
+              maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+            >
               {t('profile.pointsShopShortcut.title')}
             </Text>
-            <Text style={styles.pointsShopSub} numberOfLines={1}>
+            <Text
+              style={styles.pointsShopSub}
+              numberOfLines={1}
+              maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+            >
               {t('profile.pointsShopShortcut.subtitle')}
             </Text>
           </View>
           {shopPoints !== null && (
             <View style={styles.pointsShopBadge}>
-              <Text style={styles.pointsShopBadgeText}>
+              <Text
+                style={styles.pointsShopBadgeText}
+                numberOfLines={1}
+                maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+              >
                 {t('profile.pointsShopShortcut.pointsBadge', { count: shopPoints })}
               </Text>
             </View>

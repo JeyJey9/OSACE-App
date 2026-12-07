@@ -12,6 +12,7 @@ import api from '../../../services/api';
 import Toast from 'react-native-toast-message';
 import { format } from 'date-fns';
 import { useTranslation } from '../../../i18n/LanguageContext';
+import { MAX_UI_FONT_SCALE } from '../../../utils/responsive';
 
 export default function StudentVerificationScreen({ navigation }) {
   const { colors, isDark } = useThemeColor();
@@ -128,7 +129,7 @@ export default function StudentVerificationScreen({ navigation }) {
           <View style={[s.heroIconBox, { backgroundColor: BLUE + '18', borderColor: BLUE + '35' }]}>
             <Ionicons name="shield-checkmark" size={40} color={BLUE} />
           </View>
-          <Text style={s.heroTitle}>{t('profile.verification.heroTitle')}</Text>
+          <Text style={s.heroTitle} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>{t('profile.verification.heroTitle')}</Text>
           <Text style={s.heroSubtitle}>{t('profile.verification.heroSubtitle')}</Text>
         </View>
 
@@ -244,7 +245,7 @@ export default function StudentVerificationScreen({ navigation }) {
           {loading ? <ActivityIndicator color="white" /> : (
             <>
               <Ionicons name="cloud-upload-outline" size={20} color="white" />
-              <Text style={s.submitText}>{t('profile.verification.submitBtn')}</Text>
+              <Text style={s.submitText} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>{t('profile.verification.submitBtn')}</Text>
             </>
           )}
         </TouchableOpacity>
@@ -258,7 +259,7 @@ const createStyles = (colors, isDark, insets, BLUE) => StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background, paddingTop: insets.top },
   blobTR: { position: 'absolute', top: -70, right: -70, width: 220, height: 220, borderRadius: 110, backgroundColor: BLUE + (isDark ? '15' : '0D') },
   blobBL: { position: 'absolute', bottom: -50, left: -50, width: 180, height: 180, borderRadius: 90, backgroundColor: BLUE + (isDark ? '10' : '08') },
-  scroll: { paddingHorizontal: 20, paddingBottom: 50 },
+  scroll: { paddingHorizontal: 20, paddingBottom: Math.max(insets.bottom + 24, 50) },
   backBtn: { marginTop: 12, marginBottom: 10, width: 40, height: 40, borderRadius: 20, backgroundColor: colors.card, justifyContent: 'center', alignItems: 'center', shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 4, elevation: 3 },
   heroSection: { alignItems: 'center', marginBottom: 20, marginTop: 4 },
   heroIconBox: { width: 84, height: 84, borderRadius: 28, justifyContent: 'center', alignItems: 'center', borderWidth: 2, marginBottom: 16 },

@@ -22,6 +22,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import api from '../../services/api';
 import { useTutorial } from '../../features/Tutorial/TutorialContext';
 import { useTranslation } from '../../i18n/LanguageContext';
+import { useResponsiveLayout, MAX_UI_FONT_SCALE } from '../../utils/responsive';
 
 let cachedGreeting = null;
 let lastHour = null;
@@ -79,7 +80,7 @@ export default function CustomHeader({
   const { t, language } = useTranslation();
   const STANDARD_BLUE = colors.primary;
   const navigation = useNavigation();
-  const insets = useSafeAreaInsets();
+  const { insets, isCompact } = useResponsiveLayout();
   const { registerTarget } = useTutorial() || {};
   const qrRef = useRef(null);
   const avatarRef = useRef(null);
@@ -214,7 +215,7 @@ export default function CustomHeader({
 
         {/* Content row */}
         {isGuest ? (
-          <View style={styles.contentRow}>
+          <View style={[styles.contentRow, isCompact && { paddingHorizontal: 14 }]}>
             {/* Left: Back button + title */}
             <View style={styles.headerLeftGuest}>
               <TouchableOpacity
@@ -233,7 +234,13 @@ export default function CustomHeader({
               >
                 <Ionicons name="arrow-back" size={20} color={colors.textPrimary} />
               </TouchableOpacity>
-              <Text style={[styles.headerTitleBig, { color: colors.textPrimary, marginLeft: 10 }]}>
+              <Text
+                style={[styles.headerTitleBig, { color: colors.textPrimary, marginLeft: 10, flexShrink: 1 }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.75}
+                maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+              >
                 {title || t('navigation.screens.map')}
               </Text>
             </View>
@@ -249,14 +256,19 @@ export default function CustomHeader({
                 activeOpacity={0.7}
               >
                 <Ionicons name="mail-outline" size={17} color={STANDARD_BLUE} style={{ marginRight: 6 }} />
-                <Text style={[styles.feedbackBtnText, { color: STANDARD_BLUE }]}>{t('navigation.header.feedbackBtn')}</Text>
+                <Text
+                  style={[styles.feedbackBtnText, { color: STANDARD_BLUE }]}
+                  maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+                >
+                  {t('navigation.header.feedbackBtn')}
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
         ) : (
-          <View style={styles.contentRow}>
+          <View style={[styles.contentRow, isCompact && { paddingHorizontal: 14 }]}>
             {/* Left: greeting + name + role sau 3 linii (meniu) + titlu */}
-            <View style={styles.headerLeft}>
+            <View style={[styles.headerLeft, isCompact && { paddingRight: 8 }]}>
               {title ? (
                 <View style={styles.titleWithMenuRow}>
                   <TouchableOpacity
@@ -266,17 +278,31 @@ export default function CustomHeader({
                       } catch {}
                       navigation.dispatch(DrawerActions.toggleDrawer());
                     }}
-                    style={[styles.headerMenuBtn, {
-                      backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)',
-                      borderColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.07)',
-                    }]}
+                    style={[
+                      styles.headerMenuBtn,
+                      isCompact && styles.headerMenuBtnCompact,
+                      {
+                        backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)',
+                        borderColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.07)',
+                      },
+                    ]}
                     activeOpacity={0.7}
                     hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                     accessibilityLabel={t('navigation.header.openDrawerLabel')}
                   >
-                    <Ionicons name="menu-outline" size={22} color={colors.textPrimary} />
+                    <Ionicons name="menu-outline" size={isCompact ? 20 : 22} color={colors.textPrimary} />
                   </TouchableOpacity>
-                  <Text style={[styles.headerTitleWithMenu, { color: colors.textPrimary }]} numberOfLines={1}>
+                  <Text
+                    style={[
+                      styles.headerTitleWithMenu,
+                      isCompact && { fontSize: 18 },
+                      { color: colors.textPrimary },
+                    ]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.72}
+                    maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+                  >
                     {title}
                   </Text>
                 </View>
@@ -284,11 +310,21 @@ export default function CustomHeader({
                 <>
                   <View style={styles.greetingRow}>
                     <Ionicons name={getTimeIcon()} size={12} color={roleColor} style={{ marginRight: 5 }} />
-                    <Text style={[styles.greetingText, { color: roleColor }]}>
+                    <Text
+                      style={[styles.greetingText, { color: roleColor }]}
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+                    >
                       {getGreeting(t, language).toUpperCase()}
                     </Text>
                   </View>
-                  <Text style={[styles.headerTitleBig, { color: colors.textPrimary }]} numberOfLines={1}>
+                  <Text
+                    style={[styles.headerTitleBig, isCompact && { fontSize: 22, lineHeight: 26 }, { color: colors.textPrimary }]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.75}
+                    maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+                  >
                     {user?.display_name || user?.first_name || t('common.userFallback')}
                   </Text>
                   {showRole && (
@@ -297,7 +333,13 @@ export default function CustomHeader({
                       borderColor: roleColor + '35',
                     }]}>
                       <View style={[styles.roleDot, { backgroundColor: roleColor }]} />
-                      <Text style={[styles.roleText, { color: roleColor }]}>{roleText}</Text>
+                      <Text
+                        style={[styles.roleText, { color: roleColor }]}
+                        numberOfLines={1}
+                        maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+                      >
+                        {roleText}
+                      </Text>
                     </View>
                   )}
                 </>
@@ -305,7 +347,7 @@ export default function CustomHeader({
             </View>
 
             {/* Right: QR scan + notifications + avatar */}
-            <View style={styles.headerRight}>
+            <View style={[styles.headerRight, isCompact && { gap: 7 }]}>
               <TouchableOpacity
                 ref={qrRef}
                 collapsable={false}
@@ -315,25 +357,32 @@ export default function CustomHeader({
                   }
                 }}
                 onPress={() => navigation.navigate('ScanScreen', {})}
-                style={[styles.iconButton, {
-                  backgroundColor: isDark ? `${colors.primary}26` : `${colors.primary}1A`,
-                  borderColor: isDark ? `${colors.primary}4D` : `${colors.primary}33`,
-                  marginRight: 6,
-                }]}
+                style={[
+                  styles.iconButton,
+                  isCompact && styles.iconButtonCompact,
+                  {
+                    backgroundColor: isDark ? `${colors.primary}26` : `${colors.primary}1A`,
+                    borderColor: isDark ? `${colors.primary}4D` : `${colors.primary}33`,
+                  },
+                ]}
                 activeOpacity={0.7}
               >
-                <Ionicons name="qr-code-outline" size={20} color={STANDARD_BLUE} />
+                <Ionicons name="qr-code-outline" size={isCompact ? 18 : 20} color={STANDARD_BLUE} />
               </TouchableOpacity>
 
               <TouchableOpacity
                 onPress={() => navigation.navigate('NotificationHistory')}
-                style={[styles.iconButton, {
-                  backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)',
-                  borderColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.07)',
-                }]}
+                style={[
+                  styles.iconButton,
+                  isCompact && styles.iconButtonCompact,
+                  {
+                    backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)',
+                    borderColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.07)',
+                  },
+                ]}
                 activeOpacity={0.7}
               >
-                <Ionicons name="notifications-outline" size={20} color={colors.textPrimary} />
+                <Ionicons name="notifications-outline" size={isCompact ? 18 : 20} color={colors.textPrimary} />
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -351,16 +400,24 @@ export default function CustomHeader({
                 {avatarUri ? (
                   <Image
                     source={{ uri: avatarUri }}
-                    style={[styles.avatarImg, { borderColor: roleColor + '60' }]}
+                    style={[
+                      styles.avatarImg,
+                      isCompact && styles.avatarCompact,
+                      { borderColor: roleColor + '60' },
+                    ]}
                   />
                 ) : (
-                  <View style={[styles.avatarFallback, {
-                    backgroundColor: roleColor + '22',
-                    borderColor: roleColor + '45',
-                    justifyContent: 'center',
-                    alignItems: 'center',
-                  }]}>
-                    <Text style={[styles.avatarInitial, { color: roleColor }]}>
+                  <View style={[
+                    styles.avatarFallback,
+                    isCompact && styles.avatarCompact,
+                    {
+                      backgroundColor: roleColor + '22',
+                      borderColor: roleColor + '45',
+                      justifyContent: 'center',
+                      alignItems: 'center',
+                    },
+                  ]}>
+                    <Text style={[styles.avatarInitial, { color: roleColor }]} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
                       {(user?.display_name || user?.first_name || 'U')[0].toUpperCase()}
                     </Text>
                   </View>
@@ -410,12 +467,14 @@ const styles = StyleSheet.create({
   // Left
   headerLeft: {
     flex: 1,
+    minWidth: 0,
     paddingRight: 12,
   },
   titleWithMenuRow: {
     flexDirection: 'row',
     alignItems: 'center',
     flex: 1,
+    minWidth: 0,
   },
   headerMenuBtn: {
     width: 38,
@@ -425,6 +484,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 10,
+  },
+  headerMenuBtnCompact: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    marginRight: 8,
   },
   headerTitleWithMenu: {
     fontSize: 20,
@@ -511,6 +576,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderWidth: 1,
   },
+  iconButtonCompact: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+  },
   avatarButton: {
     position: 'relative',
   },
@@ -527,6 +597,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 2,
+  },
+  avatarCompact: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
   },
   avatarInitial: {
     fontSize: 17,
