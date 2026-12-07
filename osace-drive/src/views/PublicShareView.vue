@@ -20,7 +20,7 @@
       <div v-else-if="needsPassword" class="center-card panel">
         <h3>Link protejat cu parolă</h3>
         <p>Introdu parola primită pentru a accesa fișierele.</p>
-        <form @submit.prevent="loadShare" class="password-form">
+        <form @submit.prevent="loadShare(null, false)" class="password-form">
           <input
             type="password"
             v-model="passwordInput"

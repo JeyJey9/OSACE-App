@@ -67,6 +67,14 @@ const publicShareLimiter = rateLimit({
   message: { error: 'Prea multe cereri. Încearcă din nou în câteva minute.' },
 });
 
+const publicShareFileLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 600,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Prea multe cereri de fișiere. Încearcă din nou în câteva minute.' },
+});
+
 function signArchiveTicket(payload, expiresIn = '10m') {
   return jwt.sign(payload, process.env.JWT_SECRET, {
     algorithm: 'HS256',
@@ -95,6 +103,8 @@ function verifyArchiveTicket(token, expectedPurpose) {
 }
 
 async function streamDocumentModeResponse({ pool, req, res, doc, mode, actorUserId = null, ip = null, extraAuditDetails = {} }) {
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+
   if (mode === 'thumbnail') {
     const thumb = await googleDriveService.getFileThumbnail(doc.drive_file_id);
     if (!thumb || !thumb.buffer) {
@@ -124,6 +134,11 @@ async function streamDocumentModeResponse({ pool, req, res, doc, mode, actorUser
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+    res.removeHeader('X-Frame-Options');
+    res.setHeader(
+      'Content-Security-Policy',
+      "frame-ancestors 'self' https://drive.osace.ro https://app.osace.ro https://osace.ro http://localhost:5174 http://localhost:5173"
+    );
 
     if (upstreamHeaders['content-range']) {
       res.setHeader('Content-Range', upstreamHeaders['content-range']);
@@ -1352,7 +1367,7 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
     }
   });
 
-  router.get('/public/share-file/:ticket', publicShareLimiter, async (req, res) => {
+  router.get('/public/share-file/:ticket', publicShareFileLimiter, async (req, res) => {
     try {
       const decoded = verifyArchiveTicket(req.params.ticket, 'archive_share_file');
       const mode = ['download', 'stream', 'thumbnail'].includes(decoded.mode) ? decoded.mode : 'stream';

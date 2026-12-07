@@ -306,6 +306,10 @@ async function loadPreview() {
       if (fileType.value === 'text') {
         const res = await api.get(props.doc.streamUrl, { responseType: 'text' });
         textContent.value = typeof res.data === 'string' ? res.data : JSON.stringify(res.data, null, 2);
+      } else if (fileType.value === 'pdf' && Number(props.doc.size_bytes || 0) <= 35 * 1024 * 1024) {
+        const res = await api.get(props.doc.streamUrl, { responseType: 'blob' });
+        const detectedMime = res.headers['content-type'] || 'application/pdf';
+        blobUrl.value = window.URL.createObjectURL(new Blob([res.data], { type: detectedMime }));
       } else {
         streamUrl.value = buildApiUrl(props.doc.streamUrl);
       }
