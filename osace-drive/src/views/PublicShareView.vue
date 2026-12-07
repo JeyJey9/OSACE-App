@@ -44,7 +44,9 @@
             <h2>{{ shareTitle }}</h2>
             <p class="hero-meta">
               <template v-if="shareData.type === 'folder'">
-                Folder partajat • {{ shareData.documents?.length || 0 }} fișiere
+                Folder partajat
+                <template v-if="subfoldersCount > 0"> • {{ subfoldersCount }} foldere</template>
+                • {{ documentsCount }} fișiere
               </template>
               <template v-else>
                 {{ formatBytes(shareData.document?.size_bytes) }} • {{ formatDate(shareData.document?.created_at, false) }}
@@ -70,27 +72,82 @@
           </div>
         </div>
 
-        <!-- Folder Gallery -->
-        <div v-else-if="shareData.type === 'folder'" class="public-grid">
-          <div v-for="doc in shareData.documents" :key="doc.id" class="public-card panel" @click="previewingDoc = doc">
-            <div class="public-thumb-box">
-              <img
-                v-if="doc.thumbnailUrl && !thumbFailed[doc.id]"
-                :src="buildApiUrl(doc.thumbnailUrl)"
-                :alt="doc.name"
-                loading="lazy"
-                @error="thumbFailed[doc.id] = true"
-              />
-              <span v-else class="ext-pill">{{ (doc.file_extension || 'DOC').replace('.', '').toUpperCase() }}</span>
+        <!-- Folder Gallery (with Subfolders & Breadcrumbs) -->
+        <div v-else-if="shareData.type === 'folder'" :class="{ 'is-navigating': isNavigating }">
+          <div v-if="shareData.breadcrumbs?.length > 1" class="public-breadcrumbs panel">
+            <button class="btn btn-ghost btn-sm crumb-back-btn" @click="goParentFolder" :disabled="isNavigating">
+              <ArrowLeft :size="15" />
+              <span>Înapoi</span>
+            </button>
+            <div class="crumb-trail">
+              <template v-for="(crumb, idx) in shareData.breadcrumbs" :key="crumb.id">
+                <ChevronRight v-if="idx > 0" :size="14" class="crumb-sep" />
+                <button
+                  class="crumb-pill"
+                  :class="{ active: idx === shareData.breadcrumbs.length - 1 }"
+                  :disabled="idx === shareData.breadcrumbs.length - 1 || isNavigating"
+                  @click="openFolder(idx === 0 ? null : crumb.id)"
+                >
+                  {{ idx === 0 && shareData.share?.label ? shareData.share.label : crumb.name }}
+                </button>
+              </template>
             </div>
-            <div class="public-card-body">
-              <div class="public-doc-name" :title="doc.name">{{ doc.name }}</div>
-              <div class="public-doc-meta">{{ formatBytes(doc.size_bytes) }}</div>
+          </div>
+
+          <div v-if="shareData.subfolders?.length > 0" class="public-folders-section">
+            <div class="public-section-label">Foldere ({{ shareData.subfolders.length }})</div>
+            <div class="public-folders-grid">
+              <button
+                v-for="sub in shareData.subfolders"
+                :key="sub.id"
+                class="public-folder-card panel"
+                :disabled="isNavigating"
+                @click="openFolder(sub.id)"
+              >
+                <div class="public-folder-icon">
+                  <Folder :size="20" />
+                </div>
+                <div class="public-folder-info">
+                  <div class="public-folder-name" :title="sub.name">{{ sub.name }}</div>
+                  <div class="public-folder-meta">
+                    {{ sub.subfolders_count || 0 }} foldere • {{ sub.documents_count || 0 }} fișiere
+                  </div>
+                </div>
+                <ChevronRight :size="16" class="public-folder-arrow" />
+              </button>
             </div>
-            <div class="public-card-foot" @click.stop>
-              <button class="btn btn-ghost btn-sm" @click="previewingDoc = doc">Vezi</button>
-              <button v-if="doc.downloadUrl" class="btn btn-secondary btn-sm" @click="downloadPublicDoc(doc)">Descarcă</button>
+          </div>
+
+          <div v-if="shareData.documents?.length > 0">
+            <div v-if="shareData.subfolders?.length > 0" class="public-section-label">
+              Fișiere ({{ shareData.documents.length }})
             </div>
+            <div class="public-grid">
+              <div v-for="doc in shareData.documents" :key="doc.id" class="public-card panel" @click="previewingDoc = doc">
+                <div class="public-thumb-box">
+                  <img
+                    v-if="doc.thumbnailUrl && !thumbFailed[doc.id]"
+                    :src="buildApiUrl(doc.thumbnailUrl)"
+                    :alt="doc.name"
+                    loading="lazy"
+                    @error="thumbFailed[doc.id] = true"
+                  />
+                  <span v-else class="ext-pill">{{ (doc.file_extension || 'DOC').replace('.', '').toUpperCase() }}</span>
+                </div>
+                <div class="public-card-body">
+                  <div class="public-doc-name" :title="doc.name">{{ doc.name }}</div>
+                  <div class="public-doc-meta">{{ formatBytes(doc.size_bytes) }}</div>
+                </div>
+                <div class="public-card-foot" @click.stop>
+                  <button class="btn btn-ghost btn-sm" @click="previewingDoc = doc">Vezi</button>
+                  <button v-if="doc.downloadUrl" class="btn btn-secondary btn-sm" @click="downloadPublicDoc(doc)">Descarcă</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div v-if="!shareData.subfolders?.length && !shareData.documents?.length" class="center-card panel empty-folder-panel">
+            <p>Acest folder este gol.</p>
           </div>
         </div>
       </div>
@@ -110,12 +167,15 @@
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
+import { Folder, ChevronRight, ArrowLeft } from 'lucide-vue-next';
 import api from '../services/api';
 import DocumentPreviewModal from '../components/DocumentPreviewModal.vue';
 import { formatBytes, formatDate, buildApiUrl, triggerUrlDownload } from '../utils/formatters';
 
 const route = useRoute();
 const isLoading = ref(true);
+const isNavigating = ref(false);
+const currentFolderId = ref(null);
 const needsPassword = ref(false);
 const passwordInput = ref('');
 const passwordError = ref('');
@@ -124,23 +184,38 @@ const shareData = ref(null);
 const previewingDoc = ref(null);
 const thumbFailed = reactive({});
 
+const subfoldersCount = computed(() => shareData.value?.subfolders?.length || 0);
+const documentsCount = computed(() => shareData.value?.documents?.length || 0);
+
 const shareTitle = computed(() => {
   if (!shareData.value) return '';
+  if (shareData.value.currentFolder && Number(shareData.value.currentFolder.id) !== Number(shareData.value.folder?.id)) {
+    return shareData.value.currentFolder.name || 'Subfolder Partajat';
+  }
   if (shareData.value.share?.label) return shareData.value.share.label;
   if (shareData.value.type === 'folder') return shareData.value.folder?.name || 'Folder Partajat';
   return shareData.value.document?.name || 'Document Partajat';
 });
 
-async function loadShare() {
-  isLoading.value = true;
+async function loadShare(targetFolderId = currentFolderId.value, isSubNav = false) {
+  if (isSubNav) {
+    isNavigating.value = true;
+  } else {
+    isLoading.value = true;
+  }
   passwordError.value = '';
   errorMessage.value = '';
   try {
     const res = await api.post(`/archive/public/share/${route.params.token}`, {
       password: passwordInput.value || undefined,
+      folderId: targetFolderId || undefined,
     });
     needsPassword.value = false;
     shareData.value = res.data;
+    currentFolderId.value = targetFolderId;
+    if (isSubNav) {
+      previewingDoc.value = null;
+    }
   } catch (err) {
     const code = err.response?.data?.code;
     if (code === 'SHARE_PASSWORD_REQUIRED') {
@@ -154,6 +229,20 @@ async function loadShare() {
     }
   } finally {
     isLoading.value = false;
+    isNavigating.value = false;
+  }
+}
+
+function openFolder(folderId) {
+  loadShare(folderId, true);
+}
+
+function goParentFolder() {
+  const crumbs = shareData.value?.breadcrumbs || [];
+  if (crumbs.length <= 2) {
+    openFolder(null);
+  } else {
+    openFolder(crumbs[crumbs.length - 2].id);
   }
 }
 
@@ -162,7 +251,7 @@ function downloadPublicDoc(doc) {
   triggerUrlDownload(buildApiUrl(doc.downloadUrl), doc.original_name || doc.name);
 }
 
-onMounted(loadShare);
+onMounted(() => loadShare(null, false));
 </script>
 
 <style scoped>
@@ -276,6 +365,139 @@ onMounted(loadShare);
   justify-content: space-between;
   padding: 8px 12px;
   border-top: 1px solid var(--border-subtle);
+}
+
+.is-navigating {
+  opacity: 0.65;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+
+.public-breadcrumbs {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+}
+
+.crumb-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.crumb-trail {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+}
+
+.crumb-sep {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.crumb-pill {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 4px 8px;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.crumb-pill:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+}
+
+.crumb-pill.active {
+  color: var(--text-primary);
+  cursor: default;
+}
+
+.public-section-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  margin-bottom: 10px;
+}
+
+.public-folders-section {
+  margin-bottom: 22px;
+}
+
+.public-folders-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+}
+
+.public-folder-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  text-align: left;
+  cursor: pointer;
+  width: 100%;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.public-folder-card:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+}
+
+.public-folder-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-xs);
+  background: rgba(56, 189, 248, 0.12);
+  color: var(--primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.public-folder-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.public-folder-name {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.public-folder-meta {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.public-folder-arrow {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.empty-folder-panel {
+  margin: 24px auto;
 }
 
 .spinner { width: 28px; height: 28px; border: 2px solid rgba(255,255,255,0.1); border-top-color: var(--primary); border-radius: 50%; animation: spin 0.6s linear infinite; }

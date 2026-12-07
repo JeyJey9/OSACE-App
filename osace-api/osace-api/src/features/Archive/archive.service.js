@@ -2655,9 +2655,52 @@ async function revokeShareLink(pool, userOrId, shareId, ip = null) {
 }
 
 /**
+ * Returnează lanțul de foldere [rootFolder, ..., targetFolder] doar dacă targetFolderId
+ * se află în subarborele lui rootFolderId (inclusiv el însuși). Altfel null.
+ */
+async function getPublicSubtreeBreadcrumbs(pool, rootFolderId, targetFolderId) {
+  if (!rootFolderId || !targetFolderId) return null;
+  const res = await pool.query(
+    `WITH RECURSIVE chain AS (
+       SELECT id, parent_id, name, category, created_at, 0 AS depth
+       FROM archive_folders
+       WHERE id = $1
+       UNION ALL
+       SELECT p.id, p.parent_id, p.name, p.category, p.created_at, c.depth + 1
+       FROM archive_folders p
+       JOIN chain c ON c.parent_id = p.id
+       WHERE c.id <> $2 AND c.depth < 50
+     )
+     SELECT id, parent_id, name, category, created_at, depth
+     FROM chain
+     ORDER BY depth DESC`,
+    [targetFolderId, rootFolderId]
+  );
+
+  if (res.rowCount === 0 || Number(res.rows[0].id) !== Number(rootFolderId)) {
+    return null;
+  }
+  return res.rows;
+}
+
+/**
+ * Verifică dacă targetFolderId se află în subarborele lui rootFolderId.
+ */
+async function isFolderWithinSubtree(pool, rootFolderId, targetFolderId) {
+  if (!rootFolderId || !targetFolderId) return false;
+  if (Number(rootFolderId) === Number(targetFolderId)) return true;
+  const chain = await getPublicSubtreeBreadcrumbs(
+    pool,
+    Number(rootFolderId),
+    Number(targetFolderId)
+  );
+  return Boolean(chain);
+}
+
+/**
  * Validează și rezolvă un link public de partajare (fără autentificare de cont O.S.A.C.E.).
  */
-async function resolvePublicShare(pool, token, password = null, ip = null) {
+async function resolvePublicShare(pool, token, password = null, ip = null, requestedFolderId = null) {
   const res = await pool.query('SELECT * FROM archive_share_links WHERE token = $1', [String(token || '')]);
   if (res.rowCount === 0 || !res.rows[0].is_active) {
     const err = new Error('Link-ul de partajare nu există sau a fost revocat.');
@@ -2699,6 +2742,7 @@ async function resolvePublicShare(pool, token, password = null, ip = null) {
   }
 
   let payload;
+  let activeSubFolderId = null;
   if (row.document_id) {
     const docRes = await pool.query(
       `SELECT id, folder_id, name, original_name, mime_type, file_extension, size_bytes, COALESCE(version, 1) AS version, category, created_at
@@ -2726,17 +2770,62 @@ async function resolvePublicShare(pool, token, password = null, ip = null) {
       err.statusCode = 404;
       throw err;
     }
-    const docsRes = await pool.query(
-      `SELECT id, folder_id, name, original_name, mime_type, file_extension, size_bytes, COALESCE(version, 1) AS version, category, created_at
-       FROM archive_documents
-       WHERE folder_id = $1 AND status = 'active'
-       ORDER BY created_at DESC`,
-      [row.folder_id]
-    );
+    const rootFolder = folderRes.rows[0];
+    let targetFolder = rootFolder;
+    let breadcrumbs = [{ id: rootFolder.id, name: rootFolder.name }];
+
+    if (requestedFolderId !== null && requestedFolderId !== undefined && requestedFolderId !== '') {
+      const parsedId = parseInt(requestedFolderId, 10);
+      if (isNaN(parsedId) || parsedId <= 0) {
+        const err = new Error('ID folder invalid.');
+        err.statusCode = 400;
+        throw err;
+      }
+      const chain = await getPublicSubtreeBreadcrumbs(pool, row.folder_id, parsedId);
+      if (!chain) {
+        const err = new Error('Folderul solicitat nu face parte din resursa partajată.');
+        err.statusCode = 403;
+        throw err;
+      }
+      targetFolder = chain[chain.length - 1];
+      breadcrumbs = chain.map((f) => ({ id: f.id, name: f.name }));
+    }
+
+    if (Number(targetFolder.id) !== Number(rootFolder.id)) {
+      activeSubFolderId = targetFolder.id;
+    }
+
+    const [subfoldersRes, docsRes] = await Promise.all([
+      pool.query(
+        `SELECT f.id, f.parent_id, f.name, f.category, f.created_at,
+                (SELECT COUNT(*)::int FROM archive_folders sub WHERE sub.parent_id = f.id) AS subfolders_count,
+                (SELECT COUNT(*)::int FROM archive_documents d WHERE d.folder_id = f.id AND d.status = 'active') AS documents_count
+         FROM archive_folders f
+         WHERE f.parent_id = $1
+         ORDER BY f.name ASC`,
+        [targetFolder.id]
+      ),
+      pool.query(
+        `SELECT id, folder_id, name, original_name, mime_type, file_extension, size_bytes, COALESCE(version, 1) AS version, category, created_at
+         FROM archive_documents
+         WHERE folder_id = $1 AND status = 'active'
+         ORDER BY created_at DESC`,
+        [targetFolder.id]
+      ),
+    ]);
+
     payload = {
       share: formatShareRow(row),
       type: 'folder',
-      folder: folderRes.rows[0],
+      folder: rootFolder,
+      currentFolder: {
+        id: targetFolder.id,
+        name: targetFolder.name,
+        category: targetFolder.category,
+        created_at: targetFolder.created_at,
+      },
+      breadcrumbs,
+      subfolders: subfoldersRes.rows,
       documents: docsRes.rows,
     };
   }
@@ -2748,7 +2837,10 @@ async function resolvePublicShare(pool, token, password = null, ip = null) {
     userId: null,
     action: ARCHIVE_ACTIONS.SHARE_ACCESS,
     ip,
-    details: { shareId: row.id },
+    details: {
+      shareId: row.id,
+      ...(activeSubFolderId ? { subFolderId: activeSubFolderId } : {}),
+    },
   });
 
   return payload;
@@ -2781,6 +2873,7 @@ module.exports = {
   listShareLinks,
   revokeShareLink,
   resolvePublicShare,
+  isFolderWithinSubtree,
   incrementShareDownloadCount,
   downloadDocument,
   previewDocument,

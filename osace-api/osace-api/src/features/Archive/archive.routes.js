@@ -1311,7 +1311,8 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
         pool,
         req.params.token,
         req.body?.password || null,
-        getClientIp(req)
+        getClientIp(req),
+        req.body?.folderId ?? null
       );
 
       const attachPublicUrls = (doc) => {
@@ -1391,8 +1392,15 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
       if (share.document_id && share.document_id !== doc.id) {
         return res.status(403).json({ error: 'Acces neautorizat.' });
       }
-      if (share.folder_id && share.folder_id !== doc.folder_id) {
-        return res.status(403).json({ error: 'Documentul nu aparține folderului partajat.' });
+      if (share.folder_id) {
+        const inSubtree = await archiveService.isFolderWithinSubtree(
+          pool,
+          share.folder_id,
+          doc.folder_id
+        );
+        if (!inSubtree) {
+          return res.status(403).json({ error: 'Documentul nu aparține folderului partajat.' });
+        }
       }
 
       if (mode === 'download') {
