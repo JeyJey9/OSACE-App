@@ -502,7 +502,11 @@ module.exports = (pool, verifyToken, verifyManager) => {
           c.created_at,
           u.id AS user_id,
           u.display_name,
-          u.avatar_url
+          u.avatar_url,
+          COALESCE(NULLIF(TRIM(CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, ''))), ''), u.display_name) AS author_name,
+          u.display_name AS author_display_name,
+          u.avatar_url AS author_avatar,
+          (c.user_id = $2) AS is_my_comment
         FROM
           post_comments c
         JOIN
@@ -554,7 +558,11 @@ module.exports = (pool, verifyToken, verifyManager) => {
           c.created_at,
           u.id AS user_id,
           u.display_name,
-          u.avatar_url
+          u.avatar_url,
+          COALESCE(NULLIF(TRIM(CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, ''))), ''), u.display_name) AS author_name,
+          u.display_name AS author_display_name,
+          u.avatar_url AS author_avatar,
+          TRUE AS is_my_comment
         FROM
           post_comments c
         JOIN
@@ -574,25 +582,36 @@ module.exports = (pool, verifyToken, verifyManager) => {
   });
 
   // ======================================================
-  // ## DELETE /comments/:commentId (Șterge un comentariu - Admin/Coordonator)
+  // ## DELETE /comments/:commentId (Șterge un comentariu - Autor sau Admin/Coordonator)
   // ======================================================
-  router.delete('/comments/:commentId', [verifyToken, verifyManager], async (req, res) => {
+  router.delete('/comments/:commentId', verifyToken, async (req, res) => {
     const { commentId } = req.params;
     const actorId = req.user.userId;
 
     try {
-      const deleteResult = await pool.query(
-        `DELETE FROM post_comments WHERE id = $1 RETURNING id, post_id, content`,
+      const existing = await pool.query(
+        `SELECT id, post_id, user_id, content FROM post_comments WHERE id = $1`,
         [commentId]
       );
 
-      if (deleteResult.rows.length === 0) {
+      if (existing.rows.length === 0) {
         return res.status(404).json({ error: 'Comentariul nu a fost găsit.' });
       }
 
-      await logAction(pool, actorId, 'COMMENT_DELETE', 'comment', parseInt(commentId), {
-        post_id: deleteResult.rows[0].post_id,
-        content_preview: deleteResult.rows[0].content?.substring(0, 100)
+      const comment = existing.rows[0];
+      const isManager = req.user.role === 'admin' || req.user.role === 'coordonator';
+      const isOwner = Number(comment.user_id) === Number(actorId);
+
+      if (!isManager && !isOwner) {
+        return res.status(403).json({ error: 'Poți șterge doar propriile comentarii.' });
+      }
+
+      await pool.query(`DELETE FROM post_comments WHERE id = $1`, [commentId]);
+
+      await logAction(pool, actorId, 'COMMENT_DELETE', 'comment', parseInt(commentId, 10), {
+        post_id: comment.post_id,
+        content_preview: comment.content?.substring(0, 100),
+        deleted_by_owner: isOwner && !isManager,
       });
 
       res.status(200).json({ message: 'Comentariul a fost șters.' });
@@ -619,7 +638,7 @@ module.exports = (pool, verifyToken, verifyManager) => {
       }
 
       // Nu poți raporta propriul comentariu
-      if (commentCheck.rows[0].user_id === reporterId) {
+      if (Number(commentCheck.rows[0].user_id) === Number(reporterId)) {
         return res.status(400).json({ error: 'Nu poți raporta propriul comentariu.' });
       }
 

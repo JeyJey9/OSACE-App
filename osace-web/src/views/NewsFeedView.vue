@@ -208,20 +208,20 @@
             >
               <div class="comment-author-avatar">
                 <img 
-                  v-if="c.author_avatar" 
-                  :src="resolveMediaUrl(c.author_avatar)" 
+                  v-if="c.author_avatar || c.avatar_url" 
+                  :src="resolveMediaUrl(c.author_avatar || c.avatar_url)" 
                   class="c-avatar-img" 
                   alt="Avatar"
                 />
                 <div v-else class="c-avatar-placeholder">
-                  {{ (c.author_name || 'U').charAt(0) }}
+                  {{ (c.author_name || c.display_name || 'U').charAt(0) }}
                 </div>
               </div>
 
               <div class="comment-body-wrap">
                 <div class="comment-meta">
-                  <span class="c-author-name">{{ c.author_name }}</span>
-                  <span class="c-handle" v-if="c.author_display_name">@{{ c.author_display_name }}</span>
+                  <span class="c-author-name">{{ c.author_name || c.display_name }}</span>
+                  <span class="c-handle" v-if="c.author_display_name || c.display_name">@{{ c.author_display_name || c.display_name }}</span>
                   <span class="c-time">{{ formatRelativeDate(c.created_at) }}</span>
                 </div>
                 <p class="c-text">{{ c.content }}</p>
@@ -229,7 +229,7 @@
 
               <div class="comment-options">
                 <button 
-                  v-if="isManager || c.is_my_comment" 
+                  v-if="isManager || isMyComment(c)" 
                   @click="deleteComment(post, c.id)" 
                   class="comment-opt-btn del"
                   title="Șterge comentariul"
@@ -311,6 +311,13 @@ const isManager = computed(() => {
   const role = currentUser.value?.role;
   return role === 'admin' || role === 'coordonator';
 });
+
+const isMyComment = (c) =>
+  Boolean(
+    c?.is_my_comment ||
+      (c?.user_id != null &&
+        Number(c.user_id) === Number(currentUser.value?.id ?? currentUser.value?.userId))
+  );
 
 // ── Student verification check ───────────────────────
 const verificationStatus = ref('verified');
@@ -448,7 +455,7 @@ const deleteComment = async (post, commentId) => {
     postComments.value[post.id] = postComments.value[post.id].filter(c => c.id !== commentId);
     post.comment_count = Math.max(0, parseInt(post.comment_count || 1) - 1);
   } catch (err) {
-    alert('Eroare la ștergerea comentariului.');
+    alert(err.response?.data?.error || 'Eroare la ștergerea comentariului.');
   }
 };
 
@@ -471,7 +478,7 @@ const sendReport = async () => {
     alert('Comentariul a fost raportat. Mulțumim!');
     reportModal.value.visible = false;
   } catch (err) {
-    alert('Eroare la trimiterea raportului.');
+    alert(err.response?.data?.error || 'Eroare la trimiterea raportului.');
   }
 };
 

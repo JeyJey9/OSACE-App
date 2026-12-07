@@ -143,6 +143,8 @@ export default function CommentsScreen() {
   };
 
   const handleDeleteComment = () => {
+    const target = selectedComment;
+    if (!target) return;
     closeMenu();
     Alert.alert(
       t('feed.comments.deleteTitle'),
@@ -152,10 +154,10 @@ export default function CommentsScreen() {
         {
           text: t('common.delete'), style: 'destructive', onPress: async () => {
             try {
-              await api.delete(`/api/posts/comments/${selectedComment.id}`);
-              setComments(prev => prev.filter(c => c.id !== selectedComment.id));
-            } catch {
-              Alert.alert(t('common.error'), t('feed.comments.deleteError'));
+              await api.delete(`/api/posts/comments/${target.id}`);
+              setComments(prev => prev.filter(c => c.id !== target.id));
+            } catch (err) {
+              Alert.alert(t('common.error'), err.response?.data?.error || t('feed.comments.deleteError'));
             }
           }
         },
@@ -164,9 +166,11 @@ export default function CommentsScreen() {
   };
 
   const handleReportComment = async () => {
+    const target = selectedComment;
+    if (!target) return;
     closeMenu();
     try {
-      await api.post(`/api/posts/comments/${selectedComment.id}/report`);
+      await api.post(`/api/posts/comments/${target.id}/report`);
       Alert.alert(t('feed.comments.reportSuccessTitle'), t('feed.comments.reportSuccessBody'));
     } catch (error) {
       if (error.response?.status === 400) {
@@ -178,8 +182,10 @@ export default function CommentsScreen() {
   };
 
   const handleBlockUser = () => {
+    const target = selectedComment;
+    if (!target) return;
     closeMenu();
-    const userName = selectedComment.display_name || t('feed.comments.thisUserFallback');
+    const userName = target.display_name || t('feed.comments.thisUserFallback');
     Alert.alert(
       t('feed.comments.blockTitle'),
       t('feed.comments.blockConfirm', { name: userName }),
@@ -188,7 +194,7 @@ export default function CommentsScreen() {
         {
           text: t('feed.comments.blockAction'), style: 'destructive', onPress: async () => {
             try {
-              await api.post(`/api/posts/users/${selectedComment.user_id}/block`);
+              await api.post(`/api/posts/users/${target.user_id}/block`);
               // Re-fetch comments so blocked user's comments disappear
               fetchComments();
               Alert.alert(t('feed.comments.blockSuccessTitle'), t('feed.comments.blockSuccessBody', { name: userName }));
@@ -202,7 +208,10 @@ export default function CommentsScreen() {
   };
 
   const styles = useMemo(() => createStyles(colors, isDark, insets), [colors, isDark, insets]);
-  const isOwnComment = selectedComment?.user_id === (user?.userId || user?.id);
+  const currentUserId = Number(user?.userId ?? user?.id);
+  const isOwnComment = Boolean(
+    selectedComment && currentUserId && Number(selectedComment.user_id) === currentUserId
+  );
 
   const handleProfilePress = useCallback((userId) => {
     navigation.navigate('PublicProfile', { userId });
@@ -285,8 +294,8 @@ export default function CommentsScreen() {
           <View style={styles.modalContent}>
             <View style={styles.modalHandle} />
 
-            {/* Delete — only for admin/coordinator */}
-            {isManager && (
+            {/* Delete — for comment author or admin/coordinator */}
+            {(isManager || isOwnComment) && (
               <>
                 <TouchableOpacity style={styles.modalOption} onPress={handleDeleteComment}>
                   <View style={[styles.modalIconWrap, { backgroundColor: 'rgba(231, 76, 60, 0.1)' }]}>
@@ -403,7 +412,7 @@ const createStyles = (colors, isDark, insets) => StyleSheet.create({
     backgroundColor: colors.card,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    paddingBottom: Platform.OS === 'ios' ? 34 : 20,
+    paddingBottom: Math.max(insets?.bottom || 0, 20),
     paddingTop: 12,
     paddingHorizontal: 16,
   },
