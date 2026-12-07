@@ -24,9 +24,12 @@ export default {
     moderationHub: 'Cereri & Moderare',
     communicationsHub: 'Comunicare',
     manageBackgrounds: 'Fundaluri Profil',
+    pointsShop: 'OSACE Points Shop',
   },
   menu: {
     secretSanta: 'Secret Santa',
+    pointsShop: 'OSACE Points Shop',
+    pointsShopSub: 'Catalog, cereri, tranșe lunare și puncte',
     polls: 'Poll-uri / Voturi',
     activities: 'Activități',
     hourRequests: 'Aprobări Ore',
@@ -49,6 +52,7 @@ export default {
     pendingHours: 'Ore',
     pendingContributions: 'Contribuții',
     pendingReports: 'Rapoarte',
+    pendingMerchOrders: 'Shop',
     sections: {
       operations: 'ACTIVITATE & VOLUNTARI',
       community: 'COMUNITATE & CONȚINUT',

@@ -58,6 +58,11 @@ export default {
   contributions: {
     sectionTitle: 'Contribuții Speciale',
   },
+  pointsShopShortcut: {
+    title: 'OSACE Points Shop',
+    subtitle: 'Revendică recompense cu punctele acumulate',
+    pointsBadge: '{count} pct',
+  },
   wallet: {
     previewTitle: 'Legitimație Digitală O.S.A.C.E.',
     openBtn: 'Deschide',

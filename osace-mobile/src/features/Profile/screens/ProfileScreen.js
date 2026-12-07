@@ -31,6 +31,7 @@ import {
   buildPeriodQuery,
 } from '../../../constants/periodFilters';
 import { useTranslation } from '../../../i18n/LanguageContext';
+import { useAppConfig } from '../../Config/AppConfigContext';
 
 const OSACE_MINI_LOGO = require('../../../assets/osace.png');
 
@@ -39,6 +40,7 @@ export default function ProfileScreen() {
   const navigation = useNavigation();
   const { colors, isDark } = useThemeColor();
   const { t, dateLocale } = useTranslation();
+  const { features } = useAppConfig();
 
   const [loading, setLoading] = useState(true);
   const [pastEvents, setPastEvents] = useState([]);
@@ -52,6 +54,7 @@ export default function ProfileScreen() {
   const [walletModalVisible, setWalletModalVisible] = useState(false);
   const [backgrounds, setBackgrounds] = useState([]);
   const [savingBgKey, setSavingBgKey] = useState(null);
+  const [shopPoints, setShopPoints] = useState(null);
 
   const currentUserId = user?.userId || user?.id;
 
@@ -117,6 +120,21 @@ export default function ProfileScreen() {
     }
   };
 
+  const fetchMerchWallet = async () => {
+    if (!features?.merch_shop_enabled) {
+      setShopPoints(null);
+      return;
+    }
+    try {
+      const response = await api.get('/api/merch/wallet');
+      if (response?.data && typeof response.data.available_points === 'number') {
+        setShopPoints(response.data.available_points);
+      }
+    } catch (_) {
+      // Ignorăm silențios dacă endpoint-ul nu e disponibil
+    }
+  };
+
   useFocusEffect(
     useCallback(() => {
       if (!currentUserId) return;
@@ -130,6 +148,7 @@ export default function ProfileScreen() {
             fetchBadges(),
             fetchContributions(selectedYear, selectedMonth),
             fetchBackgrounds(),
+            fetchMerchWallet(),
           ]);
         } catch (error) {
           Alert.alert(t('common.error'), t('profile.loadError'));
@@ -138,7 +157,7 @@ export default function ProfileScreen() {
         }
       };
       loadProfileData();
-    }, [currentUserId, selectedYear, selectedMonth])
+    }, [currentUserId, selectedYear, selectedMonth, features?.merch_shop_enabled])
   );
 
   const handleYearChange = (year) => {
@@ -404,6 +423,38 @@ export default function ProfileScreen() {
         </View>
       </TouchableOpacity>
 
+      {/* OSACE Points Shop Shortcut (doar când e activat din Admin) */}
+      {features?.merch_shop_enabled && (
+        <TouchableOpacity
+          style={styles.pointsShopCard}
+          onPress={() => {
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+            navigation.navigate('PointsShop');
+          }}
+          activeOpacity={0.85}
+        >
+          <View style={styles.pointsShopIconBox}>
+            <Ionicons name="storefront-outline" size={20} color="#0284c7" />
+          </View>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={styles.pointsShopTitle} numberOfLines={1}>
+              {t('profile.pointsShopShortcut.title')}
+            </Text>
+            <Text style={styles.pointsShopSub} numberOfLines={1}>
+              {t('profile.pointsShopShortcut.subtitle')}
+            </Text>
+          </View>
+          {shopPoints !== null && (
+            <View style={styles.pointsShopBadge}>
+              <Text style={styles.pointsShopBadgeText}>
+                {t('profile.pointsShopShortcut.pointsBadge', { count: shopPoints })}
+              </Text>
+            </View>
+          )}
+          <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+        </TouchableOpacity>
+      )}
+
       {/* Period Filters: Academic Year + Month */}
       {availableYears.length > 0 && (
         <View style={styles.dropdownContainer}>
@@ -578,6 +629,48 @@ const createStyles = (colors, isDark) => StyleSheet.create({
   walletQrText: {
     color: '#38BDF8',
     fontSize: 11.5,
+    fontWeight: '800',
+  },
+  pointsShopCard: {
+    marginHorizontal: 20,
+    marginTop: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: colors.card,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderWidth: 1,
+    borderColor: isDark ? 'rgba(56, 189, 248, 0.25)' : 'rgba(2, 132, 199, 0.18)',
+  },
+  pointsShopIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 11,
+    backgroundColor: isDark ? 'rgba(56, 189, 248, 0.15)' : 'rgba(2, 132, 199, 0.1)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  pointsShopTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: colors.textPrimary,
+  },
+  pointsShopSub: {
+    fontSize: 12,
+    color: colors.textSecondary,
+    marginTop: 1,
+  },
+  pointsShopBadge: {
+    backgroundColor: isDark ? 'rgba(56, 189, 248, 0.18)' : 'rgba(2, 132, 199, 0.12)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 10,
+  },
+  pointsShopBadgeText: {
+    color: isDark ? '#38BDF8' : '#0284c7',
+    fontSize: 12,
     fontWeight: '800',
   },
 });

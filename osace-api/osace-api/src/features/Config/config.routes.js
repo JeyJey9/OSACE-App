@@ -52,29 +52,36 @@ module.exports = (pool) => {
   });
 
   // GET /api/config/features
-  // Returnează feature flags dinamice (ex: dacă Secret Santa este activat din Admin)
+  // Returnează feature flags dinamice (ex: Secret Santa & OSACE Points Shop activate din Admin)
   router.get('/features', async (req, res) => {
     try {
       if (!pool) {
-        return res.json({ secret_santa_enabled: false, secret_santa: null });
+        return res.json({ secret_santa_enabled: false, secret_santa: null, merch_shop_enabled: false });
       }
-      const ssRes = await pool.query(
-        `SELECT id, year, title, description, budget_text, registration_deadline, exchange_date, is_visible, status
-         FROM secret_santa_editions
-         WHERE is_visible = true
-         ORDER BY year DESC
-         LIMIT 1`
-      );
-      if (ssRes.rowCount === 0) {
-        return res.json({ secret_santa_enabled: false, secret_santa: null });
-      }
+      const [ssRes, merchRes] = await Promise.all([
+        pool.query(
+          `SELECT id, year, title, description, budget_text, registration_deadline, exchange_date, is_visible, status
+           FROM secret_santa_editions
+           WHERE is_visible = true
+           ORDER BY year DESC
+           LIMIT 1`
+        ),
+        pool.query(
+          `SELECT value FROM app_settings WHERE key = 'merch_shop_enabled' LIMIT 1`
+        ),
+      ]);
+
+      const merchEnabled = merchRes.rows[0]?.value === 'true';
+      const hasSecretSanta = ssRes.rowCount > 0;
+
       return res.json({
-        secret_santa_enabled: true,
-        secret_santa: ssRes.rows[0],
+        secret_santa_enabled: hasSecretSanta,
+        secret_santa: hasSecretSanta ? ssRes.rows[0] : null,
+        merch_shop_enabled: merchEnabled,
       });
     } catch (error) {
       console.warn('Fallback feature flags:', error.message);
-      return res.json({ secret_santa_enabled: false, secret_santa: null });
+      return res.json({ secret_santa_enabled: false, secret_santa: null, merch_shop_enabled: false });
     }
   });
 

@@ -9,6 +9,7 @@ const FEATURES_CACHE_KEY = '@app_features_cache';
 const DEFAULT_FEATURES = {
   secret_santa_enabled: false,
   secret_santa: null,
+  merch_shop_enabled: false,
 };
 
 const AppConfigContext = createContext({

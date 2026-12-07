@@ -73,6 +73,15 @@ function escapeLikePattern(str) {
   return String(str ?? '').replace(/[\\%_]/g, '\\$&');
 }
 
+const EXTENSION_ERROR_REGEX = /(chrome|moz|safari|safari-web|edge)-extension:\/\//i;
+
+function isBrowserExtensionError(message, stack) {
+  return (
+    (typeof stack === 'string' && EXTENSION_ERROR_REGEX.test(stack)) ||
+    (typeof message === 'string' && EXTENSION_ERROR_REGEX.test(message))
+  );
+}
+
 module.exports = (pool, verifyToken, verifyAdmin) => {
   const router = express.Router();
 
@@ -89,6 +98,11 @@ module.exports = (pool, verifyToken, verifyAdmin) => {
     const { source = 'web', level = 'error', message, stack, url, component, context } = req.body || {};
     if (!message || typeof message !== 'string') {
       return res.status(400).json({ error: 'Mesajul erorii este obligatoriu.' });
+    }
+
+    // Ignoră silențios erorile injectate de extensiile de browser ale utilizatorului
+    if (isBrowserExtensionError(message, stack)) {
+      return res.status(200).json({ ok: true, ignored: true });
     }
 
     const allowedSources = ['web', 'mobile'];

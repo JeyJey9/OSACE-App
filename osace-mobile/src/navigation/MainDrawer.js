@@ -22,6 +22,7 @@ import BlockedUsersScreen from '../features/Profile/screens/BlockedUsersScreen';
 import BadgeCatalogScreen from '../features/BadgeCatalog/screens/BadgeCatalogScreen';
 import MapScreen from '../features/Map/screens/MapScreen';
 import SecretSantaScreen from '../features/SecretSanta/screens/SecretSantaScreen';
+import PointsShopScreen from '../features/Merch/screens/PointsShopScreen';
 import CustomHeader from '../components/layout/CustomHeader';
 import TutorialOverlay from '../features/Tutorial/components/TutorialOverlay';
 
@@ -190,6 +191,18 @@ export default function MainDrawer() {
         component={SecretSantaScreen}
         options={{
           title: t('navigation.screens.secretSanta'),
+          headerShown: true,
+          swipeEnabled: true,
+          drawerItemStyle: { height: 0 },
+        }}
+      />
+
+      {/* 5.6. OSACE Points Shop (Activat din Admin) */}
+      <Drawer.Screen
+        name="PointsShop"
+        component={PointsShopScreen}
+        options={{
+          title: t('navigation.screens.pointsShop'),
           headerShown: true,
           swipeEnabled: true,
           drawerItemStyle: { height: 0 },

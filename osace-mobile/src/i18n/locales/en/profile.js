@@ -58,6 +58,11 @@ export default {
   contributions: {
     sectionTitle: 'Special Contributions',
   },
+  pointsShopShortcut: {
+    title: 'OSACE Points Shop',
+    subtitle: 'Redeem rewards using your volunteer points',
+    pointsBadge: '{count} pts',
+  },
   wallet: {
     previewTitle: 'O.S.A.C.E. Digital Pass',
     openBtn: 'Open',

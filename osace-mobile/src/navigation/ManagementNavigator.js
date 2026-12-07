@@ -61,10 +61,11 @@ import StudentVerificationScreen from '../features/StudentVerification/screens/S
 // Rapoarte Comentarii
 import ReportedCommentsScreen from '../features/Admin/screens/ReportedCommentsScreen';
 
-// Secret Santa & Poll-uri
+// Secret Santa, Poll-uri & Points Shop
 import ManageSecretSantaScreen from '../features/Admin/screens/ManageSecretSantaScreen';
 import ManagePollsScreen from '../features/Admin/screens/ManagePollsScreen';
 import PollFormScreen from '../features/Admin/screens/PollFormScreen';
+import ManageMerchHubScreen from '../features/Admin/screens/ManageMerchHubScreen';
 
 const AdminMenuWithOffset = withHeaderOffset(AdminMenuScreen);
 
@@ -139,6 +140,7 @@ export default function ManagementNavigator() {
         <Stack.Screen name="ManagePolls" component={ManagePollsScreen} options={{ title: t('polls.admin.screenTitle') }} />
         <Stack.Screen name="PollForm" component={PollFormScreen} options={{ title: t('polls.admin.formCreateTitle') }} />
         <Stack.Screen name="ManageSecretSanta" component={ManageSecretSantaScreen} options={{ title: t('secretSanta.admin.screenTitle') }} />
+        <Stack.Screen name="ManageMerchHub" component={ManageMerchHubScreen} options={{ title: t('admin.nav.pointsShop') }} />
       </Stack.Navigator>
     </View>
   );

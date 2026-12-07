@@ -11,6 +11,7 @@ import secretSanta from './secretSanta';
 import polls from './polls';
 import tutorial from './tutorial';
 import admin from './admin';
+import merch from './merch';
 
 export default {
   common,
@@ -26,4 +27,5 @@ export default {
   polls,
   tutorial,
   admin,
+  merch,
 };

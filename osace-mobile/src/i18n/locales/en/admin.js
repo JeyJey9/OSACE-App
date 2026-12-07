@@ -24,9 +24,12 @@ export default {
     moderationHub: 'Requests & Moderation',
     communicationsHub: 'Communications',
     manageBackgrounds: 'Profile Backgrounds',
+    pointsShop: 'OSACE Points Shop',
   },
   menu: {
     secretSanta: 'Secret Santa',
+    pointsShop: 'OSACE Points Shop',
+    pointsShopSub: 'Catalog, requests, monthly batches & points',
     polls: 'Polls & Voting',
     activities: 'Activities',
     hourRequests: 'Hour Approvals',
@@ -49,6 +52,7 @@ export default {
     pendingHours: 'Hours',
     pendingContributions: 'Contributions',
     pendingReports: 'Reports',
+    pendingMerchOrders: 'Shop',
     sections: {
       operations: 'OPERATIONS & VOLUNTEERS',
       community: 'COMMUNITY & CONTENT',

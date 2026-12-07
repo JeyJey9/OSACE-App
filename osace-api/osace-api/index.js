@@ -35,6 +35,7 @@ const configRoutes = require('./src/features/Config/config.routes');
 const archiveRoutes = require('./src/features/Archive/archive.routes');
 const secretSantaRoutes = require('./src/features/SecretSanta/secretSanta.routes');
 const pollsRoutes = require('./src/features/Polls/polls.routes');
+const merchRoutes = require('./src/features/Merch/merch.routes');
 const { startCheckoutWorker } = require('./src/scripts/checkoutWorker');
 const { startBadgeWorker } = require('./src/scripts/badgeWorker');
 const { startInstagramTokenWorker } = require('./src/services/instagramTokenService');
@@ -114,7 +115,9 @@ const publicStaticOpts = {
 app.use('/uploads/avatars', express.static(path.join(UPLOAD_DIRECTORY, 'avatars'), publicStaticOpts));
 app.use('/uploads/posts', express.static(path.join(UPLOAD_DIRECTORY, 'posts'), publicStaticOpts));
 app.use('/uploads/backgrounds', express.static(path.join(UPLOAD_DIRECTORY, 'backgrounds'), publicStaticOpts));
+app.use('/uploads/merch', express.static(path.join(UPLOAD_DIRECTORY, 'merch'), publicStaticOpts));
 app.use('/assets/backgrounds', express.static(path.join(__dirname, 'assets', 'backgrounds'), publicStaticOpts));
+app.use('/assets/merch', express.static(path.join(__dirname, 'assets', 'merch'), publicStaticOpts));
 
 // --- Rate Limiting Global ---
 app.set('trust proxy', 1); // Trust first proxy (Nginx) for correct IP
@@ -192,6 +195,7 @@ app.use('/api/config', configRoutes(pool));
 app.use('/api/archive', archiveRoutes(pool, verifyToken, verifyAdmin, verifyManager));
 app.use('/api/secret-santa', secretSantaRoutes(pool, verifyToken, verifyAdmin));
 app.use('/api/polls', pollsRoutes(pool, verifyToken, verifyManager));
+app.use('/api/merch', merchRoutes(pool, verifyToken, verifyAdmin));
 
 // Ruta rădăcină
 app.get('/', (req, res) => {
@@ -674,6 +678,161 @@ async function runStartupMigrations() {
     }
   } catch (e) {
     console.warn('[DB] Could not ensure profile_backgrounds schema/backfill:', e.message);
+  }
+
+  try {
+    await pool.query(`
+      ALTER TABLE events ADD COLUMN IF NOT EXISTS points_multiplier NUMERIC(4,2) NOT NULL DEFAULT 1.0;
+
+      CREATE TABLE IF NOT EXISTS merch_items (
+        id SERIAL PRIMARY KEY,
+        title VARCHAR(140) NOT NULL,
+        description TEXT,
+        category VARCHAR(32) NOT NULL DEFAULT 'accessories',
+        image_url TEXT,
+        images JSONB NOT NULL DEFAULT '[]'::jsonb,
+        size_guide_url TEXT,
+        size_guide_text TEXT,
+        points_cost INTEGER NOT NULL CHECK (points_cost >= 0),
+        option_groups JSONB NOT NULL DEFAULT '[]'::jsonb,
+        engraving_mode VARCHAR(16) NOT NULL DEFAULT 'none',
+        engraving_label VARCHAR(80),
+        engraving_placeholder VARCHAR(120),
+        engraving_max_length INTEGER NOT NULL DEFAULT 20,
+        engraving_charset VARCHAR(24) NOT NULL DEFAULT 'laser_safe',
+        engraving_extra_points INTEGER NOT NULL DEFAULT 0,
+        max_per_user_total INTEGER,
+        max_per_user_per_academic_year INTEGER DEFAULT 1,
+        max_pending_per_user INTEGER DEFAULT 1,
+        min_total_hours NUMERIC(8,2) NOT NULL DEFAULT 0,
+        required_badge_id INTEGER REFERENCES badges(id) ON DELETE SET NULL,
+        allowed_roles JSONB,
+        available_from TIMESTAMPTZ,
+        available_until TIMESTAMPTZ,
+        badge_tag VARCHAR(40),
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        is_active BOOLEAN NOT NULL DEFAULT true,
+        is_archived BOOLEAN NOT NULL DEFAULT false,
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS merch_batches (
+        id SERIAL PRIMARY KEY,
+        title VARCHAR(140) NOT NULL,
+        notes TEXT,
+        status VARCHAR(24) NOT NULL DEFAULT 'in_production',
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS merch_orders (
+        id SERIAL PRIMARY KEY,
+        batch_id INTEGER REFERENCES merch_batches(id) ON DELETE SET NULL,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        item_id INTEGER REFERENCES merch_items(id) ON DELETE SET NULL,
+        item_title_snapshot VARCHAR(140) NOT NULL,
+        item_image_snapshot TEXT,
+        points_spent INTEGER NOT NULL CHECK (points_spent >= 0),
+        selected_options JSONB NOT NULL DEFAULT '[]'::jsonb,
+        engraving_text VARCHAR(80),
+        status VARCHAR(24) NOT NULL DEFAULT 'pending',
+        admin_note TEXT,
+        handled_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS merch_point_adjustments (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        points_delta INTEGER NOT NULL,
+        reason VARCHAR(240) NOT NULL,
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_merch_orders_user ON merch_orders(user_id);
+      CREATE INDEX IF NOT EXISTS idx_merch_orders_status ON merch_orders(status);
+      CREATE INDEX IF NOT EXISTS idx_merch_orders_batch ON merch_orders(batch_id);
+      CREATE INDEX IF NOT EXISTS idx_merch_orders_item ON merch_orders(item_id);
+      CREATE INDEX IF NOT EXISTS idx_merch_adjustments_user ON merch_point_adjustments(user_id);
+
+      ALTER TABLE merch_items
+        ADD COLUMN IF NOT EXISTS max_per_user_per_academic_year INTEGER DEFAULT 1;
+
+      INSERT INTO app_settings (key, value, updated_at)
+      VALUES
+        ('merch_shop_enabled', 'true', NOW()),
+        ('merch_points_start_date', '2026-09-01', NOW()),
+        ('merch_points_per_hour', '10', NOW()),
+        ('merch_points_multiplier', '1.0', NOW())
+      ON CONFLICT (key) DO NOTHING;
+    `);
+
+    const pixSeedDone = await pool.query(
+      `SELECT 1 FROM app_settings WHERE key = 'merch_seed_pix_osace_v1'`
+    );
+    if (pixSeedDone.rowCount === 0) {
+      const existingPix = await pool.query(
+        `SELECT id FROM merch_items WHERE LOWER(title) = LOWER('Pix Gravat O.S.A.C.E.') LIMIT 1`
+      );
+      if (existingPix.rowCount === 0) {
+        await pool.query(
+          `INSERT INTO merch_items (
+             title, description, category, image_url, images, points_cost,
+             option_groups, engraving_mode, max_per_user_per_academic_year, max_pending_per_user,
+             badge_tag, sort_order, is_active
+           )
+           VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7::jsonb, $8, $9, $10, $11, $12, true)`,
+          [
+            'Pix Gravat O.S.A.C.E.',
+            'Pix metalic albastru mat cu finisaj soft-touch, gravat laser cu O.S.A.C.E. (culoare: Albastru).',
+            'engraved',
+            '/assets/merch/pix_osace.jpg',
+            JSON.stringify(['/assets/merch/pix_osace.jpg']),
+            100,
+            JSON.stringify([]),
+            'none',
+            1,
+            1,
+            'Nou',
+            10,
+          ]
+        );
+      }
+      await pool.query(
+        `INSERT INTO app_settings (key, value, updated_at)
+         VALUES ('merch_seed_pix_osace_v1', 'true', NOW())
+         ON CONFLICT (key) DO NOTHING`
+      );
+      console.log('[DB] Starter merch item (Pix Gravat O.S.A.C.E.) one-time seed ensured.');
+    }
+
+    const reviewPtsSeedDone = await pool.query(
+      `SELECT 1 FROM app_settings WHERE key = 'merch_seed_store_review_points_v1'`
+    );
+    if (reviewPtsSeedDone.rowCount === 0) {
+      const grantedReview = await pool.query(`
+        INSERT INTO merch_point_adjustments (user_id, points_delta, reason)
+        SELECT id, 200, 'Store Review Demo Points'
+        FROM users
+        WHERE id IN (57, 60)
+        RETURNING user_id
+      `);
+      await pool.query(
+        `INSERT INTO app_settings (key, value, updated_at)
+         VALUES ('merch_seed_store_review_points_v1', 'true', NOW())
+         ON CONFLICT (key) DO NOTHING`
+      );
+      console.log(`[DB] Store review demo points (+200) granted to ${grantedReview.rowCount} account(s).`);
+    }
+
+    console.log('[DB] OSACE Points Shop schema & default settings ensured.');
+  } catch (e) {
+    console.warn('[DB] Could not ensure OSACE Points Shop schema:', e.message);
   }
 }
 

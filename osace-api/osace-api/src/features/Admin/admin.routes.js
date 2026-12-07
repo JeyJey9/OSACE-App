@@ -56,18 +56,24 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
         ? "SELECT COUNT(*)::int FROM student_id_verifications WHERE status = 'pending'"
         : "SELECT 0::int";
 
-      const [hourRes, reportsRes, contribRes, verifRes] = await Promise.all([
+      const merchQuery = role === 'admin'
+        ? "SELECT COUNT(*)::int FROM merch_orders WHERE status = 'pending'"
+        : "SELECT 0::int";
+
+      const [hourRes, reportsRes, contribRes, verifRes, merchRes] = await Promise.all([
         pool.query(hourRequestQuery),
         pool.query(reportsQuery),
         pool.query(contribQuery),
-        pool.query(verifQuery)
+        pool.query(verifQuery),
+        pool.query(merchQuery).catch(() => ({ rows: [{ count: 0 }] })),
       ]);
 
       res.json({
         hourRequests: parseInt(hourRes.rows[0].count, 10) || 0,
         reportedComments: parseInt(reportsRes.rows[0].count, 10) || 0,
         contributionRequests: parseInt(contribRes.rows[0].count, 10) || 0,
-        studentVerifications: parseInt(verifRes.rows[0].count, 10) || 0
+        studentVerifications: parseInt(verifRes.rows[0].count, 10) || 0,
+        merchOrders: parseInt(merchRes.rows[0].count, 10) || 0,
       });
     } catch (error) {
       console.error('Eroare la preluarea numerelor de cereri pending:', error);

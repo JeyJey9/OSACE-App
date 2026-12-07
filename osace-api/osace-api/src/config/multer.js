@@ -187,11 +187,32 @@ const uploadBackground = multer({
   fileFilter: strictImageFilter,
 });
 
+// --- Configurare 5: Upload Imagini Merch / Ghid Mărimi (pentru Admin Points Shop) ---
+const merchStorage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    const uploadPath = path.join(UPLOAD_DIRECTORY, 'merch');
+    fs.mkdirSync(uploadPath, { recursive: true });
+    cb(null, uploadPath);
+  },
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase() || '.jpg';
+    const token = crypto.randomBytes(6).toString('hex');
+    cb(null, `merch-${Date.now()}-${token}${ext}`);
+  },
+});
+
+const uploadMerchImage = multer({
+  storage: merchStorage,
+  limits: { fileSize: 8 * 1024 * 1024 }, // 8MB
+  fileFilter: strictImageFilter,
+});
+
 module.exports = {
   uploadAvatar,
   uploadPostImages,
   uploadStudentId,
   uploadBackground,
+  uploadMerchImage,
   UPLOAD_DIRECTORY,
   PRIVATE_UPLOAD_DIRECTORY,
   STUDENT_IDS_DIR,

@@ -37,6 +37,7 @@ export default function AdminMenuScreen({ navigation }) {
     reportedComments: 0,
     contributionRequests: 0,
     studentVerifications: 0,
+    merchOrders: 0,
   });
 
   const [orgModalVisible, setOrgModalVisible] = useState(false);
@@ -147,6 +148,13 @@ export default function AdminMenuScreen({ navigation }) {
       onPress: () => navigation.navigate('ModerationHub', { initialTab: 'reports', counts }),
     });
   }
+  if (isAdmin && counts.merchOrders > 0) {
+    pendingChips.push({
+      key: 'merchOrders',
+      label: `${t('admin.menu.pendingMerchOrders')} (${counts.merchOrders})`,
+      onPress: () => navigation.navigate('ManageMerchHub'),
+    });
+  }
 
   const moderationTotalBadge =
     (isAdmin ? counts.studentVerifications || 0 : 0) +
@@ -239,6 +247,15 @@ export default function AdminMenuScreen({ navigation }) {
           icon: 'gift-outline',
           color: '#e11d48',
           onPress: () => navigation.navigate('ManageSecretSanta'),
+        },
+        isAdmin && {
+          key: 'pointsShop',
+          title: t('admin.menu.pointsShop'),
+          subtitle: t('admin.menu.pointsShopSub'),
+          icon: 'storefront-outline',
+          color: '#0ea5e9',
+          badgeCount: counts.merchOrders || 0,
+          onPress: () => navigation.navigate('ManageMerchHub'),
         },
       ].filter(Boolean),
     },
