@@ -444,5 +444,210 @@ module.exports = (pool, verifyToken, verifyAdmin) => {
     }
   });
 
+  // ─────────────────────────────────────────────
+  // GET /api/verification/users  (Admin only)
+  // Listă și căutare utilizatori pentru verificare manuală după ID, nume, username, email sau status
+  // ─────────────────────────────────────────────
+  router.get('/users', [verifyToken, verifyAdmin], async (req, res) => {
+    try {
+      const q = typeof req.query?.q === 'string' ? req.query.q.trim() : '';
+      const rawStatus = typeof req.query?.status === 'string' ? req.query.status.trim().toLowerCase() : 'all';
+      const statusFilter = ['all', 'unverified', 'pending', 'verified'].includes(rawStatus)
+        ? rawStatus
+        : 'all';
+
+      const whereClauses = [];
+      const params = [];
+
+      if (statusFilter !== 'all') {
+        params.push(statusFilter);
+        whereClauses.push(`COALESCE(u.student_verification_status, 'unverified') = $${params.length}`);
+      }
+
+      if (q) {
+        const isNumericId = /^\d+$/.test(q);
+        params.push(`%${q}%`);
+        const likeIdx = params.length;
+        if (isNumericId) {
+          params.push(parseInt(q, 10));
+          const idIdx = params.length;
+          whereClauses.push(
+            `(u.id = $${idIdx} OR u.first_name ILIKE $${likeIdx} OR u.last_name ILIKE $${likeIdx} OR u.display_name ILIKE $${likeIdx} OR u.email ILIKE $${likeIdx} OR CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, '')) ILIKE $${likeIdx})`
+          );
+        } else {
+          whereClauses.push(
+            `(u.first_name ILIKE $${likeIdx} OR u.last_name ILIKE $${likeIdx} OR u.display_name ILIKE $${likeIdx} OR u.email ILIKE $${likeIdx} OR CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, '')) ILIKE $${likeIdx})`
+          );
+        }
+      }
+
+      const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
+
+      const [countsRes, usersRes] = await Promise.all([
+        pool.query(
+          `SELECT
+             COUNT(*)::int AS total,
+             COUNT(*) FILTER (WHERE COALESCE(student_verification_status, 'unverified') = 'unverified')::int AS unverified,
+             COUNT(*) FILTER (WHERE student_verification_status = 'pending')::int AS pending,
+             COUNT(*) FILTER (WHERE student_verification_status = 'verified')::int AS verified
+           FROM users`
+        ),
+        pool.query(
+          `SELECT u.id, u.first_name, u.last_name, u.display_name, u.email, u.role,
+                  COALESCE(u.student_verification_status, 'unverified') AS student_verification_status,
+                  u.created_at
+           FROM users u
+           ${whereSql}
+           ORDER BY
+             CASE COALESCE(u.student_verification_status, 'unverified')
+               WHEN 'pending' THEN 0
+               WHEN 'unverified' THEN 1
+               ELSE 2
+             END,
+             u.id DESC
+           LIMIT 150`,
+          params
+        ),
+      ]);
+
+      return res.json({
+        counts: countsRes.rows[0] || { total: 0, unverified: 0, pending: 0, verified: 0 },
+        users: usersRes.rows,
+      });
+    } catch (error) {
+      console.error('[Verification] Eroare la listarea utilizatorilor pentru verificare manuală:', error);
+      return res.status(500).json({ error: 'Eroare server la încărcarea listei de utilizatori.' });
+    }
+  });
+
+  // ─────────────────────────────────────────────
+  // POST /api/verification/manual/:userId  (Admin only)
+  // Setează manual statusul de verificare student ('verified' sau 'unverified')
+  // ─────────────────────────────────────────────
+  router.post('/manual/:userId', [verifyToken, verifyAdmin], async (req, res) => {
+    const targetUserId = parseInt(req.params.userId, 10);
+    if (isNaN(targetUserId) || targetUserId <= 0) {
+      return res.status(400).json({ error: 'ID utilizator invalid.' });
+    }
+
+    const nextStatus = req.body?.status === 'unverified' ? 'unverified' : 'verified';
+    const adminId = req.user.userId;
+
+    const client = await pool.connect();
+    let txOpen = false;
+    let imagesToDelete = [];
+    let userRow = null;
+    let previousStatus = 'unverified';
+
+    try {
+      await client.query('BEGIN');
+      txOpen = true;
+
+      const userCheck = await client.query(
+        `SELECT id, first_name, last_name, display_name, email, role,
+                COALESCE(student_verification_status, 'unverified') AS student_verification_status
+         FROM users
+         WHERE id = $1
+         FOR UPDATE`,
+        [targetUserId]
+      );
+
+      if (userCheck.rowCount === 0) {
+        await client.query('ROLLBACK');
+        txOpen = false;
+        return res.status(404).json({ error: 'Utilizator negăsit.' });
+      }
+
+      userRow = userCheck.rows[0];
+      previousStatus = userRow.student_verification_status;
+
+      await client.query(
+        `UPDATE users SET student_verification_status = $1 WHERE id = $2`,
+        [nextStatus, targetUserId]
+      );
+
+      if (nextStatus === 'verified') {
+        const pendingRes = await client.query(
+          `SELECT id, image_url FROM student_id_verifications
+           WHERE user_id = $1 AND status = 'pending'
+           FOR UPDATE`,
+          [targetUserId]
+        );
+        imagesToDelete = pendingRes.rows.map((r) => r.image_url).filter(Boolean);
+
+        if (pendingRes.rowCount > 0) {
+          await client.query(
+            `UPDATE student_id_verifications
+                SET status = 'approved', image_url = NULL, reviewed_by = $1, updated_at = NOW()
+              WHERE user_id = $2 AND status = 'pending'`,
+            [adminId, targetUserId]
+          );
+        }
+      }
+
+      await client.query('COMMIT');
+      txOpen = false;
+      invalidateUserAuthCache(targetUserId);
+    } catch (error) {
+      if (txOpen) {
+        await client.query('ROLLBACK').catch(() => {});
+      }
+      console.error('[Verification] Eroare la verificarea manuală:', error);
+      return res.status(500).json({ error: 'Eroare server la actualizarea statusului de verificare.' });
+    } finally {
+      client.release();
+    }
+
+    // GDPR: ștergem imaginile pending după commit
+    for (const img of imagesToDelete) {
+      deleteStudentIdFile(img);
+    }
+
+    await logAction(
+      pool,
+      adminId,
+      nextStatus === 'verified' ? 'STUDENT_ID_MANUAL_VERIFY' : 'STUDENT_ID_MANUAL_UNVERIFY',
+      'user',
+      targetUserId,
+      {
+        previous_status: previousStatus,
+        new_status: nextStatus,
+      }
+    );
+
+    if (nextStatus === 'verified' && previousStatus !== 'verified') {
+      try {
+        const tokenResult = await pool.query(
+          `SELECT pt.token
+           FROM push_tokens pt
+           JOIN users u ON u.id = pt.user_id
+           WHERE pt.user_id = $1
+             AND COALESCE((u.notification_preferences->>'verification_updates')::boolean, true) = true
+           LIMIT 10`,
+          [targetUserId]
+        );
+        const tokens = tokenResult.rows.map((r) => r.token).filter(Boolean);
+        await sendExpoPush(tokens, {
+          title: '✅ Cont verificat!',
+          body: 'Legitimația ta de student a fost verificată. Acum te poți înscrie la activități!',
+          data: { screen: 'NewsFeed' },
+        });
+      } catch (pushError) {
+        console.error('[Verification] Eroare push notificare verificare manuală:', pushError.message);
+      }
+    }
+
+    return res.json({
+      message:
+        nextStatus === 'verified'
+          ? `Contul #${targetUserId} (${userRow.first_name} ${userRow.last_name}) a fost marcat ca verificat.`
+          : `Verificarea contului #${targetUserId} (${userRow.first_name} ${userRow.last_name}) a fost revocată.`,
+      user: {
+        ...userRow,
+        student_verification_status: nextStatus,
+      },
+    });
+  });
+
   return router;
 };

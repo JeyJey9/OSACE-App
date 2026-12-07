@@ -226,40 +226,176 @@
       <div class="content-header">
         <div>
           <h3>Verificări Legitimație Student</h3>
-          <p class="desc">Aprobă sau respinge solicitările de validare a calității de student.</p>
+          <p class="desc">Aprobă solicitările primite sau verifică manual orice voluntar după ID, nume sau email.</p>
         </div>
-        <button @click="fetchVerifications" class="btn-secondary btn-sm">Reîmprospătează</button>
+        <button
+          @click="verifSubTab === 'manual' ? fetchManualVerifUsers() : fetchVerifications()"
+          class="btn-secondary btn-sm"
+        >
+          Reîmprospătează
+        </button>
       </div>
 
-      <div v-if="loadingVerif" class="loading-state">Se încarcă cererile de verificare...</div>
-      <div v-else-if="verifications.length === 0" class="empty-state glass-panel">
-        <ShieldCheck :size="32" class="text-success" style="margin-bottom: 0.5rem;" />
-        <h4>Toate legitimațiile au fost verificate</h4>
-        <p class="empty-sub">Nu există solicitări de validare a calității de student în așteptare.</p>
+      <!-- Sub-meniu Verificări: Cereri în așteptare / Verificare Manuală -->
+      <div class="verif-subtabs">
+        <button
+          type="button"
+          :class="['verif-subtab-btn', { active: verifSubTab === 'pending' }]"
+          @click="switchVerifSubTab('pending')"
+        >
+          <ShieldCheck :size="15" />
+          <span>Cereri în așteptare</span>
+          <span v-if="verifications.length > 0" class="count-bubble">{{ verifications.length }}</span>
+        </button>
+        <button
+          type="button"
+          :class="['verif-subtab-btn', { active: verifSubTab === 'manual' }]"
+          @click="switchVerifSubTab('manual')"
+        >
+          <UserCheck :size="15" />
+          <span>Verificare Manuală</span>
+          <span v-if="manualVerifCounts.unverified > 0" class="count-bubble count-bubble-muted">
+            {{ manualVerifCounts.unverified }}
+          </span>
+        </button>
       </div>
-      <div v-else class="requests-grid">
-        <div v-for="v in verifications" :key="v.id" class="request-card glass-panel">
-          <div class="req-header">
-            <h4>{{ v.first_name }} {{ v.last_name }}</h4>
-            <span class="badge-pill badge-yellow">@{{ v.display_name }}</span>
-          </div>
-          <p class="req-email">{{ v.email }}</p>
 
-          <!-- Clickable Image Thumbnail for Lightbox -->
-          <div class="id-image-wrapper" @click="lightboxImg = resolveUploadUrl(v.image_url)">
-            <img :src="resolveUploadUrl(v.image_url)" alt="Student ID" class="id-thumbnail" />
-            <span class="zoom-hint">
-              <ZoomIn :size="13" />
-              <span>Mărește</span>
-            </span>
-          </div>
+      <template v-if="verifSubTab === 'pending'">
+        <div v-if="loadingVerif" class="loading-state">Se încarcă cererile de verificare...</div>
+        <div v-else-if="verifications.length === 0" class="empty-state glass-panel">
+          <ShieldCheck :size="32" class="text-success" style="margin-bottom: 0.5rem;" />
+          <h4>Toate legitimațiile au fost verificate</h4>
+          <p class="empty-sub">Nu există solicitări de validare a calității de student în așteptare.</p>
+        </div>
+        <div v-else class="requests-grid">
+          <div v-for="v in verifications" :key="v.id" class="request-card glass-panel">
+            <div class="req-header">
+              <h4>{{ v.first_name }} {{ v.last_name }}</h4>
+              <span class="badge-pill badge-yellow">@{{ v.display_name }}</span>
+            </div>
+            <p class="req-email">{{ v.email }}</p>
 
-          <div class="action-buttons">
-            <button @click="openVerifReject(v.id)" class="btn-reject">Respinge</button>
-            <button @click="handleVerifApprove(v.id, v.first_name + ' ' + v.last_name)" class="btn-approve">Aprobă</button>
+            <!-- Clickable Image Thumbnail for Lightbox -->
+            <div class="id-image-wrapper" @click="lightboxImg = resolveUploadUrl(v.image_url)">
+              <img :src="resolveUploadUrl(v.image_url)" alt="Student ID" class="id-thumbnail" />
+              <span class="zoom-hint">
+                <ZoomIn :size="13" />
+                <span>Mărește</span>
+              </span>
+            </div>
+
+            <div class="action-buttons">
+              <button @click="openVerifReject(v.id)" class="btn-reject">Respinge</button>
+              <button @click="handleVerifApprove(v.id, v.first_name + ' ' + v.last_name)" class="btn-approve">Aprobă</button>
+            </div>
           </div>
         </div>
-      </div>
+      </template>
+
+      <template v-else>
+        <div class="manual-verif-toolbar glass-panel">
+          <div class="manual-verif-search">
+            <Search :size="16" class="search-icon-muted" />
+            <input
+              v-model="manualVerifSearch"
+              type="text"
+              class="manual-verif-input"
+              placeholder="Caută după ID (ex: 218), nume, @username sau email..."
+              @input="onManualVerifSearchInput"
+            />
+            <button
+              v-if="manualVerifSearch"
+              type="button"
+              class="clear-search-btn"
+              @click="manualVerifSearch = ''; fetchManualVerifUsers()"
+            >
+              ×
+            </button>
+          </div>
+
+          <div class="manual-verif-filters">
+            <button
+              v-for="opt in [
+                { key: 'unverified', label: 'Neverificați', count: manualVerifCounts.unverified },
+                { key: 'pending', label: 'În așteptare', count: manualVerifCounts.pending },
+                { key: 'verified', label: 'Verificați', count: manualVerifCounts.verified },
+                { key: 'all', label: 'Toți', count: manualVerifCounts.total },
+              ]"
+              :key="opt.key"
+              type="button"
+              :class="['filter-chip', { active: manualVerifStatusFilter === opt.key }]"
+              @click="setManualVerifStatusFilter(opt.key)"
+            >
+              <span>{{ opt.label }}</span>
+              <span class="filter-chip-count">{{ opt.count }}</span>
+            </button>
+          </div>
+        </div>
+
+        <div v-if="manualVerifLoading" class="loading-state">Se încarcă voluntarii...</div>
+        <div v-else-if="manualVerifUsers.length === 0" class="empty-state glass-panel">
+          <Users :size="30" style="margin-bottom: 0.5rem; opacity: 0.6;" />
+          <h4>Niciun utilizator găsit</h4>
+          <p class="empty-sub">Încearcă un alt termen de căutare sau schimbă filtrul de status.</p>
+        </div>
+        <div v-else class="manual-verif-list">
+          <div v-for="u in manualVerifUsers" :key="u.id" class="manual-verif-row glass-panel">
+            <div class="manual-verif-info">
+              <div class="manual-verif-title-line">
+                <span class="id-chip">#{{ u.id }}</span>
+                <strong class="manual-verif-name">{{ u.first_name }} {{ u.last_name }}</strong>
+                <span v-if="u.display_name" class="manual-verif-handle">@{{ u.display_name }}</span>
+                <span
+                  :class="[
+                    'verif-status-pill',
+                    u.student_verification_status === 'verified'
+                      ? 'status-verified'
+                      : u.student_verification_status === 'pending'
+                        ? 'status-pending'
+                        : 'status-unverified',
+                  ]"
+                >
+                  {{
+                    u.student_verification_status === 'verified'
+                      ? 'Verificat'
+                      : u.student_verification_status === 'pending'
+                        ? 'În așteptare'
+                        : 'Neverificat'
+                  }}
+                </span>
+              </div>
+              <div class="manual-verif-meta">
+                <span>{{ u.email }}</span>
+                <span>•</span>
+                <span>{{ u.role }}</span>
+              </div>
+            </div>
+
+            <div class="manual-verif-actions">
+              <button
+                v-if="u.student_verification_status !== 'verified'"
+                type="button"
+                class="btn-approve btn-manual-action"
+                :disabled="manualVerifBusyId === u.id"
+                @click="handleManualVerify(u, 'verified')"
+              >
+                <UserCheck :size="15" />
+                <span>{{ manualVerifBusyId === u.id ? 'Se salvează...' : 'Verifică manual' }}</span>
+              </button>
+              <button
+                v-else
+                type="button"
+                class="btn-revoke-verif"
+                :disabled="manualVerifBusyId === u.id"
+                @click="handleManualVerify(u, 'unverified')"
+              >
+                <UserX :size="15" />
+                <span>{{ manualVerifBusyId === u.id ? 'Se salvează...' : 'Revocă' }}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </template>
     </div>
 
     <!-- ========================================================= -->
@@ -871,7 +1007,10 @@ import {
   PieChartIcon,
   TrendingUpIcon,
   TrophyIcon,
-  FlameIcon
+  FlameIcon,
+  Search,
+  UserCheck,
+  UserX,
 } from 'lucide-vue-next';
 import api from '../services/api';
 import EventManagement from '../components/EventManagement.vue';
@@ -891,7 +1030,10 @@ const selectTab = (tab) => {
   activeTab.value = tab;
   sessionStorage.setItem('adminActiveTab', tab);
   if (tab === 'hour_requests') fetchHourRequests();
-  else if (tab === 'verifications') fetchVerifications();
+  else if (tab === 'verifications') {
+    fetchVerifications();
+    if (verifSubTab.value === 'manual') fetchManualVerifUsers();
+  }
   else if (tab === 'requests') fetchRequests();
   else if (tab === 'manage_contributions') fetchAllContributions();
   else if (tab === 'reports') fetchReports();
@@ -986,11 +1128,81 @@ const handleHourReject = async (id) => {
 };
 
 // ── 2. Verifications ─────────────────────────────────
+const verifSubTab = ref('pending');
 const verifications = ref([]);
 const loadingVerif = ref(false);
 const verifRejectModal = ref({ visible: false, id: null });
 const verifRejectReason = ref('');
 const lightboxImg = ref(null);
+
+const manualVerifUsers = ref([]);
+const manualVerifCounts = ref({ total: 0, unverified: 0, pending: 0, verified: 0 });
+const manualVerifLoading = ref(false);
+const manualVerifSearch = ref('');
+const manualVerifStatusFilter = ref('unverified');
+const manualVerifBusyId = ref(null);
+let manualVerifTimer = null;
+
+const fetchManualVerifUsers = async () => {
+  manualVerifLoading.value = true;
+  try {
+    const res = await api.get('/verification/users', {
+      params: {
+        q: manualVerifSearch.value.trim() || undefined,
+        status: manualVerifStatusFilter.value,
+      },
+    });
+    manualVerifUsers.value = Array.isArray(res.data?.users) ? res.data.users : [];
+    if (res.data?.counts) {
+      manualVerifCounts.value = res.data.counts;
+    }
+  } catch (err) {
+    console.error('Eroare încărcare utilizatori verificare manuală:', err);
+  } finally {
+    manualVerifLoading.value = false;
+  }
+};
+
+const onManualVerifSearchInput = () => {
+  if (manualVerifTimer) clearTimeout(manualVerifTimer);
+  manualVerifTimer = setTimeout(() => {
+    fetchManualVerifUsers();
+  }, 300);
+};
+
+const setManualVerifStatusFilter = (status) => {
+  manualVerifStatusFilter.value = status;
+  fetchManualVerifUsers();
+};
+
+const switchVerifSubTab = (tab) => {
+  verifSubTab.value = tab;
+  if (tab === 'manual') {
+    fetchManualVerifUsers();
+  } else {
+    fetchVerifications();
+  }
+};
+
+const handleManualVerify = async (u, nextStatus) => {
+  const fullName = `${u.first_name || ''} ${u.last_name || ''}`.trim() || u.display_name || u.email;
+  const confirmMsg =
+    nextStatus === 'verified'
+      ? `Marchezi manual contul #${u.id} (${fullName}) ca VERIFICAT?`
+      : `Revoci verificarea de student pentru #${u.id} (${fullName})?`;
+  if (!confirm(confirmMsg)) return;
+
+  manualVerifBusyId.value = u.id;
+  try {
+    const res = await api.post(`/verification/manual/${u.id}`, { status: nextStatus });
+    alert(res.data?.message || 'Status actualizat cu succes!');
+    await Promise.all([fetchManualVerifUsers(), fetchVerifications(), fetchPendingCounts()]);
+  } catch (err) {
+    alert(err.response?.data?.error || 'Eroare la actualizarea statusului.');
+  } finally {
+    manualVerifBusyId.value = null;
+  }
+};
 
 const fetchVerifications = async () => {
   loadingVerif.value = true;
@@ -2245,5 +2457,235 @@ onMounted(() => {
   gap: 0.35rem;
   font-size: 0.85rem;
   color: var(--color-text-secondary);
+}
+
+/* Verification Sub-Menu & Manual Verification */
+.verif-subtabs {
+  display: flex;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  margin-bottom: 1.15rem;
+}
+
+.verif-subtab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.5rem 0.95rem;
+  border-radius: 10px;
+  border: 1px solid var(--border-color);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--color-text-secondary);
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.verif-subtab-btn:hover {
+  border-color: var(--color-accent-primary, #38bdf8);
+  color: var(--color-text-primary);
+}
+
+.verif-subtab-btn.active {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.5);
+  color: #38bdf8;
+}
+
+.count-bubble-muted {
+  background: rgba(255, 255, 255, 0.14) !important;
+  color: var(--color-text-primary) !important;
+}
+
+.manual-verif-toolbar {
+  padding: 1rem;
+  margin-bottom: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.manual-verif-search {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  background: var(--color-bg-base);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 0.5rem 0.85rem;
+}
+
+.search-icon-muted {
+  color: var(--color-text-secondary);
+  flex-shrink: 0;
+}
+
+.manual-verif-input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--color-text-primary);
+  font-size: 0.9rem;
+}
+
+.clear-search-btn {
+  background: transparent;
+  border: none;
+  color: var(--color-text-secondary);
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 0.25rem;
+}
+
+.manual-verif-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem 0.75rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--color-text-secondary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.filter-chip.active {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #38bdf8;
+}
+
+.filter-chip-count {
+  font-size: 0.72rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.manual-verif-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.manual-verif-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 0.9rem 1.1rem;
+}
+
+.manual-verif-info {
+  flex: 1;
+  min-width: 220px;
+}
+
+.manual-verif-title-line {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.id-chip {
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.14);
+  padding: 0.12rem 0.45rem;
+  border-radius: 6px;
+}
+
+.manual-verif-name {
+  font-size: 0.95rem;
+  color: var(--color-text-primary);
+}
+
+.manual-verif-handle {
+  font-size: 0.8rem;
+  color: var(--color-text-secondary);
+}
+
+.verif-status-pill {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+}
+
+.verif-status-pill.status-verified {
+  background: rgba(16, 185, 129, 0.18);
+  color: #34d399;
+}
+
+.verif-status-pill.status-pending {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fbbf24;
+}
+
+.verif-status-pill.status-unverified {
+  background: rgba(239, 68, 68, 0.16);
+  color: #f87171;
+}
+
+.manual-verif-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  margin-top: 0.28rem;
+  font-size: 0.8rem;
+  color: var(--color-text-secondary);
+}
+
+.manual-verif-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.btn-manual-action {
+  flex: none !important;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 0.9rem !important;
+}
+
+.btn-revoke-verif {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.85rem;
+  border-radius: 6px;
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  background: rgba(239, 68, 68, 0.1);
+  color: #f87171;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-revoke-verif:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.2);
+}
+
+.btn-manual-action:disabled,
+.btn-revoke-verif:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 </style>
