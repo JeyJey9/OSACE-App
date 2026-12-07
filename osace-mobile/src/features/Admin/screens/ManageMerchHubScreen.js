@@ -13,7 +13,9 @@ import {
   ActivityIndicator,
   RefreshControl,
   Share,
+  Platform,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
@@ -24,7 +26,7 @@ import { format } from 'date-fns';
 import api from '../../../services/api';
 import ScreenContainer from '../../../components/layout/ScreenContainer';
 import EmptyState from '../../../components/EmptyState';
-import KeyboardAwareView from '../../../components/layout/KeyboardAwareView';
+import KeyboardAwareView, { KeyboardAwareScrollView } from '../../../components/layout/KeyboardAwareView';
 import AdminHubTabBar from '../components/AdminHubTabBar';
 import MerchItemFormModal from '../components/MerchItemFormModal';
 import MerchItemModal from '../../Merch/components/MerchItemModal';
@@ -59,6 +61,7 @@ export default function ManageMerchHubScreen() {
   const { t, dateLocale } = useTranslation();
   const navigation = useNavigation();
   const { refreshFeatures } = useAppConfig();
+  const insets = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
 
   const [activeTab, setActiveTab] = useState('requests');
@@ -500,8 +503,12 @@ export default function ManageMerchHubScreen() {
           <ActivityIndicator size="large" color={colors.primary} />
         </View>
       ) : (
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
+        <KeyboardAwareScrollView
+          extraScrollHeight={48}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: Math.max(insets.bottom + 24, 40) },
+          ]}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} />
           }
@@ -733,7 +740,7 @@ export default function ManageMerchHubScreen() {
                                   o.email;
                                 return (
                                   <View key={o.id} style={styles.batchOrderRow}>
-                                    <View style={{ flex: 1 }}>
+                                    <View style={{ flex: 1, minWidth: 0 }}>
                                       <Text style={styles.batchOrderTitle}>
                                         {fullName} — {o.item_title_snapshot}
                                       </Text>
@@ -1065,7 +1072,7 @@ export default function ManageMerchHubScreen() {
                   style={styles.input}
                   value={adjDeltaInput}
                   onChangeText={setAdjDeltaInput}
-                  keyboardType="numbers-and-punctuation"
+                  keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'default'}
                   placeholder="Ex: 50 sau -20"
                   placeholderTextColor={colors.textSecondary}
                 />
@@ -1120,7 +1127,7 @@ export default function ManageMerchHubScreen() {
               </View>
             </View>
           )}
-        </ScrollView>
+        </KeyboardAwareScrollView>
       )}
 
       {/* Create Batch Modal */}
@@ -1247,6 +1254,7 @@ const createStyles = (colors, isDark) =>
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
+      flexWrap: 'wrap',
       marginBottom: 12,
       gap: 10,
     },
@@ -1360,6 +1368,7 @@ const createStyles = (colors, isDark) =>
     batchOrderRow: {
       flexDirection: 'row',
       alignItems: 'center',
+      flexWrap: 'wrap',
       gap: 10,
       paddingVertical: 8,
       borderTopWidth: StyleSheet.hairlineWidth,
@@ -1389,6 +1398,8 @@ const createStyles = (colors, isDark) =>
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
+      flexWrap: 'wrap',
+      gap: 8,
       marginBottom: 12,
     },
     addItemBtn: {

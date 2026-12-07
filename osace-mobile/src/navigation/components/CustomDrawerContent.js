@@ -393,6 +393,7 @@ export default function CustomDrawerContent(props) {
           <CustomDrawerItem label={t('navigation.drawer.leaderboard')} icon="trophy" navigateTo="Leaderboard" activeIconColor="#f39c12" />
           <CustomDrawerItem label={t('navigation.drawer.badges')} icon="ribbon" navigateTo="BadgeCatalog" activeIconColor="#e74c3c" />
           <CustomDrawerItem label={t('navigation.drawer.map')} icon="map" navigateTo="Map" activeIconColor="#27ae60" />
+          <CustomDrawerItem label={t('navigation.drawer.drive')} icon="folder-open" navigateTo="Drive" activeIconColor="#2563eb" />
           {features?.merch_shop_enabled && (
             <CustomDrawerItem
               label={t('navigation.drawer.pointsShop')}

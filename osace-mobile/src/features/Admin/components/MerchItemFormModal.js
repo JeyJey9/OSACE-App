@@ -11,8 +11,9 @@ import {
   Alert,
   ActivityIndicator,
   ScrollView,
+  Platform,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as ImagePicker from 'expo-image-picker';
 import * as Haptics from 'expo-haptics';
@@ -58,6 +59,7 @@ export default function MerchItemFormModal({
 }) {
   const { colors, isDark } = useThemeColor();
   const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
 
   const isEdit = Boolean(item?.id);
@@ -395,7 +397,7 @@ export default function MerchItemFormModal({
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
         <View style={styles.topBar}>
-          <Text style={styles.topTitle}>
+          <Text style={styles.topTitle} numberOfLines={1}>
             {isEdit ? t('merch.admin.form.editTitle') : t('merch.admin.form.createTitle')}
           </Text>
           <TouchableOpacity onPress={onClose} hitSlop={10}>
@@ -451,7 +453,7 @@ export default function MerchItemFormModal({
             </View>
 
             <View style={styles.row2}>
-              <View style={{ flex: 1 }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={styles.label}>{t('merch.admin.form.costLabel')}</Text>
                 <TextInput
                   style={styles.input}
@@ -460,7 +462,7 @@ export default function MerchItemFormModal({
                   keyboardType="number-pad"
                 />
               </View>
-              <View style={{ flex: 1 }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={styles.label}>{t('merch.admin.form.tagLabel')}</Text>
                 <TextInput
                   style={styles.input}
@@ -728,7 +730,7 @@ export default function MerchItemFormModal({
                 />
 
                 <View style={styles.row2}>
-                  <View style={{ flex: 1 }}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={styles.label}>{t('merch.admin.form.engravingMaxField')}</Text>
                     <TextInput
                       style={styles.input}
@@ -737,7 +739,7 @@ export default function MerchItemFormModal({
                       keyboardType="number-pad"
                     />
                   </View>
-                  <View style={{ flex: 1 }}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={styles.label}>{t('merch.admin.form.engravingExtraField')}</Text>
                     <TextInput
                       style={styles.input}
@@ -811,7 +813,7 @@ export default function MerchItemFormModal({
               />
 
               <View style={styles.row2}>
-                <View style={{ flex: 1 }}>
+                <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={styles.label}>{t('merch.admin.form.maxPendingLabel')}</Text>
                   <TextInput
                     style={styles.input}
@@ -820,7 +822,7 @@ export default function MerchItemFormModal({
                     keyboardType="number-pad"
                   />
                 </View>
-                <View style={{ flex: 1 }}>
+                <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={styles.label}>{t('merch.admin.form.minHoursLabel')}</Text>
                   <TextInput
                     style={styles.input}
@@ -881,7 +883,7 @@ export default function MerchItemFormModal({
               </ScrollView>
 
               <View style={[styles.row2, { marginTop: 10 }]}>
-                <View style={{ flex: 1 }}>
+                <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={styles.label}>{t('merch.admin.form.availFromLabel')}</Text>
                   <TextInput
                     style={styles.input}
@@ -891,7 +893,7 @@ export default function MerchItemFormModal({
                     placeholderTextColor={colors.textSecondary}
                   />
                 </View>
-                <View style={{ flex: 1 }}>
+                <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={styles.label}>{t('merch.admin.form.availUntilLabel')}</Text>
                   <TextInput
                     style={styles.input}
@@ -906,7 +908,12 @@ export default function MerchItemFormModal({
           )}
         </KeyboardAwareScrollView>
 
-        <View style={styles.footer}>
+        <View
+          style={[
+            styles.footer,
+            Platform.OS === 'android' && { paddingBottom: Math.max(insets.bottom, 14) },
+          ]}
+        >
           <TouchableOpacity
             style={[styles.saveBtn, saving && { opacity: 0.6 }]}
             onPress={handleSave}
@@ -937,7 +944,7 @@ const createStyles = (colors, isDark) =>
       borderBottomWidth: 1,
       borderBottomColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)',
     },
-    topTitle: { fontSize: 16.5, fontWeight: '800', color: colors.textPrimary },
+    topTitle: { flex: 1, fontSize: 16.5, fontWeight: '800', color: colors.textPrimary, marginRight: 10 },
     scrollContent: { padding: 16, paddingBottom: 32 },
     sectionHeader: {
       fontSize: 13,
@@ -1061,6 +1068,8 @@ const createStyles = (colors, isDark) =>
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
+      flexWrap: 'wrap',
+      gap: 8,
       marginTop: 12,
     },
     secondaryBtn: {

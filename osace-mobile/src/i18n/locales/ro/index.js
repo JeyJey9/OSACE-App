@@ -12,6 +12,7 @@ import polls from './polls';
 import tutorial from './tutorial';
 import admin from './admin';
 import merch from './merch';
+import drive from './drive';
 
 export default {
   common,
@@ -28,4 +29,5 @@ export default {
   tutorial,
   admin,
   merch,
+  drive,
 };

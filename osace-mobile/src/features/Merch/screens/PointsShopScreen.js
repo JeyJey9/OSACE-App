@@ -10,7 +10,9 @@ import {
   ActivityIndicator,
   Modal,
   Alert,
+  useWindowDimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
@@ -56,7 +58,28 @@ export default function PointsShopScreen() {
   const navigation = useNavigation();
   const { refreshFeatures } = useAppConfig();
   const isEn = language === 'en';
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+
+  const layout = useMemo(() => {
+    const isCompact = screenWidth < 360;
+    const horizontalPadding = isCompact ? 12 : 16;
+    const gridGap = isCompact ? 8 : 12;
+    const numColumns = screenWidth >= 720 ? 4 : screenWidth >= 540 ? 3 : 2;
+    const cardWidth = Math.floor(
+      (screenWidth - horizontalPadding * 2 - gridGap * (numColumns - 1)) / numColumns
+    );
+    const cardImageHeight = Math.round(Math.min(156, Math.max(106, cardWidth * 0.76)));
+    return {
+      isCompact,
+      horizontalPadding,
+      gridGap,
+      numColumns,
+      cardWidth,
+      cardImageHeight,
+    };
+  }, [screenWidth]);
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -181,7 +204,13 @@ export default function PointsShopScreen() {
   return (
     <ScreenContainer scrollable={false}>
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingHorizontal: layout.horizontalPadding,
+            paddingBottom: Math.max(insets.bottom + 24, 34),
+          },
+        ]}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} />
@@ -208,22 +237,60 @@ export default function PointsShopScreen() {
 
           <View style={styles.walletStatsRow}>
             <View style={styles.walletStatItem}>
-              <Text style={styles.walletStatLabel}>{t('merch.wallet.earnedLabel')}</Text>
-              <Text style={styles.walletStatValue}>
+              <Text
+                style={styles.walletStatLabel}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+              >
+                {t('merch.wallet.earnedLabel')}
+              </Text>
+              <Text
+                style={styles.walletStatValue}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+              >
                 {wallet?.total_earned ?? 0} {t('merch.ptsUnit')}
               </Text>
             </View>
             <View style={styles.walletStatDivider} />
             <View style={styles.walletStatItem}>
-              <Text style={styles.walletStatLabel}>{t('merch.wallet.spentLabel')}</Text>
-              <Text style={styles.walletStatValue}>
+              <Text
+                style={styles.walletStatLabel}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+              >
+                {t('merch.wallet.spentLabel')}
+              </Text>
+              <Text
+                style={styles.walletStatValue}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+              >
                 {wallet?.spent_points ?? 0} {t('merch.ptsUnit')}
               </Text>
             </View>
             <View style={styles.walletStatDivider} />
             <View style={styles.walletStatItem}>
-              <Text style={styles.walletStatLabel}>{t('merch.wallet.hoursLabel')}</Text>
-              <Text style={styles.walletStatValue}>{wallet?.eligible_hours ?? 0}h</Text>
+              <Text
+                style={styles.walletStatLabel}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+              >
+                {t('merch.wallet.hoursLabel')}
+              </Text>
+              <Text
+                style={styles.walletStatValue}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.8}
+              >
+                {wallet?.eligible_hours ?? 0}h
+              </Text>
             </View>
           </View>
         </View>
@@ -240,7 +307,10 @@ export default function PointsShopScreen() {
               size={16}
               color={activeTab === 'catalog' ? colors.primary : colors.textSecondary}
             />
-            <Text style={[styles.tabText, activeTab === 'catalog' && styles.tabTextActive]}>
+            <Text
+              style={[styles.tabText, activeTab === 'catalog' && styles.tabTextActive]}
+              numberOfLines={1}
+            >
               {t('merch.tabs.catalog')}
             </Text>
           </TouchableOpacity>
@@ -255,7 +325,10 @@ export default function PointsShopScreen() {
               size={16}
               color={activeTab === 'orders' ? colors.primary : colors.textSecondary}
             />
-            <Text style={[styles.tabText, activeTab === 'orders' && styles.tabTextActive]}>
+            <Text
+              style={[styles.tabText, activeTab === 'orders' && styles.tabTextActive]}
+              numberOfLines={1}
+            >
               {t('merch.tabs.myOrders')}
             </Text>
             {activeOrdersCount > 0 && (
@@ -298,7 +371,7 @@ export default function PointsShopScreen() {
                 subtitle={t('merch.catalog.emptySub')}
               />
             ) : (
-              <View style={styles.grid}>
+              <View style={[styles.grid, { gap: layout.gridGap }]}>
                 {filteredItems.map((item) => {
                   const thumb = resolveImageUrl(
                     (Array.isArray(item.images) && item.images[0]) || item.image_url
@@ -315,14 +388,14 @@ export default function PointsShopScreen() {
                   return (
                     <TouchableOpacity
                       key={item.id}
-                      style={styles.card}
+                      style={[styles.card, { width: layout.cardWidth }]}
                       onPress={() => {
                         Haptics.selectionAsync().catch(() => {});
                         setActiveItem(item);
                       }}
                       activeOpacity={0.85}
                     >
-                      <View style={styles.cardImageWrap}>
+                      <View style={[styles.cardImageWrap, { height: layout.cardImageHeight }]}>
                         {thumb ? (
                           <Image source={{ uri: thumb }} style={styles.cardImage} resizeMode="cover" />
                         ) : (
@@ -430,7 +503,7 @@ export default function PointsShopScreen() {
                         </View>
                       )}
                       <View style={{ flex: 1, minWidth: 0 }}>
-                        <Text style={styles.orderTitle} numberOfLines={1}>
+                        <Text style={styles.orderTitle} numberOfLines={2}>
                           {order.item_title_snapshot}
                         </Text>
                         <Text style={styles.orderDate}>
@@ -448,7 +521,10 @@ export default function PointsShopScreen() {
                         )}
                       </View>
                       <View style={[styles.statusBadge, { backgroundColor: stColors.bg }]}>
-                        <Text style={[styles.statusBadgeText, { color: stColors.text }]}>
+                        <Text
+                          style={[styles.statusBadgeText, { color: stColors.text }]}
+                          numberOfLines={1}
+                        >
                           {t(`merch.orders.status.${order.status}`)}
                         </Text>
                       </View>
@@ -502,45 +578,49 @@ export default function PointsShopScreen() {
         onRequestClose={() => setInfoModalVisible(false)}
       >
         <View style={styles.infoOverlay}>
-          <View style={styles.infoCard}>
+          <View style={[styles.infoCard, { maxHeight: screenHeight * 0.84 }]}>
             <View style={styles.infoHeader}>
               <Text style={styles.infoTitle}>{t('merch.wallet.infoTitle')}</Text>
               <TouchableOpacity onPress={() => setInfoModalVisible(false)} hitSlop={10}>
                 <Ionicons name="close" size={22} color={colors.textSecondary} />
               </TouchableOpacity>
             </View>
-            <Text style={styles.infoRule}>
-              {t('merch.wallet.infoRule1', {
-                rate: wallet?.points_per_hour ?? 10,
-                multiplier: wallet?.multiplier ?? 1,
-                date: wallet?.start_date || '2026-09-01',
-              })}
-            </Text>
-            <Text style={styles.infoRule}>{t('merch.wallet.infoRule2')}</Text>
-            <Text style={styles.infoRule}>{t('merch.wallet.infoRule3')}</Text>
-            <Text style={styles.infoRule}>{t('merch.wallet.infoRule4')}</Text>
+            <ScrollView showsVerticalScrollIndicator={false} style={{ flexShrink: 1 }}>
+              <View style={{ gap: 10 }}>
+                <Text style={styles.infoRule}>
+                  {t('merch.wallet.infoRule1', {
+                    rate: wallet?.points_per_hour ?? 10,
+                    multiplier: wallet?.multiplier ?? 1,
+                    date: wallet?.start_date || '2026-09-01',
+                  })}
+                </Text>
+                <Text style={styles.infoRule}>{t('merch.wallet.infoRule2')}</Text>
+                <Text style={styles.infoRule}>{t('merch.wallet.infoRule3')}</Text>
+                <Text style={styles.infoRule}>{t('merch.wallet.infoRule4')}</Text>
 
-            {recentAdjustments.length > 0 && (
-              <View style={styles.adjSection}>
-                <Text style={styles.adjTitle}>{t('merch.wallet.adjustmentsTitle')}</Text>
-                {recentAdjustments.slice(0, 5).map((adj) => (
-                  <View key={adj.id} style={styles.adjRow}>
-                    <Text style={styles.adjReason} numberOfLines={1}>
-                      {adj.reason}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.adjDelta,
-                        { color: adj.points_delta >= 0 ? '#10b981' : '#ef4444' },
-                      ]}
-                    >
-                      {adj.points_delta >= 0 ? `+${adj.points_delta}` : adj.points_delta}{' '}
-                      {t('merch.ptsUnit')}
-                    </Text>
+                {recentAdjustments.length > 0 && (
+                  <View style={styles.adjSection}>
+                    <Text style={styles.adjTitle}>{t('merch.wallet.adjustmentsTitle')}</Text>
+                    {recentAdjustments.slice(0, 5).map((adj) => (
+                      <View key={adj.id} style={styles.adjRow}>
+                        <Text style={styles.adjReason} numberOfLines={1}>
+                          {adj.reason}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.adjDelta,
+                            { color: adj.points_delta >= 0 ? '#10b981' : '#ef4444' },
+                          ]}
+                        >
+                          {adj.points_delta >= 0 ? `+${adj.points_delta}` : adj.points_delta}{' '}
+                          {t('merch.ptsUnit')}
+                        </Text>
+                      </View>
+                    ))}
                   </View>
-                ))}
+                )}
               </View>
-            )}
+            </ScrollView>
 
             <TouchableOpacity
               style={styles.infoOkBtn}
@@ -628,6 +708,7 @@ const createStyles = (colors, isDark) =>
       alignItems: 'center',
       justifyContent: 'center',
       gap: 6,
+      paddingHorizontal: 6,
       paddingVertical: 10,
       borderRadius: 11,
     },
@@ -638,6 +719,7 @@ const createStyles = (colors, isDark) =>
       fontSize: 13.5,
       fontWeight: '700',
       color: colors.textSecondary,
+      flexShrink: 1,
     },
     tabTextActive: {
       color: colors.primary,
@@ -671,7 +753,7 @@ const createStyles = (colors, isDark) =>
     grid: {
       flexDirection: 'row',
       flexWrap: 'wrap',
-      justifyContent: 'space-between',
+      justifyContent: 'flex-start',
       gap: 12,
     },
     card: {
@@ -791,7 +873,7 @@ const createStyles = (colors, isDark) =>
     orderDate: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
     orderOpts: { fontSize: 12, color: colors.textPrimary, marginTop: 3, fontWeight: '600' },
     orderEngraving: { fontSize: 12, color: colors.primary, marginTop: 2, fontWeight: '700' },
-    statusBadge: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: 8 },
+    statusBadge: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: 8, flexShrink: 0, maxWidth: '44%' },
     statusBadgeText: { fontSize: 11, fontWeight: '800' },
     adminNoteBox: {
       backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : '#f8fafc',
@@ -829,6 +911,9 @@ const createStyles = (colors, isDark) =>
       borderRadius: 20,
       padding: 18,
       gap: 10,
+      maxWidth: 440,
+      width: '100%',
+      alignSelf: 'center',
     },
     infoHeader: {
       flexDirection: 'row',

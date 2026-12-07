@@ -1,9 +1,22 @@
 // src/constants/Version.js
 // Centrul de stocare al versiunii aplicației mobile OSACE și istoricul de Patch Notes.
 
-export const APP_VERSION = '3.1.1';
+export const APP_VERSION = '3.2.0';
 
 export const PATCH_NOTES = [
+  {
+    version: '3.2.0',
+    items: [
+      'OSACE Points Shop: acumulează puncte din activitățile de voluntariat (cu reportare automată de la un an universitar la altul, fără a scădea din orele oficiale) și revendică recompense OSACE personalizate direct din aplicație.',
+      'OSACE Drive pe mobil: accesează arhivele, documentele și fotografiile de la evenimentele asociației direct de pe telefon, cu vizualizare Listă/Grid, căutare rapidă, previzualizare media cu zoom și descărcare.',
+      'Optimizări de interfață și compatibilitate iOS/Android: grile adaptive pe toate dimensiunile de ecran, respectarea zonelor de siguranță (Safe Area / edge-to-edge) și navigare mai fluidă.',
+    ],
+    itemsEn: [
+      'OSACE Points Shop: earn points from volunteering activities (carrying over across academic years without deducting official volunteer hours) and redeem custom OSACE rewards right from the app.',
+      'OSACE Drive on mobile: browse association archives, documents, and event photos right from your phone, with List/Grid views, quick search, pinch-to-zoom media preview, and downloads.',
+      'Cross-platform iOS/Android polish: responsive grids across all screen sizes, Safe Area / edge-to-edge handling, and smoother navigation.',
+    ],
+  },
   {
     version: '3.1.1',
     items: [
@@ -42,6 +55,10 @@ export const PATCH_NOTES = [
       'Real-time role and permission sync without re-logging, full Dark Mode alert styling, and stability fixes.',
     ],
   },
+];
+
+// Versiuni anterioare — afișate în subsolul dark al modalului de Patch Notes (Minecraft Basement).
+export const LEGACY_PATCH_NOTES = [
   {
     version: '3.0.9',
     items: [
@@ -50,10 +67,6 @@ export const PATCH_NOTES = [
       'Filtre pe an și lună pe Profil și în pagina de Statistici, plus distribuția orelor pe categorii.',
     ],
   },
-];
-
-// Versiuni anterioare — afișate în subsolul dark al modalului de Patch Notes (Minecraft Basement).
-export const LEGACY_PATCH_NOTES = [
   {
     version: '3.0.8',
     items: [

@@ -10,9 +10,10 @@ import {
   TextInput,
   Alert,
   ActivityIndicator,
-  Dimensions,
+  Platform,
+  useWindowDimensions,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
 import Toast from 'react-native-toast-message';
@@ -20,8 +21,6 @@ import api from '../../../services/api';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import { useTranslation } from '../../../i18n/LanguageContext';
 import { KeyboardAwareScrollView } from '../../../components/layout/KeyboardAwareView';
-
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 function resolveImageUrl(url) {
   if (!url) return null;
@@ -51,6 +50,10 @@ export default function MerchItemModal({
   const { colors, isDark } = useThemeColor();
   const { t, language } = useTranslation();
   const isEn = language === 'en';
+  const { width: windowWidth } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const [galleryWidth, setGalleryWidth] = useState(Math.max(240, windowWidth - 32));
+  const galleryHeight = Math.round(Math.min(300, Math.max(195, galleryWidth * 0.68)));
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
 
   const [selectedMap, setSelectedMap] = useState({});
@@ -234,14 +237,22 @@ export default function MerchItemModal({
         >
           {/* Photo Gallery */}
           {photos.length > 0 ? (
-            <View style={styles.galleryContainer}>
+            <View
+              style={styles.galleryContainer}
+              onLayout={(e) => {
+                const w = Math.floor(e.nativeEvent.layout.width);
+                if (w > 0 && w !== galleryWidth) setGalleryWidth(w);
+              }}
+            >
               <ScrollView
                 horizontal
                 pagingEnabled
                 nestedScrollEnabled
                 showsHorizontalScrollIndicator={false}
                 onMomentumScrollEnd={(e) => {
-                  const idx = Math.round(e.nativeEvent.contentOffset.x / (SCREEN_WIDTH - 32));
+                  const idx = Math.round(
+                    e.nativeEvent.contentOffset.x / Math.max(1, galleryWidth)
+                  );
                   setActivePhotoIndex(Math.max(0, Math.min(photos.length - 1, idx)));
                 }}
               >
@@ -249,7 +260,7 @@ export default function MerchItemModal({
                   <Image
                     key={`${uri}-${idx}`}
                     source={{ uri }}
-                    style={styles.galleryImage}
+                    style={[styles.galleryImage, { width: galleryWidth, height: galleryHeight }]}
                     resizeMode="cover"
                   />
                 ))}
@@ -504,7 +515,12 @@ export default function MerchItemModal({
 
         {/* Bottom CTA */}
         {!previewMode && (
-          <View style={styles.footer}>
+          <View
+            style={[
+              styles.footer,
+              Platform.OS === 'android' && { paddingBottom: Math.max(insets.bottom, 14) },
+            ]}
+          >
             <TouchableOpacity
               style={[
                 styles.redeemBtn,
@@ -527,7 +543,7 @@ export default function MerchItemModal({
               ) : (
                 <>
                   <Ionicons name="gift-outline" size={19} color="#fff" />
-                  <Text style={styles.redeemBtnText}>
+                  <Text style={styles.redeemBtnText} numberOfLines={2}>
                     {!isEligible
                       ? t('merch.catalog.lockedBtn')
                       : !hasEnoughPoints
@@ -590,8 +606,6 @@ const createStyles = (colors, isDark) =>
     scrollContent: { padding: 16, paddingBottom: 32 },
     galleryContainer: { marginBottom: 14 },
     galleryImage: {
-      width: SCREEN_WIDTH - 32,
-      height: 230,
       borderRadius: 18,
       backgroundColor: colors.card,
     },
@@ -717,6 +731,8 @@ const createStyles = (colors, isDark) =>
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
+      flexWrap: 'wrap',
+      gap: 6,
       marginBottom: 8,
     },
     optionGroupLabel: {
@@ -802,6 +818,8 @@ const createStyles = (colors, isDark) =>
       flexDirection: 'row',
       justifyContent: 'space-between',
       alignItems: 'center',
+      flexWrap: 'wrap',
+      gap: 6,
       marginTop: 6,
     },
     engravingMetaHint: {
@@ -907,6 +925,7 @@ const createStyles = (colors, isDark) =>
       gap: 8,
       backgroundColor: colors.primary,
       borderRadius: 14,
+      paddingHorizontal: 14,
       paddingVertical: 14,
     },
     redeemBtnDisabled: {
@@ -916,5 +935,7 @@ const createStyles = (colors, isDark) =>
       color: '#fff',
       fontSize: 15,
       fontWeight: '800',
+      flexShrink: 1,
+      textAlign: 'center',
     },
   });
