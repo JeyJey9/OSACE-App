@@ -70,7 +70,7 @@ export default function PointsShopScreen() {
     const cardWidth = Math.floor(
       (screenWidth - horizontalPadding * 2 - gridGap * (numColumns - 1)) / numColumns
     );
-    const cardImageHeight = Math.round(Math.min(156, Math.max(106, cardWidth * 0.76)));
+    const cardImageHeight = Math.round(Math.min(190, Math.max(132, cardWidth * 0.92)));
     return {
       isCompact,
       horizontalPadding,
@@ -397,7 +397,16 @@ export default function PointsShopScreen() {
                     >
                       <View style={[styles.cardImageWrap, { height: layout.cardImageHeight }]}>
                         {thumb ? (
-                          <Image source={{ uri: thumb }} style={styles.cardImage} resizeMode="cover" />
+                          <>
+                            <Image
+                              source={{ uri: thumb }}
+                              style={styles.cardImageBackdrop}
+                              resizeMode="cover"
+                              blurRadius={16}
+                            />
+                            <View style={styles.cardImageScrim} />
+                            <Image source={{ uri: thumb }} style={styles.cardImage} resizeMode="contain" />
+                          </>
                         ) : (
                           <View style={styles.cardImagePlaceholder}>
                             <Ionicons name="gift-outline" size={34} color={colors.primary} />
@@ -769,6 +778,15 @@ const createStyles = (colors, isDark) =>
       height: 125,
       backgroundColor: isDark ? 'rgba(255,255,255,0.03)' : '#f8fafc',
       position: 'relative',
+      overflow: 'hidden',
+    },
+    cardImageBackdrop: {
+      ...StyleSheet.absoluteFillObject,
+      transform: [{ scale: 1.08 }],
+    },
+    cardImageScrim: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor: isDark ? 'rgba(15, 23, 42, 0.42)' : 'rgba(255, 255, 255, 0.22)',
     },
     cardImage: { width: '100%', height: '100%' },
     cardImagePlaceholder: {

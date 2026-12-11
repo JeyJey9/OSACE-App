@@ -4,9 +4,13 @@ import { Alert } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { getCurrentLanguage, tStatic } from '../i18n/LanguageContext';
 
-const API_URL = __DEV__
-  ? 'http://100.124.204.20:3000'
-  : 'https://api.osace.ro';
+const API_URL =
+  process.env.EXPO_PUBLIC_API_URL ||
+  (__DEV__ ? 'http://100.124.204.20:3000' : 'https://api.osace.ro');
+
+if (__DEV__) {
+  console.log('[API] Base URL:', API_URL);
+}
 const TOKEN_KEY = 'userToken';
 
 const api = axios.create({

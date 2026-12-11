@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -50,17 +50,26 @@ export default function MerchItemModal({
   const { colors, isDark } = useThemeColor();
   const { t, language } = useTranslation();
   const isEn = language === 'en';
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [galleryWidth, setGalleryWidth] = useState(Math.max(240, windowWidth - 32));
-  const galleryHeight = Math.round(Math.min(300, Math.max(195, galleryWidth * 0.68)));
+  const galleryHeight = Math.round(Math.min(360, Math.max(240, galleryWidth * 0.9)));
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+
+  const galleryScrollRef = useRef(null);
+  const lightboxScrollRef = useRef(null);
 
   const [selectedMap, setSelectedMap] = useState({});
   const [engravingText, setEngravingText] = useState('');
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [showSizeGuide, setShowSizeGuide] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [lightboxState, setLightboxState] = useState(null);
+  const [lightboxIndex, setLightboxIndex] = useState(0);
+  const [lightboxSize, setLightboxSize] = useState({
+    width: windowWidth,
+    height: windowHeight,
+  });
 
   const photos = useMemo(() => {
     if (!item) return [];
@@ -90,8 +99,53 @@ export default function MerchItemModal({
       setEngravingText('');
       setActivePhotoIndex(0);
       setShowSizeGuide(false);
+      setLightboxState(null);
+      setLightboxIndex(0);
     }
   }, [visible, item?.id, optionGroups]);
+
+  useEffect(() => {
+    if (!lightboxState) return;
+    const w = lightboxSize.width;
+    if (!w) return;
+    const id = requestAnimationFrame(() => {
+      lightboxScrollRef.current?.scrollTo({
+        x: lightboxIndex * w,
+        animated: false,
+      });
+    });
+    return () => cancelAnimationFrame(id);
+  }, [Boolean(lightboxState), lightboxSize.width]);
+
+  const openLightbox = (uris, startIdx = 0, isMainGallery = true) => {
+    if (!Array.isArray(uris) || uris.length === 0) return;
+    Haptics.selectionAsync().catch(() => {});
+    const safeIdx = Math.max(0, Math.min(uris.length - 1, startIdx));
+    setLightboxIndex(safeIdx);
+    setLightboxState({ uris, isMainGallery });
+  };
+
+  const closeLightbox = () => {
+    if (lightboxState?.isMainGallery) {
+      const safeIdx = Math.max(0, Math.min(photos.length - 1, lightboxIndex));
+      setActivePhotoIndex(safeIdx);
+      galleryScrollRef.current?.scrollTo({
+        x: safeIdx * galleryWidth,
+        animated: false,
+      });
+    }
+    setLightboxState(null);
+  };
+
+  const scrollLightboxTo = (idx) => {
+    if (!lightboxState?.uris?.length) return;
+    const safeIdx = Math.max(0, Math.min(lightboxState.uris.length - 1, idx));
+    setLightboxIndex(safeIdx);
+    lightboxScrollRef.current?.scrollTo({
+      x: safeIdx * lightboxSize.width,
+      animated: true,
+    });
+  };
 
   if (!item) return null;
 
@@ -210,7 +264,19 @@ export default function MerchItemModal({
   const hasSizeGuide = Boolean(sizeGuideImg || item.size_guide_text);
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      animationType="slide"
+      presentationStyle="pageSheet"
+      onRequestClose={() => {
+        if (lightboxState) {
+          closeLightbox();
+        } else {
+          onClose?.();
+        }
+      }}
+    >
+      <View style={styles.modalRoot}>
       <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
         <View style={styles.topBar}>
           <Text style={styles.topBarTitle} numberOfLines={1}>
@@ -244,27 +310,61 @@ export default function MerchItemModal({
                 if (w > 0 && w !== galleryWidth) setGalleryWidth(w);
               }}
             >
-              <ScrollView
-                horizontal
-                pagingEnabled
-                nestedScrollEnabled
-                showsHorizontalScrollIndicator={false}
-                onMomentumScrollEnd={(e) => {
-                  const idx = Math.round(
-                    e.nativeEvent.contentOffset.x / Math.max(1, galleryWidth)
-                  );
-                  setActivePhotoIndex(Math.max(0, Math.min(photos.length - 1, idx)));
-                }}
-              >
-                {photos.map((uri, idx) => (
-                  <Image
-                    key={`${uri}-${idx}`}
-                    source={{ uri }}
-                    style={[styles.galleryImage, { width: galleryWidth, height: galleryHeight }]}
-                    resizeMode="cover"
-                  />
-                ))}
-              </ScrollView>
+              <View style={styles.galleryStage}>
+                <ScrollView
+                  ref={galleryScrollRef}
+                  horizontal
+                  pagingEnabled
+                  nestedScrollEnabled
+                  showsHorizontalScrollIndicator={false}
+                  onMomentumScrollEnd={(e) => {
+                    const idx = Math.round(
+                      e.nativeEvent.contentOffset.x / Math.max(1, galleryWidth)
+                    );
+                    setActivePhotoIndex(Math.max(0, Math.min(photos.length - 1, idx)));
+                  }}
+                >
+                  {photos.map((uri, idx) => (
+                    <TouchableOpacity
+                      key={`${uri}-${idx}`}
+                      activeOpacity={0.95}
+                      onPress={() => openLightbox(photos, idx, true)}
+                      style={[styles.gallerySlide, { width: galleryWidth, height: galleryHeight }]}
+                    >
+                      <Image
+                        source={{ uri }}
+                        style={styles.galleryBackdrop}
+                        resizeMode="cover"
+                        blurRadius={18}
+                      />
+                      <View style={styles.galleryScrim} />
+                      <Image
+                        source={{ uri }}
+                        style={StyleSheet.absoluteFill}
+                        resizeMode="contain"
+                      />
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+
+                {photos.length > 1 && (
+                  <View style={styles.photoCounterPill} pointerEvents="none">
+                    <Text style={styles.photoCounterText}>
+                      {activePhotoIndex + 1} / {photos.length}
+                    </Text>
+                  </View>
+                )}
+
+                <TouchableOpacity
+                  style={styles.expandPhotoBtn}
+                  onPress={() => openLightbox(photos, activePhotoIndex, true)}
+                  hitSlop={10}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons name="expand-outline" size={18} color="#fff" />
+                </TouchableOpacity>
+              </View>
+
               {photos.length > 1 && (
                 <View style={styles.dotsRow}>
                   {photos.map((_, idx) => (
@@ -330,11 +430,16 @@ export default function MerchItemModal({
               {showSizeGuide && (
                 <View style={styles.sizeGuideBody}>
                   {!!sizeGuideImg && (
-                    <Image
-                      source={{ uri: sizeGuideImg }}
-                      style={styles.sizeGuideImg}
-                      resizeMode="contain"
-                    />
+                    <TouchableOpacity
+                      activeOpacity={0.9}
+                      onPress={() => openLightbox([sizeGuideImg], 0, false)}
+                    >
+                      <Image
+                        source={{ uri: sizeGuideImg }}
+                        style={styles.sizeGuideImg}
+                        resizeMode="contain"
+                      />
+                    </TouchableOpacity>
                   )}
                   {!!item.size_guide_text && (
                     <Text style={styles.sizeGuideText}>{item.size_guide_text}</Text>
@@ -558,12 +663,146 @@ export default function MerchItemModal({
           </View>
         )}
       </SafeAreaView>
+
+      {lightboxState && (
+        <View
+          style={styles.lightboxOverlay}
+          onLayout={(e) => {
+            const w = Math.floor(e.nativeEvent.layout.width);
+            const h = Math.floor(e.nativeEvent.layout.height);
+            if (w > 0 && h > 0) {
+              setLightboxSize((prev) =>
+                prev.width === w && prev.height === h ? prev : { width: w, height: h }
+              );
+            }
+          }}
+        >
+          <ScrollView
+            ref={lightboxScrollRef}
+            horizontal
+            pagingEnabled
+            showsHorizontalScrollIndicator={false}
+            bounces={false}
+            decelerationRate="fast"
+            onMomentumScrollEnd={(e) => {
+              const idx = Math.round(
+                e.nativeEvent.contentOffset.x / Math.max(1, lightboxSize.width)
+              );
+              setLightboxIndex(
+                Math.max(0, Math.min(lightboxState.uris.length - 1, idx))
+              );
+            }}
+          >
+            {lightboxState.uris.map((uri, idx) => (
+              <View
+                key={`${uri}-${idx}`}
+                style={{ width: lightboxSize.width, height: lightboxSize.height }}
+              >
+                {Platform.OS === 'ios' ? (
+                  <ScrollView
+                    maximumZoomScale={3}
+                    minimumZoomScale={1}
+                    centerContent
+                    showsHorizontalScrollIndicator={false}
+                    showsVerticalScrollIndicator={false}
+                    contentContainerStyle={{
+                      width: lightboxSize.width,
+                      height: lightboxSize.height,
+                      justifyContent: 'center',
+                      alignItems: 'center',
+                    }}
+                  >
+                    <Image
+                      source={{ uri }}
+                      style={{ width: lightboxSize.width, height: lightboxSize.height }}
+                      resizeMode="contain"
+                    />
+                  </ScrollView>
+                ) : (
+                  <View style={styles.lightboxSlideCenter}>
+                    <Image
+                      source={{ uri }}
+                      style={{ width: lightboxSize.width, height: lightboxSize.height }}
+                      resizeMode="contain"
+                    />
+                  </View>
+                )}
+              </View>
+            ))}
+          </ScrollView>
+
+          <View
+            style={[
+              styles.lightboxTopBar,
+              { top: Math.max(insets.top, 12) + 6 },
+            ]}
+            pointerEvents="box-none"
+          >
+            {lightboxState.uris.length > 1 ? (
+              <View style={styles.lightboxCounterPill}>
+                <Text style={styles.lightboxCounterText}>
+                  {lightboxIndex + 1} / {lightboxState.uris.length}
+                </Text>
+              </View>
+            ) : (
+              <View />
+            )}
+            <TouchableOpacity
+              style={styles.lightboxCloseBtn}
+              onPress={closeLightbox}
+              hitSlop={12}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="close" size={24} color="#fff" />
+            </TouchableOpacity>
+          </View>
+
+          {lightboxState.uris.length > 1 && (
+            <View
+              style={[
+                styles.lightboxThumbStrip,
+                { bottom: Math.max(insets.bottom, 16) + 8 },
+              ]}
+              pointerEvents="box-none"
+            >
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.lightboxThumbContent}
+              >
+                {lightboxState.uris.map((uri, idx) => {
+                  const active = idx === lightboxIndex;
+                  return (
+                    <TouchableOpacity
+                      key={`${uri}-thumb-${idx}`}
+                      onPress={() => scrollLightboxTo(idx)}
+                      activeOpacity={0.85}
+                      style={[
+                        styles.lightboxThumbBtn,
+                        active && styles.lightboxThumbBtnActive,
+                      ]}
+                    >
+                      <Image
+                        source={{ uri }}
+                        style={styles.lightboxThumbImg}
+                        resizeMode="cover"
+                      />
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          )}
+        </View>
+      )}
+      </View>
     </Modal>
   );
 }
 
 const createStyles = (colors, isDark) =>
   StyleSheet.create({
+    modalRoot: { flex: 1, backgroundColor: colors.background },
     container: { flex: 1, backgroundColor: colors.background },
     topBar: {
       flexDirection: 'row',
@@ -605,9 +844,119 @@ const createStyles = (colors, isDark) =>
     },
     scrollContent: { padding: 16, paddingBottom: 32 },
     galleryContainer: { marginBottom: 14 },
-    galleryImage: {
+    galleryStage: {
+      position: 'relative',
       borderRadius: 18,
-      backgroundColor: colors.card,
+      overflow: 'hidden',
+      backgroundColor: isDark ? '#0f172a' : '#f1f5f9',
+    },
+    gallerySlide: {
+      position: 'relative',
+      overflow: 'hidden',
+    },
+    galleryBackdrop: {
+      ...StyleSheet.absoluteFillObject,
+      transform: [{ scale: 1.08 }],
+    },
+    galleryScrim: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor: isDark ? 'rgba(15, 23, 42, 0.45)' : 'rgba(255, 255, 255, 0.24)',
+    },
+    photoCounterPill: {
+      position: 'absolute',
+      top: 10,
+      left: 10,
+      zIndex: 10,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 12,
+      backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    },
+    photoCounterText: {
+      color: '#fff',
+      fontSize: 12,
+      fontWeight: '700',
+    },
+    expandPhotoBtn: {
+      position: 'absolute',
+      top: 10,
+      right: 10,
+      zIndex: 10,
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      backgroundColor: 'rgba(15, 23, 42, 0.72)',
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    lightboxOverlay: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor: '#000',
+      zIndex: 100,
+      elevation: 20,
+    },
+    lightboxSlideCenter: {
+      flex: 1,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    lightboxTopBar: {
+      position: 'absolute',
+      left: 16,
+      right: 16,
+      zIndex: 20,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    lightboxCounterPill: {
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: 14,
+      backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    },
+    lightboxCounterText: {
+      color: '#fff',
+      fontSize: 13,
+      fontWeight: '800',
+    },
+    lightboxCloseBtn: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      backgroundColor: 'rgba(15, 23, 42, 0.72)',
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    lightboxThumbStrip: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      zIndex: 20,
+      alignItems: 'center',
+    },
+    lightboxThumbContent: {
+      paddingHorizontal: 16,
+      gap: 8,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    lightboxThumbBtn: {
+      width: 50,
+      height: 50,
+      borderRadius: 10,
+      overflow: 'hidden',
+      borderWidth: 2,
+      borderColor: 'rgba(255,255,255,0.28)',
+      opacity: 0.55,
+    },
+    lightboxThumbBtnActive: {
+      borderColor: '#38BDF8',
+      opacity: 1,
+    },
+    lightboxThumbImg: {
+      width: '100%',
+      height: '100%',
     },
     dotsRow: {
       flexDirection: 'row',

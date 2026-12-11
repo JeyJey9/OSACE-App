@@ -208,6 +208,7 @@ export default function MerchItemFormModal({
       setUploadingPhoto(true);
       const uploadRes = await api.post('/api/merch/admin/upload-image', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
+        timeout: 60000,
       });
       const url = uploadRes?.data?.image_url;
       if (!url) throw new Error('Upload failed');
@@ -490,7 +491,7 @@ export default function MerchItemFormModal({
             <ScrollView horizontal nestedScrollEnabled showsHorizontalScrollIndicator={false} contentContainerStyle={styles.photosRow}>
               {images.map((imgUrl, idx) => (
                 <View key={`${imgUrl}-${idx}`} style={styles.photoBox}>
-                  <Image source={{ uri: resolveImageUrl(imgUrl) }} style={styles.photoImg} />
+                  <Image source={{ uri: resolveImageUrl(imgUrl) }} style={styles.photoImg} resizeMode="contain" />
                   {idx === 0 ? (
                     <View style={styles.coverPill}>
                       <Text style={styles.coverPillText}>{t('merch.admin.form.coverBadge')}</Text>
