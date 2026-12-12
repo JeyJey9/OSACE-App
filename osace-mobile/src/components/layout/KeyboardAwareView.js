@@ -349,8 +349,10 @@ export const KeyboardAwareScrollView = forwardRef(function KeyboardAwareScrollVi
   const basePaddingBottom =
     typeof flatContentStyle?.paddingBottom === 'number' ? flatContentStyle.paddingBottom : 0;
 
+  const needsScrollTracking = Boolean(enabled || typeof onScroll === 'function');
+
   return (
-    <View ref={containerRef} style={{ flex: 1 }} onLayout={handleLayout}>
+    <View ref={containerRef} style={{ flex: 1 }} onLayout={enabled ? handleLayout : undefined}>
       <ScrollView
         ref={setMergedRef}
         style={style}
@@ -362,8 +364,8 @@ export const KeyboardAwareScrollView = forwardRef(function KeyboardAwareScrollVi
         keyboardDismissMode={
           keyboardDismissMode || (Platform.OS === 'ios' ? 'interactive' : 'on-drag')
         }
-        onScroll={handleScroll}
-        scrollEventThrottle={scrollEventThrottle}
+        onScroll={needsScrollTracking ? handleScroll : undefined}
+        scrollEventThrottle={needsScrollTracking ? scrollEventThrottle : 0}
         {...scrollProps}
       >
         {children}

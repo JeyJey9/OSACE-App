@@ -26,6 +26,8 @@ import * as Haptics from 'expo-haptics';
 import { BlurView } from 'expo-blur';
 import { useTranslation } from '../../../i18n/LanguageContext';
 import { useResponsiveLayout, MAX_UI_FONT_SCALE } from '../../../utils/responsive';
+import FramedAvatar from '../../Cosmetics/components/FramedAvatar';
+import ProfileTitlePill from '../../Cosmetics/components/ProfileTitlePill';
 
 const SkeletonAvatar = ({ colors }) => {
   const opacity = useRef(new Animated.Value(0.3)).current;
@@ -183,13 +185,26 @@ export default function EventDetailScreen() {
     }, [eventId])
   );
 
-  const styles = createStyles(colors, isDark, insets);
+  const styles = useMemo(() => createStyles(colors, isDark, insets), [colors, isDark, insets]);
 
-  const InfoCardItem = ({ icon, label, value, avatarUrl }) => (
+  const InfoCardItem = ({ icon, label, value, avatarUrl, avatarFrame, profileTitle }) => (
     <View style={styles.infoCardItem}>
-      <View style={[styles.infoIconWrapper, avatarUrl && { backgroundColor: 'transparent', borderWidth: 1, borderColor: colors.border }]}>
-        {avatarUrl ? (
-          <Image source={{ uri: `${api.defaults.baseURL}${avatarUrl}` }} style={{ width: 36, height: 36, borderRadius: 18 }} />
+      <View style={[styles.infoIconWrapper, (avatarUrl || avatarFrame) && { backgroundColor: 'transparent', width: 'auto', height: 'auto' }]}>
+        {avatarUrl || avatarFrame ? (
+          <FramedAvatar
+            uri={avatarUrl}
+            size={36}
+            borderRadius={18}
+            frame={avatarFrame}
+            showFrameBadge={false}
+            animated={false}
+            fallbackIcon="person"
+            fallbackIconSize={18}
+            fallbackColor={colors.primary}
+            avatarBorderWidth={1}
+            avatarBorderColor={colors.border}
+            innerBg={colors.card}
+          />
         ) : (
           <Ionicons name={icon} size={20} color={colors.primary} />
         )}
@@ -211,6 +226,9 @@ export default function EventDetailScreen() {
         >
           {value}
         </Text>
+        {!!profileTitle && (
+          <ProfileTitlePill title={profileTitle} size="xs" style={{ alignSelf: 'flex-start', marginTop: 3 }} />
+        )}
       </View>
     </View>
   );
@@ -220,7 +238,19 @@ export default function EventDetailScreen() {
   const safeEndTime = eventData.end_time.replace(' ', 'T');
   const safeStartTime = eventData.start_time.replace(' ', 'T');
 
-  const { title, location, category, coordinator_name, coordinator_avatar, is_attending, confirmation_status } = eventData;
+  const {
+    title,
+    location,
+    category,
+    coordinator_name,
+    coordinator_avatar,
+    coordinator_frame,
+    coordinator_frame_key,
+    coordinator_title,
+    coordinator_title_key,
+    is_attending,
+    confirmation_status,
+  } = eventData;
   const tag = CATEGORY_TAGS[category] || CATEGORY_TAGS.default;
   const isEventOver = new Date(safeEndTime) < new Date();
   const startTimeFmt = format(new Date(safeStartTime), 'dd MMM, HH:mm', { locale: dateLocale });
@@ -379,7 +409,14 @@ export default function EventDetailScreen() {
             ) : (
               <View style={styles.verticalDivider} />
             )}
-            <InfoCardItem icon="person-circle-outline" label={t('events.detail.coordinatorLabel')} value={coordinator_name} avatarUrl={coordinator_avatar} />
+            <InfoCardItem
+              icon="person-circle-outline"
+              label={t('events.detail.coordinatorLabel')}
+              value={coordinator_name}
+              avatarUrl={coordinator_avatar}
+              avatarFrame={coordinator_frame || coordinator_frame_key}
+              profileTitle={coordinator_title || coordinator_title_key}
+            />
           </View>
         </View>
 
@@ -421,15 +458,21 @@ export default function EventDetailScreen() {
                     onPress={() => navigation.navigate('PublicProfile', { userId: item.id })}
                     style={{ marginLeft: -15, zIndex: 7 - index }}
                   >
-                    {item.avatar_url ? (
-                      <Image source={{ uri: `${api.defaults.baseURL}${item.avatar_url}` }} style={styles.stackedAvatar} />
-                    ) : (
-                      <View style={[styles.stackedAvatar, styles.avatarPlaceholder]}>
-                        <Text style={{ color: colors.textSecondary, fontWeight: 'bold' }}>
-                          {item.display_name.charAt(0).toUpperCase()}
-                        </Text>
-                      </View>
-                    )}
+                    <FramedAvatar
+                      uri={item.avatar_url}
+                      size={40}
+                      borderRadius={20}
+                      frame={item.avatar_frame || item.avatar_frame_key}
+                      showFrameBadge={false}
+                      animated={false}
+                      fallbackInitial={(item.display_name || '?').charAt(0).toUpperCase()}
+                      fallbackColor={colors.textSecondary}
+                      fallbackBg={colors.card}
+                      fallbackBorderColor={colors.border}
+                      avatarBorderWidth={2}
+                      avatarBorderColor={colors.card}
+                      innerBg={colors.card}
+                    />
                   </TouchableOpacity>
                 ))}
                 {attendees.length > 7 && (

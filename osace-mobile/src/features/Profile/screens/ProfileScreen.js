@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useMemo } from 'react';
+import React, { useState, useCallback, useMemo, useRef } from 'react';
 import { StyleSheet, Alert, View, TouchableOpacity, Text, Image, Linking, Platform } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useAuth } from '../../../features/Auth/AuthContext';
@@ -14,8 +14,9 @@ import BadgeList from '../components/BadgeList';
 import ContributionList from '../components/ContributionList';
 import ActivityHistoryList from '../components/ActivityHistoryList';
 import ProfileActions from '../components/ProfileActions';
-import ProfileBackgroundSelector from '../components/ProfileBackgroundSelector';
 import VolunteerCardModal from '../components/VolunteerCardModal';
+import BadgeShowcaseCard from '../../Cosmetics/components/BadgeShowcaseCard';
+import ProfileWardrobeModal from '../../Cosmetics/components/ProfileWardrobeModal';
 import ScreenContainer from '../../../components/layout/ScreenContainer';
 import Toast from 'react-native-toast-message';
 import ProfileSkeleton from '../components/ProfileSkeleton';
@@ -32,7 +33,8 @@ import {
 } from '../../../constants/periodFilters';
 import { useTranslation } from '../../../i18n/LanguageContext';
 import { useAppConfig } from '../../Config/AppConfigContext';
-import { MAX_UI_FONT_SCALE } from '../../../utils/responsive';
+import { useResponsiveLayout, MAX_UI_FONT_SCALE } from '../../../utils/responsive';
+import { resolveThemePalette } from '../../Cosmetics/cosmeticPresets';
 
 const OSACE_MINI_LOGO = require('../../../assets/osace.png');
 
@@ -41,6 +43,7 @@ export default function ProfileScreen() {
   const navigation = useNavigation();
   const { colors, isDark } = useThemeColor();
   const { t, dateLocale } = useTranslation();
+  const { horizontalPadding } = useResponsiveLayout();
   const { features } = useAppConfig();
 
   const [loading, setLoading] = useState(true);
@@ -53,9 +56,24 @@ export default function ProfileScreen() {
   const [selectedYear, setSelectedYear] = useState(getDefaultAcademicYear);
   const [selectedMonth, setSelectedMonth] = useState('all');
   const [walletModalVisible, setWalletModalVisible] = useState(false);
-  const [backgrounds, setBackgrounds] = useState([]);
-  const [savingBgKey, setSavingBgKey] = useState(null);
+  const [wardrobeModalVisible, setWardrobeModalVisible] = useState(false);
   const [shopPoints, setShopPoints] = useState(null);
+  const [headerInView, setHeaderInView] = useState(true);
+  const hasLoadedProfileRef = useRef(false);
+
+  const handleScrollSettle = useCallback((e) => {
+    const y = e?.nativeEvent?.contentOffset?.y ?? 0;
+    const nextInView = y < 260;
+    setHeaderInView((prev) => (prev === nextInView ? prev : nextInView));
+  }, []);
+
+  const profileScrollProps = useMemo(
+    () => ({
+      onScrollEndDrag: handleScrollSettle,
+      onMomentumScrollEnd: handleScrollSettle,
+    }),
+    [handleScrollSettle]
+  );
 
   const currentUserId = user?.userId || user?.id;
 
@@ -98,6 +116,22 @@ export default function ProfileScreen() {
       const query = buildPeriodQuery(yearParam, monthParam);
       const response = await api.get(`/api/profile/me${query}`);
       setProfileSummary(response.data);
+      if (response?.data) {
+        updateUser({
+          profile_background_key: response.data.profile_background_key ?? null,
+          profile_background_url: response.data.profile_background_url ?? null,
+          profile_background: response.data.profile_background ?? null,
+          avatar_frame_key: response.data.avatar_frame_key ?? null,
+          avatar_frame: response.data.avatar_frame ?? null,
+          profile_title_key: response.data.profile_title_key ?? null,
+          profile_title: response.data.profile_title ?? null,
+          profile_theme_key: response.data.profile_theme_key ?? null,
+          profile_theme: response.data.profile_theme ?? null,
+          profile_effect_key: response.data.profile_effect_key ?? null,
+          profile_effect: response.data.profile_effect ?? null,
+          showcase_badges: response.data.showcase_badges || [],
+        });
+      }
     } catch (error) {
       console.error('Eroare la preluarea rezumatului profilului:', error);
     }
@@ -109,15 +143,6 @@ export default function ProfileScreen() {
       setAvailableYears(response.data || []);
     } catch (error) {
       console.error('Eroare la preluarea anilor disponibili:', error);
-    }
-  };
-
-  const fetchBackgrounds = async () => {
-    try {
-      const response = await api.get('/api/profile/backgrounds');
-      setBackgrounds(Array.isArray(response.data?.backgrounds) ? response.data.backgrounds : []);
-    } catch (_) {
-      // Dacă serverul încă nu are endpoint-ul, ascundem selectorul silențios
     }
   };
 
@@ -140,7 +165,9 @@ export default function ProfileScreen() {
     useCallback(() => {
       if (!currentUserId) return;
       const loadProfileData = async () => {
-        setLoading(true);
+        if (!hasLoadedProfileRef.current) {
+          setLoading(true);
+        }
         try {
           await Promise.all([
             fetchAvailableYears(),
@@ -148,12 +175,12 @@ export default function ProfileScreen() {
             fetchHistory(selectedYear, selectedMonth),
             fetchBadges(),
             fetchContributions(selectedYear, selectedMonth),
-            fetchBackgrounds(),
             fetchMerchWallet(),
           ]);
         } catch (error) {
           Alert.alert(t('common.error'), t('profile.loadError'));
         } finally {
+          hasLoadedProfileRef.current = true;
           setLoading(false);
         }
       };
@@ -202,7 +229,7 @@ export default function ProfileScreen() {
     : '-';
 
   const monthOptions = useMemo(() => getAcademicMonthOptions(t), [t]);
-  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+  const styles = useMemo(() => createStyles(colors, isDark, horizontalPadding), [colors, isDark, horizontalPadding]);
 
   // --- Acțiuni Cont ---
   const handleLogout = () => {
@@ -303,62 +330,22 @@ export default function ProfileScreen() {
     }
   };
 
-  const handleSelectBackground = async (key) => {
-    setSavingBgKey(key ?? '__default__');
-    try {
-      const res = await api.put('/api/profile/background', { background_key: key });
-      const nextKey = res.data?.profile_background_key ?? null;
-      const nextUrl = res.data?.profile_background_url ?? null;
-      const nextName = res.data?.profile_background_name ?? null;
-
-      updateUser({
-        profile_background_key: nextKey,
-        profile_background_url: nextUrl,
-        profile_background_name: nextName,
-      });
-      setProfileSummary((prev) =>
-        prev
-          ? {
-              ...prev,
-              profile_background_key: nextKey,
-              profile_background_url: nextUrl,
-              profile_background_name: nextName,
-            }
-          : prev
-      );
-
-      Toast.show({
-        type: 'success',
-        text1: t('profile.successExcl'),
-        text2: nextKey ? t('profile.backgrounds.equippedToast') : t('profile.backgrounds.resetToast'),
-      });
-    } catch (err) {
-      Alert.alert(
-        t('common.error'),
-        err.response?.data?.error || t('profile.backgrounds.saveError')
-      );
-    } finally {
-      setSavingBgKey(null);
-    }
-  };
+  const headerUser = useMemo(
+    () => ({
+      ...(user || {}),
+      ...(profileSummary || {}),
+    }),
+    [user, profileSummary]
+  );
 
   if (!user || (loading && !pastEvents.length && !contributions.length)) {
     return <ProfileSkeleton />;
   }
 
-  const activeBackgroundKey =
-    profileSummary?.profile_background_key !== undefined
-      ? profileSummary.profile_background_key
-      : user?.profile_background_key ?? null;
-
-  const headerUser = {
-    ...user,
-    profile_background_key: activeBackgroundKey,
-    profile_background_url:
-      profileSummary?.profile_background_url !== undefined
-        ? profileSummary.profile_background_url
-        : user?.profile_background_url ?? null,
-  };
+  const activeProfileTheme = headerUser.profile_theme || headerUser.profile_theme_key || null;
+  const activeThemePalette = resolveThemePalette(activeProfileTheme);
+  const activeShowcaseBadges =
+    profileSummary?.showcase_badges ?? user?.showcase_badges ?? [];
 
   const memberCode = `OSACE-${String(currentUserId || 0).padStart(6, '0')}`;
   const shortPreviewRole = user.role === 'admin'
@@ -373,12 +360,18 @@ export default function ProfileScreen() {
       : '#38BDF8';
 
   return (
-    <ScreenContainer scrollable={true}>
+    <ScreenContainer
+      scrollable={true}
+      keyboardAvoiding={false}
+      backgroundColor={activeThemePalette?.canvas}
+      scrollViewProps={profileScrollProps}
+    >
       <ProfileHeader
         user={headerUser}
         roleText={displayRole(user.role)}
         avatarLoading={avatarLoading}
         onAvatarPress={handlePickAvatar}
+        animated={headerInView && !wardrobeModalVisible && !walletModalVisible}
       />
 
       {/* Google Pay / Apple Wallet Digital Volunteer Pass Trigger */}
@@ -513,16 +506,58 @@ export default function ProfileScreen() {
         rank={profileSummary?.rank ?? null}
         eventsCount={profileSummary?.events_count ?? attendedEvents.length}
         hoursByCategory={profileSummary?.hours_by_category ?? null}
+        profileTheme={activeProfileTheme}
       />
+
+      <BadgeShowcaseCard
+        showcaseBadges={activeShowcaseBadges}
+        allBadges={badges}
+        isOwnProfile={true}
+        profileTheme={activeProfileTheme}
+        onSaved={(data) => {
+          updateUser({
+            pinned_badge_ids: data.pinned_badge_ids,
+            showcase_badges: data.showcase_badges,
+          });
+          setProfileSummary((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  pinned_badge_ids: data.pinned_badge_ids,
+                  showcase_badges: data.showcase_badges,
+                }
+              : prev
+          );
+        }}
+      />
+
+      {/* Profile Customization Wardrobe Trigger */}
+      <TouchableOpacity
+        style={styles.wardrobeCard}
+        onPress={() => {
+          Haptics.selectionAsync().catch(() => {});
+          setWardrobeModalVisible(true);
+        }}
+        activeOpacity={0.85}
+      >
+        <View style={styles.wardrobeIconBox}>
+          <Ionicons name="color-wand-outline" size={20} color="#A855F7" />
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={styles.pointsShopTitle} numberOfLines={1} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+            {t('merch.cosmetics.wardrobe.cardTitle')}
+          </Text>
+          <Text style={styles.pointsShopSub} numberOfLines={1} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+            {t('merch.cosmetics.wardrobe.cardSub')}
+          </Text>
+        </View>
+        <View style={styles.wardrobePill}>
+          <Text style={styles.wardrobePillText}>{t('merch.cosmetics.wardrobe.customizeBtn')}</Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+      </TouchableOpacity>
 
       <ThemeSelector />
-
-      <ProfileBackgroundSelector
-        backgrounds={backgrounds}
-        activeKey={activeBackgroundKey}
-        savingKey={savingBgKey}
-        onSelect={handleSelectBackground}
-      />
 
       <BadgeList badges={badges} />
 
@@ -539,6 +574,16 @@ export default function ProfileScreen() {
 
       <ActivityHistoryList events={attendedEvents} />
 
+      <ProfileWardrobeModal
+        visible={wardrobeModalVisible}
+        onClose={() => setWardrobeModalVisible(false)}
+        shopEnabled={Boolean(features?.merch_shop_enabled)}
+        onOpenShop={() => navigation.navigate('PointsShop', { initialSection: 'cosmetics' })}
+        onEquippedChange={(nextEq) => {
+          setProfileSummary((prev) => (prev ? { ...prev, ...nextEq } : prev));
+        }}
+      />
+
       <VolunteerCardModal
         visible={walletModalVisible}
         onClose={() => setWalletModalVisible(false)}
@@ -553,15 +598,15 @@ export default function ProfileScreen() {
   );
 }
 
-const createStyles = (colors, isDark) => StyleSheet.create({
+const createStyles = (colors, isDark, horizontalPadding = 20) => StyleSheet.create({
   dropdownContainer: {
     flexDirection: 'row',
     gap: 10,
-    marginHorizontal: 20,
+    marginHorizontal: horizontalPadding,
     marginTop: 15,
   },
   walletPassPreview: {
-    marginHorizontal: 20,
+    marginHorizontal: horizontalPadding,
     marginTop: 16,
     backgroundColor: '#0F172A',
     borderRadius: 18,
@@ -658,7 +703,7 @@ const createStyles = (colors, isDark) => StyleSheet.create({
     fontWeight: '800',
   },
   pointsShopCard: {
-    marginHorizontal: 20,
+    marginHorizontal: horizontalPadding,
     marginTop: 12,
     flexDirection: 'row',
     alignItems: 'center',
@@ -696,6 +741,38 @@ const createStyles = (colors, isDark) => StyleSheet.create({
   },
   pointsShopBadgeText: {
     color: isDark ? '#38BDF8' : '#0284c7',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  wardrobeCard: {
+    marginHorizontal: horizontalPadding,
+    marginTop: 15,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: colors.card,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderWidth: 1,
+    borderColor: isDark ? 'rgba(168, 85, 247, 0.32)' : 'rgba(168, 85, 247, 0.22)',
+  },
+  wardrobeIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 11,
+    backgroundColor: isDark ? 'rgba(168, 85, 247, 0.18)' : 'rgba(168, 85, 247, 0.1)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  wardrobePill: {
+    backgroundColor: isDark ? 'rgba(168, 85, 247, 0.18)' : 'rgba(168, 85, 247, 0.12)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 10,
+  },
+  wardrobePillText: {
+    color: isDark ? '#C084FC' : '#7E22CE',
     fontSize: 12,
     fontWeight: '800',
   },

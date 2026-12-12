@@ -1,5 +1,5 @@
-import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import React, { useState, useMemo } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import { useTranslation } from '../../../i18n/LanguageContext';
@@ -11,11 +11,15 @@ const CATEGORY_STYLE_MAP = {
   default: { color: '#6366f1', icon: 'calendar' },
 };
 
-export default function ActivityHistoryList({ events = [], title }) {
+const INITIAL_VISIBLE = 10;
+
+function ActivityHistoryList({ events = [], title }) {
   const { colors, isDark } = useThemeColor();
-  const { t, intlLocale } = useTranslation();
-  const styles = createStyles(colors, isDark);
+  const { t, intlLocale, language } = useTranslation();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+  const [expanded, setExpanded] = useState(false);
   const resolvedTitle = title || t('profile.history.sectionTitle');
+  const isEn = language === 'en';
 
   if (!events || events.length === 0) {
     return (
@@ -43,11 +47,16 @@ export default function ActivityHistoryList({ events = [], title }) {
     }
   };
 
+  const visibleEvents = expanded || events.length <= INITIAL_VISIBLE
+    ? events
+    : events.slice(0, INITIAL_VISIBLE);
+  const hasMore = events.length > INITIAL_VISIBLE;
+
   return (
     <View style={styles.container}>
       <Text style={styles.sectionTitle}>{resolvedTitle} ({events.length})</Text>
 
-      {events.map((event, index) => {
+      {visibleEvents.map((event, index) => {
         const catMeta = CATEGORY_STYLE_MAP[event.category] || CATEGORY_STYLE_MAP.default;
         const catLabel = CATEGORY_STYLE_MAP[event.category]
           ? t(`common.categories.${event.category}`)
@@ -59,7 +68,7 @@ export default function ActivityHistoryList({ events = [], title }) {
 
         return (
           <View key={event.id || index} style={styles.card}>
-            {index < events.length - 1 && <View style={styles.timelineLine} />}
+            {index < visibleEvents.length - 1 && <View style={styles.timelineLine} />}
 
             <View style={[styles.iconContainer, { backgroundColor: catMeta.color }]}>
               <Ionicons name={catMeta.icon} size={16} color="#fff" />
@@ -107,11 +116,54 @@ export default function ActivityHistoryList({ events = [], title }) {
           </View>
         );
       })}
+
+      {hasMore && (
+        <TouchableOpacity
+          style={styles.expandBtn}
+          onPress={() => setExpanded((prev) => !prev)}
+          activeOpacity={0.8}
+        >
+          <Text style={styles.expandBtnText}>
+            {expanded
+              ? isEn
+                ? 'Show fewer activities'
+                : 'Arată mai puține activități'
+              : isEn
+                ? `Show all ${events.length} activities`
+                : `Arată toate cele ${events.length} activități`}
+          </Text>
+          <Ionicons
+            name={expanded ? 'chevron-up' : 'chevron-down'}
+            size={16}
+            color={colors.primary}
+          />
+        </TouchableOpacity>
+      )}
     </View>
   );
 }
 
+export default React.memo(ActivityHistoryList);
+
 const createStyles = (colors, isDark) => StyleSheet.create({
+  expandBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 11,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(21,102,185,0.08)',
+    borderWidth: 1,
+    borderColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(21,102,185,0.18)',
+    marginTop: 4,
+  },
+  expandBtnText: {
+    color: colors.primary,
+    fontSize: 13,
+    fontWeight: '700',
+  },
   container: {
     paddingHorizontal: 16,
     paddingBottom: 24,

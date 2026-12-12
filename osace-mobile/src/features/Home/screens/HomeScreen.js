@@ -8,7 +8,8 @@ import {
   Alert,
   TouchableOpacity,
   RefreshControl,
-  Image
+  Image,
+  Platform,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../../../features/Auth/AuthContext';
@@ -301,6 +302,17 @@ export default function HomeScreen({ navigation }) {
     <Text style={styles.sectionHeader}>{title}</Text>
   );
 
+  const emptyEventsElement = useMemo(
+    () => (
+      <EmptyState
+        illustration="no_events"
+        title={t('events.home.emptyTitle')}
+        subtitle={t('events.home.emptySubtitle')}
+      />
+    ),
+    [t]
+  );
+
   return (
     <View style={styles.container}>
       {loading ? (
@@ -316,6 +328,11 @@ export default function HomeScreen({ navigation }) {
           keyExtractor={(item) => item.id.toString()}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
+          windowSize={7}
+          initialNumToRender={8}
+          maxToRenderPerBatch={6}
+          updateCellsBatchingPeriod={50}
+          removeClippedSubviews={Platform.OS === 'android'}
 
           refreshControl={
             <RefreshControl
@@ -326,13 +343,7 @@ export default function HomeScreen({ navigation }) {
             />
           }
 
-          ListEmptyComponent={() => (
-            <EmptyState
-              illustration="no_events"
-              title={t('events.home.emptyTitle')}
-              subtitle={t('events.home.emptySubtitle')}
-            />
-          )}
+          ListEmptyComponent={emptyEventsElement}
         />
       )}
     </View>

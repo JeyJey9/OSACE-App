@@ -1,8 +1,10 @@
 import 'react-native-get-random-values';
+import { enableFreeze } from 'react-native-screens';
 import { decode } from 'base-64';
 if (typeof global.atob === 'undefined') {
   global.atob = decode;
 }
+enableFreeze(true);
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';

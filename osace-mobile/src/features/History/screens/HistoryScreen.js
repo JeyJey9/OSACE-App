@@ -7,7 +7,8 @@ import {
   Alert,
   TouchableOpacity,
   RefreshControl,
-  ScrollView
+  ScrollView,
+  Platform,
 } from 'react-native';
 import ScreenContainer from '../../../components/layout/ScreenContainer';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
@@ -357,6 +358,17 @@ export default function HistoryScreen() {
     );
   };
 
+  const emptyHistoryElement = useMemo(
+    () => (
+      <EmptyState
+        illustration="no_history"
+        title={t('events.history.emptyTitle')}
+        subtitle={t('events.history.emptySubtitle')}
+      />
+    ),
+    [t]
+  );
+
   return (
     <ScreenContainer scrollable={false}>
 
@@ -384,6 +396,11 @@ export default function HistoryScreen() {
             keyExtractor={(item, index) => `${item._itemType || 'event'}-${item.id ?? index}`}
             contentContainerStyle={styles.listContent}
             showsVerticalScrollIndicator={false}
+            windowSize={7}
+            initialNumToRender={8}
+            maxToRenderPerBatch={6}
+            updateCellsBatchingPeriod={50}
+            removeClippedSubviews={Platform.OS === 'android'}
 
             refreshControl={
               <RefreshControl
@@ -395,13 +412,7 @@ export default function HistoryScreen() {
             }
 
             ListHeaderComponent={ListHeader}
-            ListEmptyComponent={() => (
-              <EmptyState
-                illustration="no_history"
-                title={t('events.history.emptyTitle')}
-                subtitle={t('events.history.emptySubtitle')}
-              />
-            )}
+            ListEmptyComponent={emptyHistoryElement}
           />
         )}
       </ScreenContainer>

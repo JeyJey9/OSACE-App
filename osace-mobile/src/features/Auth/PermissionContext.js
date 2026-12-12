@@ -1,5 +1,5 @@
 // src/features/Auth/PermissionContext.js
-import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { AppState } from 'react-native';
 import api from '../../services/api';
 import { useAuth } from './AuthContext';
@@ -25,8 +25,14 @@ export const PermissionProvider = ({ children }) => {
     }
     try {
       const res = await api.get('/api/events/my-access');
-      setGlobalPermissions(res.data.globalPermissions || []);
-      setTeamEvents(res.data.teamEvents || []);
+      const nextGlobal = res.data.globalPermissions || [];
+      const nextTeam = res.data.teamEvents || [];
+      setGlobalPermissions((prev) =>
+        JSON.stringify(prev) === JSON.stringify(nextGlobal) ? prev : nextGlobal
+      );
+      setTeamEvents((prev) =>
+        JSON.stringify(prev) === JSON.stringify(nextTeam) ? prev : nextTeam
+      );
       lastFetchRef.current = Date.now();
     } catch (error) {
       console.error('[PermissionContext] Eroare la preluarea permisiunilor:', error);
@@ -56,18 +62,18 @@ export const PermissionProvider = ({ children }) => {
   }, [userId, fetchAccess]);
 
   const can = useCallback((actionKey, event = null) => {
-    if (!user) return false;
+    if (!userId) return false;
 
     // Adminul poate face absolut orice
-    if (user.role === 'admin') return true;
+    if (userRole === 'admin') return true;
 
     // Verificăm dacă are permisiunea globală "bifată" în panou
     const hasGlobal = globalPermissions.includes(actionKey);
 
     // Dacă acțiunea este legată de un eveniment specific (Editare, Scanare QR etc.)
     if (event) {
-      const isCreator = String(event.created_by) === String(user.id || user.userId);
-      const isTeamMember = teamEvents.map(String).includes(String(event.id));
+      const isCreator = String(event.created_by) === String(userId);
+      const isTeamMember = teamEvents.some((id) => String(id) === String(event.id));
 
       const teamAllowedActions = [PERMISSIONS.SCAN_QR, PERMISSIONS.EDIT_EVENTS, PERMISSIONS.MANAGE_PARTICIPANTS];
 
@@ -76,25 +82,30 @@ export const PermissionProvider = ({ children }) => {
     }
 
     return hasGlobal;
-  }, [user, globalPermissions, teamEvents]);
+  }, [userId, userRole, globalPermissions, teamEvents]);
 
   const hasManagementAccess = Boolean(
-    user && (
-      user.role === 'admin' ||
-      user.role === 'coordonator' ||
+    userId && (
+      userRole === 'admin' ||
+      userRole === 'coordonator' ||
       (globalPermissions && globalPermissions.length > 0) ||
       (teamEvents && teamEvents.length > 0)
     )
   );
 
-  return (
-    <PermissionContext.Provider value={{
+  const contextValue = useMemo(
+    () => ({
       can,
       refreshPermissions: fetchAccess,
       globalPermissions,
       teamEvents,
       hasManagementAccess,
-    }}>
+    }),
+    [can, fetchAccess, globalPermissions, teamEvents, hasManagementAccess]
+  );
+
+  return (
+    <PermissionContext.Provider value={contextValue}>
       {children}
     </PermissionContext.Provider>
   );

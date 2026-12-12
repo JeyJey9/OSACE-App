@@ -36,6 +36,8 @@ const archiveRoutes = require('./src/features/Archive/archive.routes');
 const secretSantaRoutes = require('./src/features/SecretSanta/secretSanta.routes');
 const pollsRoutes = require('./src/features/Polls/polls.routes');
 const merchRoutes = require('./src/features/Merch/merch.routes');
+const cosmeticsRoutes = require('./src/features/Cosmetics/cosmetics.routes');
+const { ensureCosmeticsSchemaAndSeed } = require('./src/features/Cosmetics/cosmetics.service');
 const { startCheckoutWorker } = require('./src/scripts/checkoutWorker');
 const { startBadgeWorker } = require('./src/scripts/badgeWorker');
 const { startInstagramTokenWorker } = require('./src/services/instagramTokenService');
@@ -196,6 +198,7 @@ app.use('/api/archive', archiveRoutes(pool, verifyToken, verifyAdmin, verifyMana
 app.use('/api/secret-santa', secretSantaRoutes(pool, verifyToken, verifyAdmin));
 app.use('/api/polls', pollsRoutes(pool, verifyToken, verifyManager));
 app.use('/api/merch', merchRoutes(pool, verifyToken, verifyAdmin));
+app.use('/api/cosmetics', cosmeticsRoutes(pool, verifyToken, verifyAdmin));
 
 // Ruta rădăcină
 app.get('/', (req, res) => {
@@ -834,6 +837,8 @@ async function runStartupMigrations() {
   } catch (e) {
     console.warn('[DB] Could not ensure OSACE Points Shop schema:', e.message);
   }
+
+  await ensureCosmeticsSchemaAndSeed(pool);
 }
 
 async function startServer() {

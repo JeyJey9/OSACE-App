@@ -78,7 +78,7 @@ export default function ProfileBackgroundSelector({
           ) : (
             <>
               <Ionicons
-                name="sparkles-outline"
+                name="image-outline"
                 size={20}
                 color={!activeKey ? colors.primary : colors.textSecondary}
               />

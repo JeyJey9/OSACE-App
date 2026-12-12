@@ -1,5 +1,5 @@
 // src/features/Profile/components/BadgeList.js
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, Modal, StyleSheet, Pressable } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useThemeColor } from '../../../constants/useThemeColor';
@@ -12,11 +12,11 @@ const formatCompactPeriod = (raw) => {
   return `${parts[parts.length - 1]} (×${parts.length})`;
 };
 
-export default function BadgeList({ badges, isOwnProfile = true }) {
+function BadgeList({ badges, isOwnProfile = true }) {
   const { colors, isDark } = useThemeColor();
   const { t, translateBadge } = useTranslation();
   const STANDARD_BLUE = isDark ? '#4A90E2' : '#1566B9';
-  const styles = createStyles(colors, isDark, STANDARD_BLUE);
+  const styles = useMemo(() => createStyles(colors, isDark, STANDARD_BLUE), [colors, isDark, STANDARD_BLUE]);
 
   const [selectedBadge, setSelectedBadge] = useState(null);
   const translatedSelected = selectedBadge ? translateBadge(selectedBadge) : null;
@@ -102,6 +102,8 @@ export default function BadgeList({ badges, isOwnProfile = true }) {
     </View>
   );
 }
+
+export default React.memo(BadgeList);
 
 const createStyles = (colors, isDark, STANDARD_BLUE) => StyleSheet.create({
   card: {

@@ -8,6 +8,7 @@ const {
   parsePeriodParams,
   getPreviousMonthBounds,
 } = require('../../utils/academicYear');
+const { enrichUsersWithCosmetics } = require('../Cosmetics/cosmetics.service');
 
 const ACADEMIC_MONTH_ORDER_DESC = [8, 7, 6, 5, 4, 3, 2, 1, 12, 11, 10, 9];
 
@@ -59,6 +60,8 @@ async function findPeriodWinner(pool, start, end) {
       u.id,
       u.display_name,
       u.avatar_url,
+      u.avatar_frame_key,
+      u.profile_title_key,
       (COALESCE(att.hours, 0) + COALESCE(sc_agg.hours, 0))::float AS total_hours,
       (COALESCE(att.cnt, 0) + COALESCE(sc_agg.cnt, 0))::int AS total_activities
     FROM users u
@@ -98,6 +101,8 @@ async function findBadgeHolderWinner(pool, badgeKey, periodLabel = null, periodS
       base.id,
       base.display_name,
       base.avatar_url,
+      base.avatar_frame_key,
+      base.profile_title_key,
       COALESCE($2::text, base.period_label) AS period_label,
       CASE
         WHEN $3::timestamptz IS NOT NULL AND $4::timestamptz IS NOT NULL AND base.period_hours > 0
@@ -114,6 +119,8 @@ async function findBadgeHolderWinner(pool, badgeKey, periodLabel = null, periodS
         u.id,
         u.display_name,
         u.avatar_url,
+        u.avatar_frame_key,
+        u.profile_title_key,
         ub.period_label,
         ub.earned_at,
         (
@@ -254,6 +261,8 @@ module.exports = (pool, verifyToken) => {
           u.id,
           u.display_name,
           u.avatar_url,
+          u.avatar_frame_key,
+          u.profile_title_key,
           (COALESCE(att.total_hours, 0) + COALESCE(sc_agg.contributie_hours, 0))::float AS total_hours,
           COALESCE(att.social_hours, 0)::float AS social_hours,
           COALESCE(att.proiect_hours, 0)::float AS proiect_hours,
@@ -300,6 +309,7 @@ module.exports = (pool, verifyToken) => {
       `;
 
       const result = await pool.query(LEADERBOARD_QUERY, params);
+      await enrichUsersWithCosmetics(pool, result.rows);
       res.json(result.rows);
     } catch (error) {
       console.error('Eroare la preluarea clasamentului:', error);
@@ -337,6 +347,11 @@ module.exports = (pool, verifyToken) => {
 
       const finalYearWinner = badgeYearWinner || calculatedYearWinner;
       const finalYearLabel = prevAcademicYear.label;
+
+      await Promise.all([
+        finalMonthWinner ? enrichUsersWithCosmetics(pool, finalMonthWinner) : null,
+        finalYearWinner ? enrichUsersWithCosmetics(pool, finalYearWinner) : null,
+      ]);
 
       res.json({
         previousMonth: {

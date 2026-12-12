@@ -399,7 +399,7 @@ export default function MerchItemModal({
             )}
             <View style={{ flex: 1 }} />
             <View style={styles.pricePill}>
-              <Ionicons name="sparkles" size={14} color="#0284c7" />
+              <Ionicons name="diamond" size={13} color="#0284c7" />
               <Text style={styles.pricePillText}>
                 {baseCost} {t('merch.ptsUnit')}
               </Text>

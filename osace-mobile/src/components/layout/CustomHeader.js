@@ -13,8 +13,8 @@ import {
 } from 'react-native';
 import { BlurView } from 'expo-blur';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import NetInfo from '@react-native-community/netinfo';
 import * as Haptics from 'expo-haptics';
+import { useNetworkOnline } from '../../utils/networkState';
 import { useAuth } from '../../features/Auth/AuthContext';
 import { useThemeColor } from '../../constants/useThemeColor';
 import { DrawerActions, useNavigation } from '@react-navigation/native';
@@ -23,6 +23,7 @@ import api from '../../services/api';
 import { useTutorial } from '../../features/Tutorial/TutorialContext';
 import { useTranslation } from '../../i18n/LanguageContext';
 import { useResponsiveLayout, MAX_UI_FONT_SCALE } from '../../utils/responsive';
+import FramedAvatar from '../../features/Cosmetics/components/FramedAvatar';
 
 let cachedGreeting = null;
 let lastHour = null;
@@ -67,7 +68,7 @@ const getTimeIcon = () => {
   return 'moon-outline';
 };
 
-export default function CustomHeader({
+function CustomHeader({
   title,
   showRole = true,
   isHidden = false,
@@ -128,8 +129,8 @@ export default function CustomHeader({
   if (isAdmin) { roleText = t('common.roles.admin'); roleColor = '#E74C3C'; }
   else if (isCoordonator) { roleText = t('common.roles.coordonator'); roleColor = '#F39C12'; }
 
-  // Track network connectivity
-  const [isConnected, setIsConnected] = useState(true);
+  // Track network connectivity via shared singleton NetInfo listener
+  const isConnected = useNetworkOnline();
 
   // Subtle entrance animation
   const fadeAnim = useRef(new Animated.Value(0)).current;
@@ -163,15 +164,6 @@ export default function CustomHeader({
       }),
     ]).start();
   }, [isHidden]);
-
-  useEffect(() => {
-    const unsubscribe = NetInfo.addEventListener(state => {
-      // Connects if isConnected is true and internetReachable is not false
-      const online = state.isConnected !== false && state.isInternetReachable !== false;
-      setIsConnected(online);
-    });
-    return () => unsubscribe();
-  }, []);
 
   const avatarUri = user?.avatar_url
     ? `${api.defaults.baseURL}${user.avatar_url}`
@@ -397,31 +389,21 @@ export default function CustomHeader({
                 style={styles.avatarButton}
                 activeOpacity={0.8}
               >
-                {avatarUri ? (
-                  <Image
-                    source={{ uri: avatarUri }}
-                    style={[
-                      styles.avatarImg,
-                      isCompact && styles.avatarCompact,
-                      { borderColor: roleColor + '60' },
-                    ]}
-                  />
-                ) : (
-                  <View style={[
-                    styles.avatarFallback,
-                    isCompact && styles.avatarCompact,
-                    {
-                      backgroundColor: roleColor + '22',
-                      borderColor: roleColor + '45',
-                      justifyContent: 'center',
-                      alignItems: 'center',
-                    },
-                  ]}>
-                    <Text style={[styles.avatarInitial, { color: roleColor }]} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
-                      {(user?.display_name || user?.first_name || 'U')[0].toUpperCase()}
-                    </Text>
-                  </View>
-                )}
+                <FramedAvatar
+                  uri={user?.avatar_url}
+                  size={isCompact ? 34 : 40}
+                  borderRadius={isCompact ? 11 : 13}
+                  frame={user?.avatar_frame || user?.avatar_frame_key}
+                  showFrameBadge={false}
+                  animated={false}
+                  fallbackInitial={(user?.display_name || user?.first_name || 'U')[0].toUpperCase()}
+                  fallbackColor={roleColor}
+                  fallbackBg={roleColor + '22'}
+                  fallbackBorderColor={roleColor + '45'}
+                  avatarBorderWidth={2}
+                  avatarBorderColor={roleColor + '60'}
+                  innerBg={isDark ? '#111827' : '#FFFFFF'}
+                />
                 <View 
                   style={[
                     styles.onlineDot, 
@@ -627,3 +609,5 @@ const styles = StyleSheet.create({
     opacity: 0.55,
   },
 });
+
+export default React.memo(CustomHeader);

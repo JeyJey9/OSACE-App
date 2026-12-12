@@ -6,6 +6,7 @@ const { UPLOAD_DIRECTORY } = require('../../config/multer');
 const path = require('path');
 const API_DOMAIN = 'https://api.osace.ro'; // URL-ul API-ului
 const { checkBadgesOnLike, checkBadgesOnComment } = require('../../features/Badge/badge.service');
+const { enrichUsersWithCosmetics } = require('../Cosmetics/cosmetics.service');
 
 const googleDriveService = require('../../services/googleDriveService');
 const {
@@ -503,6 +504,8 @@ module.exports = (pool, verifyToken, verifyManager) => {
           u.id AS user_id,
           u.display_name,
           u.avatar_url,
+          u.avatar_frame_key,
+          u.profile_title_key,
           COALESCE(NULLIF(TRIM(CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, ''))), ''), u.display_name) AS author_name,
           u.display_name AS author_display_name,
           u.avatar_url AS author_avatar,
@@ -520,6 +523,7 @@ module.exports = (pool, verifyToken, verifyManager) => {
           c.created_at ASC; -- Arată comentariile de la cel mai vechi la cel mai nou
       `;
       const result = await pool.query(commentsQuery, [id, currentUserId]);
+      await enrichUsersWithCosmetics(pool, result.rows);
       res.json(result.rows);
 
     } catch (error) {
@@ -559,6 +563,8 @@ module.exports = (pool, verifyToken, verifyManager) => {
           u.id AS user_id,
           u.display_name,
           u.avatar_url,
+          u.avatar_frame_key,
+          u.profile_title_key,
           COALESCE(NULLIF(TRIM(CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, ''))), ''), u.display_name) AS author_name,
           u.display_name AS author_display_name,
           u.avatar_url AS author_avatar,
@@ -571,6 +577,7 @@ module.exports = (pool, verifyToken, verifyManager) => {
           c.id = $1;
       `;
       const fullComment = await pool.query(fullCommentQuery, [commentId]);
+      await enrichUsersWithCosmetics(pool, fullComment.rows);
       checkBadgesOnComment(userId, pool);
       // Returnăm comentariul complet, gata de adăugat în listă
       res.status(201).json(fullComment.rows[0]);

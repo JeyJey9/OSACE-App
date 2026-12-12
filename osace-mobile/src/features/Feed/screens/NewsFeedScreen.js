@@ -157,7 +157,7 @@ export default function NewsFeedScreen() {
       fetchPosts({ silent: true }),
       fetchAnnouncement(),
       fetchPolls(),
-      refreshFeatures(),
+      refreshFeatures({ silent: true }),
       reloadUser()
     ]);
     setRefreshing(false);
@@ -171,7 +171,6 @@ export default function NewsFeedScreen() {
       fetchPosts({ silent: hasCached });
       fetchAnnouncement();
       fetchPolls();
-      refreshFeatures();
 
       // Activează Drawer-ul nativ NUMAI pe tab-ul Noutăți (fluid tracking).
       const drawerNav = navigation.getParent('MainDrawer');
@@ -187,24 +186,29 @@ export default function NewsFeedScreen() {
     }, [navigation])
   );
 
-  const onPostUpdate = (updatedPost) => {
+  const onPostUpdate = useCallback((updatedPost) => {
     setPosts(currentPosts =>
       currentPosts.map(p => p.id === updatedPost.id ? updatedPost : p)
     );
-  };
+  }, []);
 
-  const onPostDelete = (deletedPostId) => {
+  const onPostDelete = useCallback((deletedPostId) => {
     setPosts(currentPosts =>
       currentPosts.filter(p => p.id !== deletedPostId)
     );
-  };
+  }, []);
 
   const [viewableItemIds, setViewableItemIds] = useState([]);
 
   const onViewableItemsChanged = useRef(({ viewableItems }) => {
-    if (viewableItems) {
-      setViewableItemIds(viewableItems.map(v => v.item.id));
-    }
+    if (!viewableItems) return;
+    const nextIds = viewableItems.map((v) => v.item.id);
+    setViewableItemIds((prev) => {
+      if (prev.length === nextIds.length && prev.every((id, i) => id === nextIds[i])) {
+        return prev;
+      }
+      return nextIds;
+    });
   }).current;
 
   const viewabilityConfig = useRef({
@@ -250,6 +254,30 @@ export default function NewsFeedScreen() {
     );
   }, [announcement, features, activePolls, isPollEligible, handlePollUpdated, navigation, styles.bannerWrapper]);
 
+  const emptyFeedElement = useMemo(
+    () => (
+      <EmptyState
+        illustration="no_feed"
+        title={t('feed.emptyTitle')}
+        subtitle={t('feed.emptySub')}
+      />
+    ),
+    [t]
+  );
+
+  const renderPostItem = useCallback(
+    ({ item, index }) => (
+      <PostCard
+        item={item}
+        isVisible={viewableItemIds.length === 0 ? index === 0 : viewableItemIds.includes(item.id)}
+        onPostUpdate={onPostUpdate}
+        onPostDelete={onPostDelete}
+        currentUserRole={user?.role}
+      />
+    ),
+    [viewableItemIds, onPostUpdate, onPostDelete, user?.role]
+  );
+
   return (
     <View style={{ flex: 1 }} {...rightZonePanResponder.panHandlers}>
       <ScreenContainer scrollable={false}>
@@ -264,16 +292,13 @@ export default function NewsFeedScreen() {
             ListHeaderComponent={listHeaderElement}
             onViewableItemsChanged={onViewableItemsChanged}
             viewabilityConfig={viewabilityConfig}
-            renderItem={({ item, index }) => (
-              <PostCard
-                item={item}
-                isVisible={viewableItemIds.length === 0 ? index === 0 : viewableItemIds.includes(item.id)}
-                onPostUpdate={onPostUpdate}
-                onPostDelete={onPostDelete}
-                currentUserRole={user?.role}
-              />
-            )}
+            renderItem={renderPostItem}
             keyExtractor={(item) => item.id.toString()}
+            windowSize={5}
+            initialNumToRender={4}
+            maxToRenderPerBatch={3}
+            updateCellsBatchingPeriod={50}
+            removeClippedSubviews={Platform.OS === 'android'}
             refreshControl={
               <RefreshControl
                 refreshing={refreshing}
@@ -282,13 +307,7 @@ export default function NewsFeedScreen() {
                 colors={[colors.primary]}
               />
             }
-            ListEmptyComponent={() => (
-              <EmptyState
-                illustration="no_feed"
-                title={t('feed.emptyTitle')}
-                subtitle={t('feed.emptySub')}
-              />
-            )}
+            ListEmptyComponent={emptyFeedElement}
             contentContainerStyle={styles.listContent}
           />
         )}

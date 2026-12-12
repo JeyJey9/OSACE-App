@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useThemeColor } from '../constants/useThemeColor';
@@ -9,7 +9,7 @@ import { useTranslation } from '../i18n/LanguageContext';
  * Used on NewsFeedScreen (under header) and LoginScreen.
  * Persistent and clean design with dark/light mode theme support.
  */
-export default function AnnouncementBanner({
+function AnnouncementBanner({
   announcement,
   variant = 'news', // 'news' | 'login'
   style,
@@ -17,18 +17,21 @@ export default function AnnouncementBanner({
   const { colors, isDark } = useThemeColor();
   const { t } = useTranslation();
 
+  const isLogin = variant === 'login';
+  const accentColor = isLogin ? (isDark ? '#38bdf8' : '#0284c7') : (isDark ? '#fbbf24' : '#d97706');
+  const styles = useMemo(
+    () => createStyles(colors, isDark, accentColor, isLogin),
+    [colors, isDark, accentColor, isLogin]
+  );
+
   if (!announcement || !announcement.isActive || !announcement.text || !announcement.text.trim()) {
     return null;
   }
 
-  const isLogin = variant === 'login';
   // User requested: ambele bannere (login și news) folosesc aceeași iconiță/emote
   const iconName = 'megaphone';
-  const accentColor = isLogin ? (isDark ? '#38bdf8' : '#0284c7') : (isDark ? '#fbbf24' : '#d97706');
   const defaultTitle = isLogin ? t('feed.bannerDefaultLogin') : t('feed.bannerDefaultNews');
   const displayTitle = (announcement.title && announcement.title.trim()) || defaultTitle;
-
-  const styles = createStyles(colors, isDark, accentColor, isLogin);
 
   return (
     <View style={[styles.container, style]}>
@@ -46,6 +49,8 @@ export default function AnnouncementBanner({
     </View>
   );
 }
+
+export default React.memo(AnnouncementBanner);
 
 const createStyles = (colors, isDark, accentColor, isLogin) =>
   StyleSheet.create({

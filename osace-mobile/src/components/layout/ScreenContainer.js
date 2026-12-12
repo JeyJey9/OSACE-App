@@ -19,12 +19,14 @@ export default function ScreenContainer({
   scrollable = true,
   keyboardAvoiding = true,
   extraScrollHeight = 36,
+  backgroundColor = null,
+  scrollViewProps = null,
 }) {
   const { colors } = useThemeColor();
 
   const containerStyles = [
     styles.container,
-    { backgroundColor: colors.background },
+    { backgroundColor: backgroundColor || colors.background },
     loading && styles.loadingBackground,
   ];
 
@@ -37,6 +39,7 @@ export default function ScreenContainer({
           enabled={keyboardAvoiding}
           contentContainerStyle={styles.scrollContent}
           extraScrollHeight={extraScrollHeight}
+          {...(scrollViewProps || {})}
         >
           {children}
         </KeyboardAwareScrollView>

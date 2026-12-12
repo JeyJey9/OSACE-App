@@ -1,11 +1,11 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { View, Text, TextInput, StyleSheet } from 'react-native';
 import { useThemeColor } from '../../constants/useThemeColor';
 
 export default function FormInput({ label, multiline = false, style, ...props }) {
   const { colors, isDark } = useThemeColor();
   const STANDARD_BLUE = colors.primary;
-  const styles = createStyles(colors, isDark, STANDARD_BLUE);
+  const styles = useMemo(() => createStyles(colors, isDark, STANDARD_BLUE), [colors, isDark, STANDARD_BLUE]);
 
   const inputStyle = [
     styles.input,

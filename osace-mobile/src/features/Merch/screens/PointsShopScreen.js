@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useMemo } from 'react';
+import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import {
   View,
   Text,
@@ -13,7 +13,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
 import Toast from 'react-native-toast-message';
@@ -23,8 +23,20 @@ import ScreenContainer from '../../../components/layout/ScreenContainer';
 import EmptyState from '../../../components/EmptyState';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import { useTranslation } from '../../../i18n/LanguageContext';
+import { MAX_UI_FONT_SCALE } from '../../../utils/responsive';
 import { useAppConfig } from '../../Config/AppConfigContext';
+import { useAuth } from '../../Auth/AuthContext';
 import MerchItemModal from '../components/MerchItemModal';
+import CosmeticPreviewModal from '../../Cosmetics/components/CosmeticPreviewModal';
+import FramedAvatar from '../../Cosmetics/components/FramedAvatar';
+import ProfileEffectOverlay from '../../Cosmetics/components/ProfileEffectOverlay';
+import ProfileTitlePill from '../../Cosmetics/components/ProfileTitlePill';
+import ProfileBackgroundLayer from '../../Cosmetics/components/ProfileBackgroundLayer';
+import {
+  COSMETIC_TYPE_FILTERS,
+  getRarityMeta,
+  resolveThemePalette,
+} from '../../Cosmetics/cosmeticPresets';
 
 const CATEGORY_KEYS = ['all', 'apparel', 'engraved', 'accessories', 'limited'];
 
@@ -56,6 +68,8 @@ export default function PointsShopScreen() {
   const { colors, isDark } = useThemeColor();
   const { t, language, dateLocale } = useTranslation();
   const navigation = useNavigation();
+  const route = useRoute();
+  const { user } = useAuth();
   const { refreshFeatures } = useAppConfig();
   const isEn = language === 'en';
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
@@ -89,23 +103,39 @@ export default function PointsShopScreen() {
   const [orders, setOrders] = useState([]);
   const [recentAdjustments, setRecentAdjustments] = useState([]);
 
+  const [shopSection, setShopSection] = useState(
+    route.params?.initialSection === 'cosmetics' ? 'cosmetics' : 'merch'
+  );
   const [activeTab, setActiveTab] = useState('catalog');
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [activeItem, setActiveItem] = useState(null);
+
+  const [cosmetics, setCosmetics] = useState([]);
+  const [selectedCosmeticType, setSelectedCosmeticType] = useState('all');
+  const [activeCosmetic, setActiveCosmetic] = useState(null);
+
   const [infoModalVisible, setInfoModalVisible] = useState(false);
+
+  useEffect(() => {
+    if (route.params?.initialSection === 'cosmetics' || route.params?.initialSection === 'merch') {
+      setShopSection(route.params.initialSection);
+    }
+  }, [route.params?.initialSection]);
 
   const loadData = useCallback(async (isPull = false) => {
     if (!isPull) setLoading(true);
     try {
-      const [catalogRes, ordersRes, walletRes] = await Promise.all([
+      const [catalogRes, cosmeticsRes, ordersRes, walletRes] = await Promise.all([
         api.get('/api/merch/catalog'),
+        api.get('/api/cosmetics/catalog').catch(() => ({ data: { items: [] } })),
         api.get('/api/merch/orders/mine').catch(() => ({ data: [] })),
         api.get('/api/merch/wallet').catch(() => ({ data: null })),
       ]);
       const data = catalogRes?.data || {};
       setShopEnabled(data.shop_enabled !== false);
       setItems(Array.isArray(data.items) ? data.items : []);
-      setWallet(walletRes?.data || data.wallet || null);
+      setCosmetics(Array.isArray(cosmeticsRes?.data?.items) ? cosmeticsRes.data.items : []);
+      setWallet(walletRes?.data || data.wallet || cosmeticsRes?.data?.wallet || null);
       setRecentAdjustments(
         Array.isArray(walletRes?.data?.recent_adjustments)
           ? walletRes.data.recent_adjustments
@@ -135,6 +165,11 @@ export default function PointsShopScreen() {
     if (selectedCategory === 'all') return items;
     return items.filter((item) => item.category === selectedCategory);
   }, [items, selectedCategory]);
+
+  const filteredCosmetics = useMemo(() => {
+    if (selectedCosmeticType === 'all') return cosmetics;
+    return cosmetics.filter((item) => item.type === selectedCosmeticType);
+  }, [cosmetics, selectedCosmeticType]);
 
   const activeOrdersCount = useMemo(
     () => orders.filter((o) => ['pending', 'in_production', 'ready_for_pickup'].includes(o.status)).length,
@@ -295,8 +330,54 @@ export default function PointsShopScreen() {
           </View>
         </View>
 
-        {/* Sub-Tabs */}
-        <View style={styles.tabTrack}>
+        {/* Primary Section Switch: Merch Fizic vs Personalizare Profil */}
+        <View style={styles.sectionSwitchTrack}>
+          <TouchableOpacity
+            style={[styles.sectionSwitchBtn, shopSection === 'merch' && styles.sectionSwitchBtnActive]}
+            onPress={() => {
+              Haptics.selectionAsync().catch(() => {});
+              setShopSection('merch');
+            }}
+            activeOpacity={0.85}
+          >
+            <Ionicons
+              name="bag-handle-outline"
+              size={16}
+              color={shopSection === 'merch' ? '#fff' : colors.textSecondary}
+            />
+            <Text
+              style={[styles.sectionSwitchText, shopSection === 'merch' && styles.sectionSwitchTextActive]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.82}
+            >
+              {t('merch.cosmetics.sections.merch')}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.sectionSwitchBtn, shopSection === 'cosmetics' && styles.sectionSwitchBtnActive]}
+            onPress={() => {
+              Haptics.selectionAsync().catch(() => {});
+              setShopSection('cosmetics');
+            }}
+            activeOpacity={0.85}
+          >
+            <Text
+              style={[styles.sectionSwitchText, shopSection === 'cosmetics' && styles.sectionSwitchTextActive]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.82}
+            >
+              {t('merch.cosmetics.sections.cosmetics')}
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {shopSection === 'merch' ? (
+          <>
+            {/* Sub-Tabs for Merch */}
+            <View style={styles.tabTrack}>
           <TouchableOpacity
             style={[styles.tabBtn, activeTab === 'catalog' && styles.tabBtnActive]}
             onPress={() => setActiveTab('catalog')}
@@ -563,6 +644,292 @@ export default function PointsShopScreen() {
             )}
           </View>
         )}
+          </>
+        ) : (
+          /* Section 2: Personalizare Profil (Steam Style) */
+          <View>
+            <View style={styles.cosmeticIntroBanner}>
+              <Ionicons name="color-wand-outline" size={18} color={colors.primary} />
+              <Text style={styles.cosmeticIntroText}>
+                {t('merch.cosmetics.shop.subtitle')}
+              </Text>
+            </View>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.catRow}
+            >
+              {COSMETIC_TYPE_FILTERS.map((f) => {
+                const selected = selectedCosmeticType === f.key;
+                return (
+                  <TouchableOpacity
+                    key={f.key}
+                    style={[styles.catPill, selected && styles.catPillActive, { flexDirection: 'row', alignItems: 'center', gap: 5 }]}
+                    onPress={() => setSelectedCosmeticType(f.key)}
+                    activeOpacity={0.8}
+                  >
+                    <Ionicons
+                      name={f.icon}
+                      size={14}
+                      color={selected ? '#fff' : colors.textSecondary}
+                    />
+                    <Text style={[styles.catPillText, selected && styles.catPillTextActive]}>
+                      {t(`merch.cosmetics.types.${f.key}`)}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+
+            {filteredCosmetics.length === 0 ? (
+              <EmptyState
+                icon="color-palette-outline"
+                title={t('merch.cosmetics.shop.emptyTitle')}
+                subtitle={t('merch.cosmetics.shop.emptySub')}
+              />
+            ) : (
+              <View style={[styles.grid, { gap: layout.gridGap }]}>
+                {filteredCosmetics.map((cosItem) => {
+                  const rarity = getRarityMeta(cosItem.rarity);
+                  const cost = parseInt(cosItem.points_cost, 10) || 0;
+                  const affordable = availablePoints >= cost;
+                  const progressPct = cost > 0
+                    ? Math.min(100, Math.round((availablePoints / cost) * 100))
+                    : 100;
+                  const missingPts = Math.max(0, cost - availablePoints);
+                  const label = isEn ? cosItem.name_en || cosItem.name : cosItem.name;
+                  const previewHeight = Math.round(Math.min(142, Math.max(100, layout.cardWidth * 0.66)));
+                  const framePreviewSize = Math.round(Math.min(60, Math.max(42, previewHeight * 0.45)));
+                  const themePal = cosItem.type === 'profile_theme' ? resolveThemePalette(cosItem) : null;
+
+                  return (
+                    <TouchableOpacity
+                      key={cosItem.key}
+                      style={[
+                        styles.card,
+                        {
+                          width: layout.cardWidth,
+                          borderColor: cosItem.equipped
+                            ? '#10b981'
+                            : rarity.border,
+                        },
+                      ]}
+                      onPress={() => {
+                        Haptics.selectionAsync().catch(() => {});
+                        setActiveCosmetic(cosItem);
+                      }}
+                      activeOpacity={0.86}
+                    >
+                      <View style={[styles.rarityTopStripe, { backgroundColor: rarity.color }]} />
+
+                      <View style={[styles.cosmeticPreviewBox, { height: previewHeight }]}>
+                        {cosItem.type === 'profile_background' ? (
+                          <View style={[StyleSheet.absoluteFill, { backgroundColor: '#060913' }]}>
+                            <ProfileBackgroundLayer
+                              background={cosItem}
+                              width={layout.cardWidth}
+                              height={previewHeight}
+                              compact
+                              animated={false}
+                            />
+                          </View>
+                        ) : cosItem.type === 'avatar_frame' ? (
+                          <View
+                            style={{
+                              width: '100%',
+                              height: '100%',
+                              backgroundColor: '#070D1A',
+                              justifyContent: 'center',
+                              alignItems: 'center',
+                            }}
+                          >
+                            <FramedAvatar
+                              uri={user?.avatar_url}
+                              size={framePreviewSize}
+                              borderRadius={Math.round(framePreviewSize * 0.31)}
+                              frame={cosItem}
+                              showFrameBadge
+                              animated={false}
+                            />
+                          </View>
+                        ) : cosItem.type === 'profile_effect' ? (
+                          <View style={styles.effectPreviewStage}>
+                            <ProfileEffectOverlay
+                              effect={cosItem}
+                              width={layout.cardWidth}
+                              height={previewHeight}
+                              compact
+                              animated={false}
+                            />
+                          </View>
+                        ) : cosItem.type === 'profile_title' ? (
+                          <View style={styles.titlePreviewStage}>
+                            <ProfileTitlePill title={cosItem} size={layout.isCompact ? 'xs' : 'sm'} animated={false} />
+                          </View>
+                        ) : themePal ? (
+                          <View
+                            style={{
+                              width: '100%',
+                              height: '100%',
+                              backgroundColor: themePal.canvas || '#0F172A',
+                              padding: layout.isCompact ? 8 : 10,
+                              justifyContent: 'space-between',
+                            }}
+                          >
+                            {/* Mini Profile Mockup inside Theme Card */}
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 14 }}>
+                              <View
+                                style={{
+                                  width: layout.isCompact ? 20 : 24,
+                                  height: layout.isCompact ? 20 : 24,
+                                  borderRadius: 7,
+                                  backgroundColor: themePal.card || '#1E293B',
+                                  borderWidth: 1.5,
+                                  borderColor: themePal.primary,
+                                }}
+                              />
+                              <View style={{ flex: 1, gap: 4 }}>
+                                <View style={{ height: 6, width: '72%', borderRadius: 3, backgroundColor: themePal.nameColor }} />
+                                <View style={{ height: 4, width: '48%', borderRadius: 2, backgroundColor: themePal.muted, opacity: 0.7 }} />
+                              </View>
+                            </View>
+
+                            <View style={{ flexDirection: 'row', gap: 5 }}>
+                              <View style={{ flex: 1, height: layout.isCompact ? 18 : 22, borderRadius: 7, backgroundColor: themePal.primary }} />
+                              <View
+                                style={{
+                                  flex: 1,
+                                  height: layout.isCompact ? 18 : 22,
+                                  borderRadius: 7,
+                                  backgroundColor: themePal.card || '#1E293B',
+                                  borderWidth: 1,
+                                  borderColor: themePal.border,
+                                }}
+                              />
+                            </View>
+
+                            {/* 4-Color Swatch Strip */}
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                              {[themePal.canvas, themePal.card, themePal.primary, themePal.accent]
+                                .filter(Boolean)
+                                .slice(0, 4)
+                                .map((sw, idx) => (
+                                  <View
+                                    key={`${sw}-${idx}`}
+                                    style={{
+                                      flex: 1,
+                                      height: 8,
+                                      borderRadius: 4,
+                                      backgroundColor: sw,
+                                      borderWidth: 0.8,
+                                      borderColor: 'rgba(255,255,255,0.22)',
+                                    }}
+                                  />
+                                ))}
+                            </View>
+                          </View>
+                        ) : null}
+
+                        <View style={[styles.cardRarityPill, { backgroundColor: 'rgba(15,23,42,0.82)' }]}>
+                          <Text
+                            style={[styles.cardRarityText, { color: rarity.color }]}
+                            maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+                          >
+                            {t(rarity.labelKey)}
+                          </Text>
+                        </View>
+
+                        {cosItem.equipped ? (
+                          <View style={[styles.stateCornerPill, { backgroundColor: '#10b981' }]}>
+                            <Ionicons name="checkmark" size={11} color="#fff" />
+                          </View>
+                        ) : cosItem.owned ? (
+                          <View style={[styles.stateCornerPill, { backgroundColor: '#0284c7' }]}>
+                            <Ionicons name="checkmark-done" size={11} color="#fff" />
+                          </View>
+                        ) : null}
+                      </View>
+
+                      <View style={styles.cardBody}>
+                        <Text
+                          style={styles.cardTitle}
+                          numberOfLines={2}
+                          maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+                        >
+                          {label}
+                        </Text>
+
+                        <View style={styles.cardPriceRow}>
+                          <Text
+                            style={styles.cardPrice}
+                            numberOfLines={1}
+                            maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+                          >
+                            {cost} {t('merch.ptsUnit')}
+                          </Text>
+                          {cosItem.equipped ? (
+                            <View style={[styles.ownedMiniPill, { backgroundColor: 'rgba(16,185,129,0.16)' }]}>
+                              <Text
+                                style={[styles.ownedMiniText, { color: '#10b981' }]}
+                                numberOfLines={1}
+                                maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+                              >
+                                {t('merch.cosmetics.shop.equippedBadge')}
+                              </Text>
+                            </View>
+                          ) : cosItem.owned ? (
+                            <View style={[styles.ownedMiniPill, { backgroundColor: 'rgba(2,132,199,0.16)' }]}>
+                              <Text
+                                style={[styles.ownedMiniText, { color: '#0284c7' }]}
+                                numberOfLines={1}
+                                maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+                              >
+                                {t('merch.cosmetics.shop.ownedBadge')}
+                              </Text>
+                            </View>
+                          ) : null}
+                        </View>
+
+                        {!cosItem.owned && (
+                          <View style={styles.progressTrack}>
+                            <View
+                              style={[
+                                styles.progressFill,
+                                {
+                                  width: `${progressPct}%`,
+                                  backgroundColor: affordable ? '#10b981' : rarity.color,
+                                },
+                              ]}
+                            />
+                          </View>
+                        )}
+
+                        <Text
+                          style={
+                            cosItem.equipped || cosItem.owned || affordable
+                              ? styles.cardSubReady
+                              : styles.cardSubMissing
+                          }
+                          numberOfLines={1}
+                          maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+                        >
+                          {cosItem.equipped
+                            ? t('merch.cosmetics.shop.equippedBadge')
+                            : cosItem.owned
+                              ? t('merch.cosmetics.shop.equipBtn')
+                              : affordable
+                                ? t('merch.catalog.readyToRedeem')
+                                : t('merch.cosmetics.shop.needMorePts', { count: missingPts })}
+                        </Text>
+                      </View>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
+          </View>
+        )}
 
         <Text style={styles.disclaimerFooter}>
           {t('merch.wallet.disclaimer', { date: wallet?.start_date || '2026-09-01' })}
@@ -577,6 +944,15 @@ export default function PointsShopScreen() {
         onClose={() => setActiveItem(null)}
         onOrderSuccess={() => loadData(true)}
         onNavigateVerify={() => navigation.navigate('HomeTabs', { screen: 'StudentVerification' })}
+      />
+
+      {/* Cosmetic Live Preview & Unlock Modal */}
+      <CosmeticPreviewModal
+        visible={!!activeCosmetic}
+        item={activeCosmetic}
+        wallet={wallet}
+        onClose={() => setActiveCosmetic(null)}
+        onSuccess={() => loadData(true)}
       />
 
       {/* Info Modal */}
@@ -702,6 +1078,139 @@ const createStyles = (colors, isDark) =>
       width: StyleSheet.hairlineWidth,
       height: 24,
       backgroundColor: 'rgba(255,255,255,0.14)',
+    },
+    sectionSwitchTrack: {
+      flexDirection: 'row',
+      backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#E2E8F0',
+      borderRadius: 16,
+      padding: 4,
+      gap: 4,
+      marginBottom: 12,
+    },
+    sectionSwitchBtn: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      paddingHorizontal: 8,
+      paddingVertical: 10,
+      borderRadius: 12,
+    },
+    sectionSwitchBtnActive: {
+      backgroundColor: colors.primary,
+    },
+    sectionSwitchText: {
+      fontSize: 13.5,
+      fontWeight: '800',
+      color: colors.textSecondary,
+      flexShrink: 1,
+    },
+    sectionSwitchTextActive: {
+      color: '#fff',
+    },
+    cosmeticIntroBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 9,
+      backgroundColor: isDark ? 'rgba(56,189,248,0.12)' : '#e0f2fe',
+      borderRadius: 14,
+      padding: 11,
+      marginBottom: 12,
+    },
+    cosmeticIntroText: {
+      flex: 1,
+      fontSize: 12.5,
+      color: isDark ? '#bae6fd' : '#0369a1',
+      lineHeight: 17,
+      fontWeight: '600',
+    },
+    rarityTopStripe: {
+      height: 3,
+      width: '100%',
+    },
+    cosmeticPreviewBox: {
+      width: '100%',
+      backgroundColor: isDark ? '#0B1220' : '#0F172A',
+      justifyContent: 'center',
+      alignItems: 'center',
+      position: 'relative',
+      overflow: 'hidden',
+    },
+    effectPreviewStage: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor: '#060B18',
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: 10,
+    },
+    effectPreviewLabel: {
+      color: 'rgba(255,255,255,0.72)',
+      fontSize: 11.5,
+      fontWeight: '800',
+      textAlign: 'center',
+    },
+    titlePreviewStage: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor: '#0B1120',
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: 10,
+    },
+    themePreviewStage: {
+      ...StyleSheet.absoluteFillObject,
+      justifyContent: 'center',
+      alignItems: 'center',
+      gap: 10,
+    },
+    themeSwatchLg: {
+      width: 44,
+      height: 44,
+      borderRadius: 15,
+      borderWidth: 2,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    themeBarRow: {
+      flexDirection: 'row',
+      gap: 6,
+    },
+    themeBarDot: {
+      width: 14,
+      height: 6,
+      borderRadius: 3,
+    },
+    cardRarityPill: {
+      position: 'absolute',
+      top: 7,
+      left: 7,
+      paddingHorizontal: 7,
+      paddingVertical: 2.5,
+      borderRadius: 6,
+    },
+    cardRarityText: {
+      fontSize: 9.5,
+      fontWeight: '800',
+      textTransform: 'uppercase',
+    },
+    stateCornerPill: {
+      position: 'absolute',
+      top: 7,
+      right: 7,
+      width: 20,
+      height: 20,
+      borderRadius: 10,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    ownedMiniPill: {
+      paddingHorizontal: 6,
+      paddingVertical: 2,
+      borderRadius: 6,
+    },
+    ownedMiniText: {
+      fontSize: 9.5,
+      fontWeight: '800',
     },
     tabTrack: {
       flexDirection: 'row',

@@ -6,6 +6,7 @@ const argon2 = require('argon2');
 const { uploadAvatar, UPLOAD_DIRECTORY, validateImageMagicBytes, safeUnlink } = require('../../config/multer');
 const { getCurrentAcademicYear, parseYearParam, parsePeriodParams } = require('../../utils/academicYear');
 const { invalidateUserAuthCache } = require('../../utils/authCache');
+const { enrichUsersWithCosmetics, resolveShowcaseBadges } = require('../Cosmetics/cosmetics.service');
 
 const { 
   checkBadgesOnProfileView, 
@@ -112,7 +113,8 @@ module.exports = (pool, verifyToken) => {
       const periodFilter = parsePeriodParams(req.query.year ?? 'all', req.query.month);
       const userResult = await pool.query(
         `SELECT u.id, u.display_name, u.first_name, u.last_name, u.email, u.role, u.created_at, u.avatar_url, u.student_verification_status,
-                u.profile_background_key, pb.image_url AS profile_background_url, pb.name AS profile_background_name
+                u.profile_background_key, pb.image_url AS profile_background_url, pb.name AS profile_background_name,
+                u.avatar_frame_key, u.profile_title_key, u.profile_theme_key, u.profile_effect_key, u.pinned_badge_ids
          FROM users u
          LEFT JOIN profile_backgrounds pb ON pb.key = u.profile_background_key AND pb.is_active = true
          WHERE u.id = $1`,
@@ -123,9 +125,15 @@ module.exports = (pool, verifyToken) => {
         return res.status(404).json({ error: 'Utilizator negăsit.' });
       }
 
-      const metrics = await getUserPeriodMetrics(pool, req.user.userId, periodFilter);
+      const userRow = userResult.rows[0];
+      const [metrics, showcaseBadges] = await Promise.all([
+        getUserPeriodMetrics(pool, req.user.userId, periodFilter),
+        resolveShowcaseBadges(pool, req.user.userId, userRow.pinned_badge_ids),
+      ]);
+      await enrichUsersWithCosmetics(pool, userRow, { includeFullProfile: true });
       res.json({
-        ...userResult.rows[0],
+        ...userRow,
+        showcase_badges: showcaseBadges,
         ...metrics,
       });
     } catch (error) {
@@ -727,7 +735,8 @@ router.get('/:id/badges', verifyToken, async (req, res) => {
     try {
       const result = await pool.query(
         `SELECT u.id, u.display_name, u.first_name, u.last_name, u.avatar_url, u.role, u.created_at,
-                u.profile_background_key, pb.image_url AS profile_background_url, pb.name AS profile_background_name
+                u.profile_background_key, pb.image_url AS profile_background_url, pb.name AS profile_background_name,
+                u.avatar_frame_key, u.profile_title_key, u.profile_theme_key, u.profile_effect_key, u.pinned_badge_ids
          FROM users u
          LEFT JOIN profile_backgrounds pb ON pb.key = u.profile_background_key AND pb.is_active = true
          WHERE u.id = $1`,
@@ -736,13 +745,19 @@ router.get('/:id/badges', verifyToken, async (req, res) => {
 
       if (result.rows.length === 0) return res.status(404).json({ error: 'Utilizator negăsit.' });
 
-      const metrics = await getUserPeriodMetrics(pool, id, periodFilter);
+      const userRow = result.rows[0];
+      const [metrics, showcaseBadges] = await Promise.all([
+        getUserPeriodMetrics(pool, id, periodFilter),
+        resolveShowcaseBadges(pool, id, userRow.pinned_badge_ids),
+      ]);
+      await enrichUsersWithCosmetics(pool, userRow, { includeFullProfile: true });
 
       if (req.user.userId != req.params.id) { 
         checkBadgesOnProfileView(req.user.userId, pool);
       }
       res.json({
-        ...result.rows[0],
+        ...userRow,
+        showcase_badges: showcaseBadges,
         ...metrics,
       });
 

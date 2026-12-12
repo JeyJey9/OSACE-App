@@ -24,29 +24,40 @@ import { useTranslation } from '../../../i18n/LanguageContext';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import ScreenContainer from '../../../components/layout/ScreenContainer';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import FramedAvatar from '../../Cosmetics/components/FramedAvatar';
+import ProfileTitlePill from '../../Cosmetics/components/ProfileTitlePill';
 
 const CommentItem = React.memo(function CommentItem({ item, styles, colors, onProfilePress, onMenuPress, dateLocale, t }) {
   return (
     <View style={styles.commentContainer}>
       <TouchableOpacity onPress={() => onProfilePress(item.user_id)}>
-        {item.avatar_url ? (
-          <Image
-            source={{ uri: `${api.defaults.baseURL}${item.avatar_url}` }}
-            style={styles.commentAvatar}
-          />
-        ) : (
-          <View style={styles.commentAvatarPlaceholder}>
-            <Ionicons name="person" size={18} color={colors.textSecondary} />
-          </View>
-        )}
+        <FramedAvatar
+          uri={item.avatar_url}
+          size={36}
+          borderRadius={18}
+          frame={item.avatar_frame || item.avatar_frame_key}
+          showFrameBadge={false}
+          animated={false}
+          fallbackIcon="person"
+          fallbackIconSize={17}
+          fallbackColor={colors.textSecondary}
+          fallbackBg={colors.border + '40'}
+          innerBg={colors.card}
+        />
       </TouchableOpacity>
 
       <View style={styles.commentContentWrapper}>
         <View style={styles.commentHeader}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, marginRight: 8 }}>
-            <TouchableOpacity onPress={() => onProfilePress(item.user_id)} style={{ flexShrink: 1, marginRight: 6 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, flexWrap: 'wrap', gap: 5, marginRight: 8 }}>
+            <TouchableOpacity onPress={() => onProfilePress(item.user_id)} style={{ flexShrink: 1 }}>
               <Text style={styles.commentName} numberOfLines={1}>{item.display_name}</Text>
             </TouchableOpacity>
+            {(item.profile_title || item.profile_title_key) && (
+              <ProfileTitlePill
+                title={item.profile_title || item.profile_title_key}
+                size="xs"
+              />
+            )}
             <Text style={styles.commentTime} numberOfLines={1}>
               • {item.created_at ? formatDistanceToNow(new Date(String(item.created_at).replace(' ', 'T')), { addSuffix: true, locale: dateLocale }) : t('feed.comments.now')}
             </Text>
@@ -222,6 +233,21 @@ export default function CommentsScreen() {
     setMenuVisible(true);
   }, []);
 
+  const renderCommentItem = useCallback(
+    ({ item }) => (
+      <CommentItem
+        item={item}
+        styles={styles}
+        colors={colors}
+        onProfilePress={handleProfilePress}
+        onMenuPress={handleMenuPress}
+        dateLocale={dateLocale}
+        t={t}
+      />
+    ),
+    [styles, colors, handleProfilePress, handleMenuPress, dateLocale, t]
+  );
+
   if (loading) return <ScreenContainer loading={true} />;
 
   return (
@@ -231,18 +257,13 @@ export default function CommentsScreen() {
           ref={flatListRef}
           data={comments}
           showsVerticalScrollIndicator={false}
-          renderItem={({ item }) => (
-            <CommentItem
-              item={item}
-              styles={styles}
-              colors={colors}
-              onProfilePress={handleProfilePress}
-              onMenuPress={handleMenuPress}
-              dateLocale={dateLocale}
-              t={t}
-            />
-          )}
+          renderItem={renderCommentItem}
           keyExtractor={(item) => item.id.toString()}
+          windowSize={7}
+          initialNumToRender={12}
+          maxToRenderPerBatch={8}
+          updateCellsBatchingPeriod={50}
+          removeClippedSubviews={Platform.OS === 'android'}
           contentContainerStyle={styles.listContainer}
           ListEmptyComponent={
             <View style={styles.emptyContainer}>

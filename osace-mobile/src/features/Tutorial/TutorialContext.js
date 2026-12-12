@@ -289,29 +289,50 @@ export function TutorialProvider({ children }) {
 
   const currentStep = steps[stepIndex] || null;
 
+  const contextValue = useMemo(
+    () => ({
+      isActive,
+      isFirstRun,
+      stepIndex,
+      currentStep,
+      totalSteps: steps.length,
+      hasSeenTutorial,
+      start,
+      restart,
+      next,
+      back,
+      skip,
+      finish,
+      registerTarget,
+      measureTarget,
+      registerNavigation,
+      onDrawerStatusChange,
+      onTabChange,
+      navActions: navActionsRef.current,
+    }),
+    [
+      isActive,
+      isFirstRun,
+      stepIndex,
+      currentStep,
+      steps.length,
+      hasSeenTutorial,
+      start,
+      restart,
+      next,
+      back,
+      skip,
+      finish,
+      registerTarget,
+      measureTarget,
+      registerNavigation,
+      onDrawerStatusChange,
+      onTabChange,
+    ]
+  );
+
   return (
-    <TutorialContext.Provider
-      value={{
-        isActive,
-        isFirstRun,
-        stepIndex,
-        currentStep,
-        totalSteps: steps.length,
-        hasSeenTutorial,
-        start,
-        restart,
-        next,
-        back,
-        skip,
-        finish,
-        registerTarget,
-        measureTarget,
-        registerNavigation,
-        onDrawerStatusChange,
-        onTabChange,
-        navActions: navActionsRef.current,
-      }}
-    >
+    <TutorialContext.Provider value={contextValue}>
       {children}
     </TutorialContext.Provider>
   );

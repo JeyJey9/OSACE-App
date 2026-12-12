@@ -90,6 +90,11 @@ async function getUserWallet(db, userId, preloadedSettings = null) {
       FROM merch_orders
       WHERE user_id = $1
         AND status NOT IN ('cancelled', 'rejected')
+    ),
+    cosmetics_spent AS (
+      SELECT COALESCE(SUM(points_spent), 0)::int AS total_cosmetics_spent
+      FROM user_cosmetics
+      WHERE user_id = $1
     )
     SELECT
       ee.raw_hours AS eligible_event_hours,
@@ -97,8 +102,10 @@ async function getUserWallet(db, userId, preloadedSettings = null) {
       ec.contrib_hours AS eligible_contrib_hours,
       (ae.hours + ac.hours)::float AS all_time_hours,
       adj.total_adj AS adjustments_points,
-      sp.total_spent AS spent_points
-    FROM eligible_events ee, eligible_contrib ec, all_events ae, all_contrib ac, adjustments adj, spent sp
+      sp.total_spent AS merch_spent_points,
+      cs.total_cosmetics_spent AS cosmetics_spent_points,
+      (sp.total_spent + cs.total_cosmetics_spent)::int AS spent_points
+    FROM eligible_events ee, eligible_contrib ec, all_events ae, all_contrib ac, adjustments adj, spent sp, cosmetics_spent cs
   `;
 
   const res = await db.query(query, [userId, startTs]);
@@ -109,7 +116,9 @@ async function getUserWallet(db, userId, preloadedSettings = null) {
   const eligibleContribHours = parseFloat(row.eligible_contrib_hours) || 0;
   const allTimeHours = parseFloat(row.all_time_hours) || 0;
   const adjustmentsPoints = parseInt(row.adjustments_points, 10) || 0;
-  const spentPoints = parseInt(row.spent_points, 10) || 0;
+  const merchSpentPoints = parseInt(row.merch_spent_points, 10) || 0;
+  const cosmeticsSpentPoints = parseInt(row.cosmetics_spent_points, 10) || 0;
+  const spentPoints = parseInt(row.spent_points, 10) || (merchSpentPoints + cosmeticsSpentPoints);
 
   const earnedFromHours = Math.round(
     (weightedEventHours + eligibleContribHours) * settings.points_per_hour * settings.multiplier
@@ -123,6 +132,8 @@ async function getUserWallet(db, userId, preloadedSettings = null) {
     earned_from_hours: earnedFromHours,
     adjustments_points: adjustmentsPoints,
     spent_points: spentPoints,
+    merch_spent_points: merchSpentPoints,
+    cosmetics_spent_points: cosmeticsSpentPoints,
     eligible_hours: Number((eligibleEventHours + eligibleContribHours).toFixed(2)),
     all_time_hours: Number(allTimeHours.toFixed(2)),
     points_per_hour: settings.points_per_hour,

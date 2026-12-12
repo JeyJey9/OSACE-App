@@ -1,12 +1,12 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Text, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useThemeColor } from '../../constants/useThemeColor';
 
-export default function FormButton({ title, iconName, onPress, loading, variant = 'primary' }) {
+function FormButton({ title, iconName, onPress, loading, variant = 'primary' }) {
   const { colors, isDark } = useThemeColor();
   const STANDARD_BLUE = colors.primary;
-  const styles = createStyles(colors, isDark, STANDARD_BLUE);
+  const styles = useMemo(() => createStyles(colors, isDark, STANDARD_BLUE), [colors, isDark, STANDARD_BLUE]);
 
   const buttonStyle = [
     styles.button,
@@ -31,6 +31,8 @@ export default function FormButton({ title, iconName, onPress, loading, variant 
     </TouchableOpacity>
   );
 }
+
+export default React.memo(FormButton);
 
 const createStyles = (colors, isDark, STANDARD_BLUE) => StyleSheet.create({
   button: {

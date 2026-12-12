@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Text, StyleSheet, Animated } from 'react-native';
-import NetInfo from '@react-native-community/netinfo';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from '../i18n/LanguageContext';
+import { subscribeNetworkOnline, getNetworkOnline } from '../utils/networkState';
 
 export default function NetworkBanner() {
   const { t } = useTranslation();
@@ -30,9 +30,8 @@ export default function NetworkBanner() {
   };
 
   useEffect(() => {
-    const unsubscribe = NetInfo.addEventListener((state) => {
-      // Nu tratăm isInternetReachable === null (stare tranzitorie la pornire) ca offline
-      const offline = state.isConnected === false || state.isInternetReachable === false;
+    const handleOnlineChange = (online) => {
+      const offline = !online;
 
       setIsOffline((prev) => {
         if (prev && !offline) {
@@ -56,7 +55,10 @@ export default function NetworkBanner() {
         }
         return offline;
       });
-    });
+    };
+
+    handleOnlineChange(getNetworkOnline());
+    const unsubscribe = subscribeNetworkOnline(handleOnlineChange);
 
     return () => {
       unsubscribe();

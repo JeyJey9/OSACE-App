@@ -11,6 +11,7 @@ import {
   ScrollView,
   Linking,
   ActivityIndicator,
+  Platform,
 } from 'react-native';
 import { Video, ResizeMode } from 'expo-av';
 import Animated, {
@@ -74,7 +75,12 @@ function PostCard({ item, onPostUpdate, onPostDelete, currentUserRole, isVisible
   const [isExpanded, setIsExpanded] = useState(false);
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
   const [isMuted, setIsMuted] = useState(true);
-  const [status, setStatus] = useState({});
+  const [isBuffering, setIsBuffering] = useState(true);
+
+  const handlePlaybackStatusUpdate = useCallback((st) => {
+    const nextBuffering = !st?.isLoaded || Boolean(st?.isBuffering);
+    setIsBuffering((prev) => (prev === nextBuffering ? prev : nextBuffering));
+  }, []);
 
   useEffect(() => {
     setIsLiked(Boolean(item.is_liked_by_me));
@@ -149,12 +155,16 @@ function PostCard({ item, onPostUpdate, onPostDelete, currentUserRole, isVisible
     });
   }, [isLiked, item.id]);
 
-  // ─── Double-tap gesture ───────────────────────────────────────────────────
-  const doubleTap = Gesture.Tap()
-    .numberOfTaps(2)
-    .onEnd(() => {
-      runOnJS(triggerLike)();
-    });
+  // ─── Double-tap gesture (memoized so RNGH doesn't re-register native gesture on every render) ───
+  const doubleTap = useMemo(
+    () =>
+      Gesture.Tap()
+        .numberOfTaps(2)
+        .onEnd(() => {
+          runOnJS(triggerLike)();
+        }),
+    [triggerLike]
+  );
 
   // ─── Other handlers ───────────────────────────────────────────────────────
 
@@ -280,7 +290,19 @@ function PostCard({ item, onPostUpdate, onPostDelete, currentUserRole, isVisible
                 const isVideo = isVideoUrl(url);
                 const mediaUri = isVideo && url.includes('/media/') && !url.endsWith('.mp4') ? `${url}.mp4` : url;
 
-                const isBuffering = !status?.isLoaded || status?.isBuffering;
+                // Lazy-mount slides outside [current - 1, current + 1] to cut carousel RAM by up to 75%
+                if (Math.abs(index - currentImageIndex) > 1) {
+                  return (
+                    <View
+                      key={index}
+                      style={{
+                        width: cardWidth,
+                        height: cardWidth,
+                        backgroundColor: isVideo ? '#000' : colors.card,
+                      }}
+                    />
+                  );
+                }
 
                 return isVideo ? (
                   <View key={index} style={{ width: cardWidth, height: cardWidth, backgroundColor: '#000', overflow: 'hidden', justifyContent: 'center', alignItems: 'center' }}>
@@ -293,7 +315,7 @@ function PostCard({ item, onPostUpdate, onPostDelete, currentUserRole, isVisible
                       isLooping
                       isMuted={isMuted}
                       shouldPlay={isVisible && index === currentImageIndex}
-                      onPlaybackStatusUpdate={setStatus}
+                      onPlaybackStatusUpdate={handlePlaybackStatusUpdate}
                       onError={(err) => console.warn(`[PostCard #${item.id} Video Error] URI: ${mediaUri} ->`, err)}
                     />
 
@@ -315,18 +337,22 @@ function PostCard({ item, onPostUpdate, onPostDelete, currentUserRole, isVisible
                   </View>
                 ) : (
                   <View key={index} style={{ width: cardWidth, height: cardWidth, backgroundColor: colors.card, overflow: 'hidden', justifyContent: 'center', alignItems: 'center' }}>
-                    {/* Blurred backdrop matching photo colors */}
-                    <Image
-                      source={{ uri: url }}
-                      style={[StyleSheet.absoluteFillObject, { opacity: 0.45 }]}
-                      blurRadius={25}
-                      resizeMode="cover"
-                    />
+                    {/* Blurred backdrop rendered ONLY for the active slide to cut GPU blur & decode cost */}
+                    {index === currentImageIndex && (
+                      <Image
+                        source={{ uri: url }}
+                        style={[StyleSheet.absoluteFillObject, { opacity: 0.45 }]}
+                        blurRadius={12}
+                        resizeMode="cover"
+                        fadeDuration={Platform.OS === 'android' ? 0 : undefined}
+                      />
+                    )}
                     {/* Full uncropped photo */}
                     <Image
                       source={{ uri: url }}
                       style={{ width: '100%', height: '100%' }}
                       resizeMode="contain"
+                      fadeDuration={Platform.OS === 'android' ? 0 : undefined}
                       onError={(e) => console.warn(`[PostCard #${item.id} Image Error] URL: ${url} ->`, e.nativeEvent?.error)}
                     />
                   </View>

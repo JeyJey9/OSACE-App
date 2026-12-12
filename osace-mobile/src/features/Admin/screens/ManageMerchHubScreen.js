@@ -30,6 +30,9 @@ import KeyboardAwareView, { KeyboardAwareScrollView } from '../../../components/
 import AdminHubTabBar from '../components/AdminHubTabBar';
 import MerchItemFormModal from '../components/MerchItemFormModal';
 import MerchItemModal from '../../Merch/components/MerchItemModal';
+import ProfileBackgroundLayer from '../../Cosmetics/components/ProfileBackgroundLayer';
+import FramedAvatar from '../../Cosmetics/components/FramedAvatar';
+import { getRarityMeta, resolveThemePalette } from '../../Cosmetics/cosmeticPresets';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import { useTranslation } from '../../../i18n/LanguageContext';
 import { useAppConfig } from '../../Config/AppConfigContext';
@@ -87,12 +90,24 @@ export default function ManageMerchHubScreen() {
   const [loadingBatchId, setLoadingBatchId] = useState(null);
 
   // Catalog state
+  const [catalogMode, setCatalogMode] = useState('merch'); // 'merch' | 'cosmetics'
   const [catalogItems, setCatalogItems] = useState([]);
   const [showArchived, setShowArchived] = useState(false);
   const [badgesList, setBadgesList] = useState([]);
   const [formModalVisible, setFormModalVisible] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
   const [previewItem, setPreviewItem] = useState(null);
+
+  // Cosmetics admin state
+  const [cosmeticsList, setCosmeticsList] = useState([]);
+  const [editingCosmetic, setEditingCosmetic] = useState(null);
+  const [cosmCostInput, setCosmCostInput] = useState('');
+  const [cosmRarityInput, setCosmRarityInput] = useState('common');
+  const [cosmActiveInput, setCosmActiveInput] = useState(true);
+  const [savingCosmetic, setSavingCosmetic] = useState(false);
+  const [grantCosmeticTarget, setGrantCosmeticTarget] = useState(null);
+  const [grantSearch, setGrantSearch] = useState('');
+  const [grantingCosmetic, setGrantingCosmetic] = useState(false);
 
   // Settings & Adjustments state
   const [shopEnabled, setShopEnabled] = useState(false);
@@ -127,11 +142,12 @@ export default function ManageMerchHubScreen() {
     async (isPull = false) => {
       if (!isPull) setLoading(true);
       try {
-        const [ordersRes, batchesRes, itemsRes, settingsRes, badgesRes, adjRes, usersRes] =
+        const [ordersRes, batchesRes, itemsRes, cosmeticsRes, settingsRes, badgesRes, adjRes, usersRes] =
           await Promise.all([
             api.get('/api/merch/admin/orders?status=pending&unassigned=1'),
             api.get('/api/merch/admin/batches'),
             api.get(`/api/merch/admin/items?include_archived=${showArchived ? '1' : '0'}`),
+            api.get('/api/cosmetics/admin/all').catch(() => ({ data: [] })),
             api.get('/api/merch/admin/settings'),
             api.get('/api/merch/admin/badges-list').catch(() => ({ data: [] })),
             api.get('/api/merch/admin/adjustments').catch(() => ({ data: [] })),
@@ -148,6 +164,7 @@ export default function ManageMerchHubScreen() {
 
         setBatches(Array.isArray(batchesRes.data) ? batchesRes.data : []);
         setCatalogItems(Array.isArray(itemsRes.data) ? itemsRes.data : []);
+        setCosmeticsList(Array.isArray(cosmeticsRes.data) ? cosmeticsRes.data : []);
         setBadgesList(Array.isArray(badgesRes.data) ? badgesRes.data : []);
         setAdjustments(Array.isArray(adjRes.data) ? adjRes.data : []);
         setUsersList(Array.isArray(usersRes.data) ? usersRes.data : []);
@@ -345,6 +362,82 @@ export default function ManageMerchHubScreen() {
       Alert.alert(t('common.error'), err.response?.data?.error || err.message);
     }
   };
+
+  const openEditCosmetic = (cosm) => {
+    setEditingCosmetic(cosm);
+    setCosmCostInput(String(cosm.points_cost ?? 0));
+    setCosmRarityInput(cosm.rarity || 'common');
+    setCosmActiveInput(cosm.is_active !== false);
+  };
+
+  const handleSaveCosmetic = async () => {
+    if (!editingCosmetic) return;
+    setSavingCosmetic(true);
+    try {
+      await api.put(`/api/cosmetics/admin/items/${encodeURIComponent(editingCosmetic.key)}`, {
+        points_cost: parseInt(cosmCostInput, 10) || 0,
+        rarity: cosmRarityInput,
+        is_active: cosmActiveInput,
+      });
+      Toast.show({
+        type: 'success',
+        text1: t('common.saved'),
+        text2: t('merch.cosmetics.admin.savedToast'),
+      });
+      setEditingCosmetic(null);
+      loadAllData(true);
+    } catch (err) {
+      Alert.alert(t('common.error'), err.response?.data?.error || err.message);
+    } finally {
+      setSavingCosmetic(false);
+    }
+  };
+
+  const handleToggleCosmeticActive = async (cosm) => {
+    try {
+      await api.put(`/api/cosmetics/admin/items/${encodeURIComponent(cosm.key)}`, {
+        is_active: !cosm.is_active,
+      });
+      loadAllData(true);
+    } catch (err) {
+      Alert.alert(t('common.error'), err.response?.data?.error || err.message);
+    }
+  };
+
+  const handleGrantCosmeticToUser = async (targetUser) => {
+    if (!grantCosmeticTarget || !targetUser) return;
+    setGrantingCosmetic(true);
+    try {
+      await api.post('/api/cosmetics/admin/grant', {
+        user_id: targetUser.id,
+        cosmetic_key: grantCosmeticTarget.key,
+      });
+      Toast.show({
+        type: 'success',
+        text1: t('common.saved'),
+        text2: t('merch.cosmetics.admin.grantSuccess'),
+      });
+      setGrantCosmeticTarget(null);
+      setGrantSearch('');
+      loadAllData(true);
+    } catch (err) {
+      Alert.alert(t('common.error'), err.response?.data?.error || err.message);
+    } finally {
+      setGrantingCosmetic(false);
+    }
+  };
+
+  const filteredGrantUsers = useMemo(() => {
+    const q = grantSearch.trim().toLowerCase();
+    if (!q) return usersList.slice(0, 8);
+    return usersList
+      .filter((u) =>
+        `${u.display_name || ''} ${u.first_name || ''} ${u.last_name || ''} ${u.email || ''}`
+          .toLowerCase()
+          .includes(q)
+      )
+      .slice(0, 12);
+  }, [usersList, grantSearch]);
 
   const handleToggleItemActive = async (item) => {
     try {
@@ -791,9 +884,30 @@ export default function ManageMerchHubScreen() {
             </>
           )}
 
-          {/* TAB 3: CATALOG PRODUSE */}
+          {/* TAB 3: CATALOG PRODUSE & COSMETICE */}
           {activeTab === 'catalog' && (
             <>
+              <View style={styles.catalogSubTrack}>
+                <TouchableOpacity
+                  style={[styles.catalogSubBtn, catalogMode === 'merch' && styles.catalogSubBtnActive]}
+                  onPress={() => setCatalogMode('merch')}
+                >
+                  <Text style={[styles.catalogSubText, catalogMode === 'merch' && styles.catalogSubTextActive]}>
+                    {t('merch.cosmetics.admin.subTabMerch')} ({catalogItems.length})
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.catalogSubBtn, catalogMode === 'cosmetics' && styles.catalogSubBtnActive]}
+                  onPress={() => setCatalogMode('cosmetics')}
+                >
+                  <Text style={[styles.catalogSubText, catalogMode === 'cosmetics' && styles.catalogSubTextActive]}>
+                    {t('merch.cosmetics.admin.subTabCosmetics')} ({cosmeticsList.length})
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {catalogMode === 'merch' ? (
+                <>
               <View style={styles.catalogToolbar}>
                 <TouchableOpacity
                   style={styles.addItemBtn}
@@ -951,6 +1065,103 @@ export default function ManageMerchHubScreen() {
                     </View>
                   );
                 })
+              )}
+                </>
+              ) : (
+                /* Cosmetice Profil Admin List */
+                <>
+                  {cosmeticsList.map((cosm) => {
+                    const rarity = getRarityMeta(cosm.rarity);
+                    const themePal = cosm.type === 'profile_theme' ? resolveThemePalette(cosm) : null;
+                    return (
+                      <View key={cosm.key} style={styles.catalogCard}>
+                        <View style={styles.catalogTop}>
+                          {cosm.type === 'profile_background' ? (
+                            <View style={[styles.catalogThumb, { overflow: 'hidden', backgroundColor: '#060913' }]}>
+                              <ProfileBackgroundLayer background={cosm} compact animated={false} />
+                            </View>
+                          ) : cosm.type === 'avatar_frame' ? (
+                            <View style={[styles.catalogThumbPlaceholder, { borderWidth: 1, borderColor: rarity.border }]}>
+                              <FramedAvatar size={34} borderRadius={11} frame={cosm} animated={false} />
+                            </View>
+                          ) : cosm.type === 'profile_theme' && themePal ? (
+                            <View
+                              style={[
+                                styles.catalogThumbPlaceholder,
+                                {
+                                  backgroundColor: themePal.canvas || '#0F172A',
+                                  borderWidth: 1.5,
+                                  borderColor: themePal.border,
+                                  flexDirection: 'row',
+                                  flexWrap: 'wrap',
+                                  padding: 6,
+                                  gap: 3,
+                                },
+                              ]}
+                            >
+                              {[themePal.primary, themePal.secondary, themePal.card || '#1E293B', themePal.accent].map((sw, i) => (
+                                <View key={i} style={{ width: 15, height: 15, borderRadius: 4, backgroundColor: sw }} />
+                              ))}
+                            </View>
+                          ) : (
+                            <View style={[styles.catalogThumbPlaceholder, { borderWidth: 1, borderColor: rarity.border }]}>
+                              <Ionicons
+                                name={cosm.type === 'profile_title' ? 'pricetag-outline' : 'color-palette-outline'}
+                                size={22}
+                                color={rarity.color}
+                              />
+                            </View>
+                          )}
+                          <View style={{ flex: 1, minWidth: 0 }}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              <Text style={styles.catalogTitle} numberOfLines={1}>
+                                {cosm.name}
+                              </Text>
+                              <View style={[styles.stateBadge, { backgroundColor: rarity.bg }]}>
+                                <Text style={[styles.stateBadgeText, { color: rarity.color }]}>
+                                  {t(rarity.labelKey)}
+                                </Text>
+                              </View>
+                            </View>
+                            <Text style={styles.catalogMeta}>
+                              {t(`merch.cosmetics.types.${cosm.type}`)} • {cosm.points_cost} {t('merch.ptsUnit')} •{' '}
+                              {t('merch.cosmetics.admin.unlockCount', { count: cosm.unlock_count || 0 })}
+                            </Text>
+                          </View>
+
+                          <Switch
+                            value={cosm.is_active !== false}
+                            onValueChange={() => handleToggleCosmeticActive(cosm)}
+                            trackColor={{ true: colors.primary }}
+                          />
+                        </View>
+
+                        <View style={styles.catalogActionRow}>
+                          <TouchableOpacity
+                            style={styles.catActBtn}
+                            onPress={() => openEditCosmetic(cosm)}
+                          >
+                            <Ionicons name="create-outline" size={14} color={colors.textPrimary} />
+                            <Text style={styles.catActText}>{t('merch.admin.catalog.editBtn')}</Text>
+                          </TouchableOpacity>
+
+                          <TouchableOpacity
+                            style={styles.catActBtn}
+                            onPress={() => {
+                              setGrantCosmeticTarget(cosm);
+                              setGrantSearch('');
+                            }}
+                          >
+                            <Ionicons name="gift-outline" size={14} color={colors.primary} />
+                            <Text style={[styles.catActText, { color: colors.primary }]}>
+                              {t('merch.cosmetics.admin.grantBtn')}
+                            </Text>
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    );
+                  })}
+                </>
               )}
             </>
           )}
@@ -1242,6 +1453,132 @@ export default function ManageMerchHubScreen() {
         previewMode={true}
         onClose={() => setPreviewItem(null)}
       />
+
+      {/* Quick Edit Cosmetic Modal */}
+      <Modal
+        visible={!!editingCosmetic}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setEditingCosmetic(null)}
+      >
+        <View style={styles.modalOverlay}>
+          <KeyboardAwareView isModal style={{ flex: 1, justifyContent: 'center', padding: 20 }}>
+            <View style={styles.dialogCard}>
+              <Text style={styles.dialogTitle}>
+                {t('merch.cosmetics.admin.editTitle')}: {editingCosmetic?.name}
+              </Text>
+
+              <Text style={styles.fieldLabel}>{t('merch.cosmetics.admin.costLabel')}</Text>
+              <TextInput
+                style={styles.input}
+                value={cosmCostInput}
+                onChangeText={setCosmCostInput}
+                keyboardType="number-pad"
+              />
+
+              <Text style={styles.fieldLabel}>{t('merch.cosmetics.admin.rarityLabel')}</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
+                {['common', 'rare', 'epic', 'legendary'].map((r) => {
+                  const rm = getRarityMeta(r);
+                  const active = cosmRarityInput === r;
+                  return (
+                    <TouchableOpacity
+                      key={r}
+                      onPress={() => setCosmRarityInput(r)}
+                      style={[
+                        styles.catActBtn,
+                        { borderWidth: 1, borderColor: active ? rm.color : 'transparent' },
+                        active && { backgroundColor: rm.bg },
+                      ]}
+                    >
+                      <Text style={[styles.catActText, active && { color: rm.color }]}>
+                        {t(rm.labelKey)}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+                <Text style={styles.fieldLabel}>{t('merch.cosmetics.admin.activeLabel')}</Text>
+                <Switch
+                  value={cosmActiveInput}
+                  onValueChange={setCosmActiveInput}
+                  trackColor={{ true: colors.primary }}
+                />
+              </View>
+
+              <View style={styles.dialogActions}>
+                <TouchableOpacity
+                  style={styles.dialogCancelBtn}
+                  onPress={() => setEditingCosmetic(null)}
+                >
+                  <Text style={styles.dialogCancelText}>{t('common.cancel')}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.dialogConfirmBtn}
+                  onPress={handleSaveCosmetic}
+                  disabled={savingCosmetic}
+                >
+                  {savingCosmetic ? (
+                    <ActivityIndicator color="#fff" />
+                  ) : (
+                    <Text style={styles.dialogConfirmText}>{t('merch.cosmetics.admin.saveBtn')}</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </View>
+          </KeyboardAwareView>
+        </View>
+      </Modal>
+
+      {/* Gift Cosmetic Modal */}
+      <Modal
+        visible={!!grantCosmeticTarget}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setGrantCosmeticTarget(null)}
+      >
+        <View style={styles.modalOverlay}>
+          <KeyboardAwareView isModal style={{ flex: 1, justifyContent: 'center', padding: 20 }}>
+            <View style={[styles.dialogCard, { maxHeight: '78%' }]}>
+              <Text style={styles.dialogTitle}>
+                {t('merch.cosmetics.admin.grantTitle')}: {grantCosmeticTarget?.name}
+              </Text>
+              <TextInput
+                style={styles.input}
+                value={grantSearch}
+                onChangeText={setGrantSearch}
+                placeholder={t('merch.cosmetics.admin.grantSearchPlaceholder')}
+                placeholderTextColor={colors.textSecondary}
+              />
+              <ScrollView style={{ maxHeight: 260 }} showsVerticalScrollIndicator={false}>
+                {filteredGrantUsers.map((u) => (
+                  <TouchableOpacity
+                    key={u.id}
+                    style={styles.userResultRow}
+                    disabled={grantingCosmetic}
+                    onPress={() => handleGrantCosmeticToUser(u)}
+                  >
+                    <Text style={styles.userResultName}>
+                      {u.first_name} {u.last_name} (@{u.display_name})
+                    </Text>
+                    <Text style={styles.userResultEmail}>{u.email}</Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+              <View style={[styles.dialogActions, { marginTop: 12 }]}>
+                <TouchableOpacity
+                  style={styles.dialogCancelBtn}
+                  onPress={() => setGrantCosmeticTarget(null)}
+                >
+                  <Text style={styles.dialogCancelText}>{t('common.cancel')}</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </KeyboardAwareView>
+        </View>
+      </Modal>
     </ScreenContainer>
   );
 }
@@ -1394,6 +1731,25 @@ const createStyles = (colors, isDark) =>
       justifyContent: 'center',
       alignItems: 'center',
     },
+    catalogSubTrack: {
+      flexDirection: 'row',
+      backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#E2E8F0',
+      borderRadius: 12,
+      padding: 3,
+      gap: 4,
+      marginBottom: 12,
+    },
+    catalogSubBtn: {
+      flex: 1,
+      paddingVertical: 8,
+      borderRadius: 9,
+      alignItems: 'center',
+    },
+    catalogSubBtnActive: {
+      backgroundColor: colors.card,
+    },
+    catalogSubText: { fontSize: 12.5, fontWeight: '700', color: colors.textSecondary },
+    catalogSubTextActive: { color: colors.primary, fontWeight: '800' },
     catalogToolbar: {
       flexDirection: 'row',
       alignItems: 'center',

@@ -245,7 +245,8 @@ function HistoryTab(props) {
 // Funcția e necesară pentru a diferi swipeEnabled per-route, dar o memoizăm
 function buildScreenOptions({ route }) {
   return {
-    lazy: false,
+    lazy: true,
+    lazyPreloadDistance: 1,
     swipeEnabled: Platform.OS === 'android' || route.name !== 'Noutăți',
     animationEnabled: true,
   };

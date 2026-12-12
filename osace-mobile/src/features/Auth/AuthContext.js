@@ -1,4 +1,4 @@
-import React, { createContext, useState, useContext, useEffect, useRef, useCallback } from 'react';
+import React, { createContext, useState, useContext, useEffect, useRef, useCallback, useMemo } from 'react';
 import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import api, { setupAxiosInterceptors } from '../../services/api';
@@ -144,10 +144,19 @@ export const AuthProvider = ({ children }) => {
 
   // --- Actualizare locală a datelor utilizatorului ---
   const updateUser = useCallback((newUserData) => {
+    if (!newUserData || typeof newUserData !== 'object') return;
     setUser((currentUser) => {
       if (!currentUser) return null;
       const updatedUser = { ...currentUser, ...newUserData };
-      AsyncStorage.setItem(CACHED_USER_KEY, JSON.stringify(updatedUser)).catch(() => {});
+      try {
+        const nextJson = JSON.stringify(updatedUser);
+        if (nextJson === JSON.stringify(currentUser)) {
+          return currentUser;
+        }
+        AsyncStorage.setItem(CACHED_USER_KEY, nextJson).catch(() => {});
+      } catch {
+        AsyncStorage.setItem(CACHED_USER_KEY, JSON.stringify(updatedUser)).catch(() => {});
+      }
       return updatedUser;
     });
   }, []);
@@ -156,10 +165,21 @@ export const AuthProvider = ({ children }) => {
   const reloadUser = useCallback(async () => {
     try {
       const response = await api.get('/api/profile/me');
-      setUser(response.data);
+      const nextData = response.data;
       lastSyncRef.current = Date.now();
-      AsyncStorage.setItem(CACHED_USER_KEY, JSON.stringify(response.data)).catch(() => {});
-      return response.data;
+      setUser((currentUser) => {
+        try {
+          const nextJson = JSON.stringify(nextData);
+          if (currentUser && nextJson === JSON.stringify(currentUser)) {
+            return currentUser;
+          }
+          AsyncStorage.setItem(CACHED_USER_KEY, nextJson).catch(() => {});
+        } catch {
+          AsyncStorage.setItem(CACHED_USER_KEY, JSON.stringify(nextData)).catch(() => {});
+        }
+        return nextData;
+      });
+      return nextData;
     } catch (error) {
       console.error('Eroare la reîncărcarea utilizatorului:', error);
       return null;
@@ -183,8 +203,13 @@ export const AuthProvider = ({ children }) => {
     };
   }, [reloadUser]);
 
+  const authValue = useMemo(
+    () => ({ user, loading, login, logout, updateUser, reloadUser, updateToken }),
+    [user, loading, login, logout, updateUser, reloadUser, updateToken]
+  );
+
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, updateUser, reloadUser, updateToken }}>
+    <AuthContext.Provider value={authValue}>
       {children}
     </AuthContext.Provider>
   );

@@ -1,23 +1,32 @@
-import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import React, { useState, useMemo } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import { useTranslation } from '../../../i18n/LanguageContext';
 
-export default function ContributionList({ contributions }) {
+const INITIAL_VISIBLE = 8;
+
+function ContributionList({ contributions }) {
   const { colors, isDark } = useThemeColor();
-  const { t, intlLocale } = useTranslation();
-  const styles = createStyles(colors, isDark);
+  const { t, intlLocale, language } = useTranslation();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+  const [expanded, setExpanded] = useState(false);
+  const isEn = language === 'en';
 
   if (!contributions || contributions.length === 0) {
     return null;
   }
 
+  const visibleItems = expanded || contributions.length <= INITIAL_VISIBLE
+    ? contributions
+    : contributions.slice(0, INITIAL_VISIBLE);
+  const hasMore = contributions.length > INITIAL_VISIBLE;
+
   return (
     <View style={styles.container}>
       <Text style={styles.sectionTitle}>{t('profile.contributions.sectionTitle')}</Text>
       
-      {contributions.map((item, index) => (
+      {visibleItems.map((item, index) => (
         <View key={item.id} style={styles.card}>
           <View style={styles.timelineLine} />
           
@@ -44,11 +53,54 @@ export default function ContributionList({ contributions }) {
           </View>
         </View>
       ))}
+
+      {hasMore && (
+        <TouchableOpacity
+          style={styles.expandBtn}
+          onPress={() => setExpanded((prev) => !prev)}
+          activeOpacity={0.8}
+        >
+          <Text style={styles.expandBtnText}>
+            {expanded
+              ? isEn
+                ? 'Show fewer'
+                : 'Arată mai puține'
+              : isEn
+                ? `Show all ${contributions.length}`
+                : `Arată toate cele ${contributions.length}`}
+          </Text>
+          <Ionicons
+            name={expanded ? 'chevron-up' : 'chevron-down'}
+            size={16}
+            color={colors.primary}
+          />
+        </TouchableOpacity>
+      )}
     </View>
   );
 }
 
+export default React.memo(ContributionList);
+
 const createStyles = (colors, isDark) => StyleSheet.create({
+  expandBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 11,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(21,102,185,0.08)',
+    borderWidth: 1,
+    borderColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(21,102,185,0.18)',
+    marginTop: 4,
+  },
+  expandBtnText: {
+    color: colors.primary,
+    fontSize: 13,
+    fontWeight: '700',
+  },
   container: {
     paddingHorizontal: 16,
     paddingBottom: 24,

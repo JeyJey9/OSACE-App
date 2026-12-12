@@ -8,12 +8,14 @@ import {
   RefreshControl,
   TouchableOpacity,
   ScrollView,
-  TextInput
+  TextInput,
+  Platform,
 } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../../features/Auth/AuthContext';
 import api from '../../../services/api';
+import screenCache from '../../../services/screenCache';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import LeaderboardSkeleton from '../components/LeaderboardSkeleton';
 
@@ -27,6 +29,8 @@ import {
 } from '../../../constants/periodFilters';
 import { useTranslation } from '../../../i18n/LanguageContext';
 import { MAX_UI_FONT_SCALE } from '../../../utils/responsive';
+import FramedAvatar from '../../Cosmetics/components/FramedAvatar';
+import ProfileTitlePill from '../../Cosmetics/components/ProfileTitlePill';
 
 const RANK_COLORS = {
   1: '#FFD700', // Gold
@@ -75,11 +79,15 @@ export default function LeaderboardScreen() {
   const { user, reloadUser } = useAuth();
   const monthOptions = useMemo(() => getAcademicMonthOptions(t), [t]);
 
-  const fetchLeaderboard = async (yearParam, monthParam) => {
+  const fetchLeaderboard = async (yearParam, monthParam, { silent = false } = {}) => {
+    const cacheKey = `leaderboard_${yearParam}_${monthParam}`;
+    if (!silent) setLoading(true);
     try {
       const query = buildPeriodQuery(yearParam, monthParam);
       const response = await api.get(`/api/leaderboard${query}`);
-      setLeaderboardData(response.data);
+      const nextData = Array.isArray(response.data) ? response.data : [];
+      screenCache.set(cacheKey, nextData);
+      setLeaderboardData(nextData);
     } catch (error) {
       console.error("Eroare la preluarea clasamentului:", error);
     } finally {
@@ -109,17 +117,23 @@ export default function LeaderboardScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      setLoading(true);
+      const cacheKey = `leaderboard_${selectedYear}_${selectedMonth}`;
+      const cached = screenCache.get(cacheKey);
+      if (cached) {
+        setLeaderboardData(cached);
+        setLoading(false);
+      }
       fetchAvailableYears();
-      fetchLeaderboard(selectedYear, selectedMonth);
+      fetchLeaderboard(selectedYear, selectedMonth, { silent: Boolean(cached) });
       fetchSpotlights(selectedYear);
     }, [selectedYear, selectedMonth])
   );
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
+    screenCache.invalidate(`leaderboard_${selectedYear}_${selectedMonth}`);
     await Promise.all([
-      fetchLeaderboard(selectedYear, selectedMonth),
+      fetchLeaderboard(selectedYear, selectedMonth, { silent: true }),
       fetchSpotlights(selectedYear),
       fetchAvailableYears(),
       reloadUser()
@@ -211,16 +225,21 @@ export default function LeaderboardScreen() {
           style={styles.podiumIcon}
         />
         <TouchableOpacity onPress={() => openPublicProfile(podiumUser.id)}>
-          {podiumUser.avatar_url ? (
-            <Image
-              source={{ uri: `${api.defaults.baseURL}${podiumUser.avatar_url}` }}
-              style={[styles.podiumAvatar, { borderColor: rankColor }]}
-            />
-          ) : (
-            <View style={[styles.podiumAvatar, styles.avatarPlaceholder, { borderColor: rankColor }]}>
-              <Ionicons name="person" size={30} color={colors.textSecondary} />
-            </View>
-          )}
+          <FramedAvatar
+            uri={podiumUser.avatar_url}
+            size={72}
+            borderRadius={36}
+            frame={podiumUser.avatar_frame || podiumUser.avatar_frame_key}
+            animated={rank === 1}
+            fallbackIcon="person"
+            fallbackIconSize={28}
+            fallbackColor={colors.textSecondary}
+            fallbackBg={isDark ? colors.background : '#eee'}
+            fallbackBorderColor={rankColor}
+            avatarBorderWidth={3}
+            avatarBorderColor={rankColor}
+            innerBg={colors.card}
+          />
         </TouchableOpacity>
         {isMe && (
           <View style={[styles.youBadgePodium, { backgroundColor: colors.primary }]}>
@@ -238,6 +257,13 @@ export default function LeaderboardScreen() {
             {podiumUser.display_name}
           </Text>
         </TouchableOpacity>
+        {(podiumUser.profile_title || podiumUser.profile_title_key) && (
+          <ProfileTitlePill
+            title={podiumUser.profile_title || podiumUser.profile_title_key}
+            size="xs"
+            style={{ marginTop: 4 }}
+          />
+        )}
         {(podiumUser.year_champion_label || singleMonthLabel) && (
           <View style={styles.podiumChampRow}>
             {!!podiumUser.year_champion_label && (
@@ -300,16 +326,23 @@ export default function LeaderboardScreen() {
         <Text style={[styles.rank, isMe && { color: colors.primary, fontWeight: '900' }]} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
           #{item._rank}
         </Text>
-        {item.avatar_url ? (
-          <Image
-            source={{ uri: `${api.defaults.baseURL}${item.avatar_url}` }}
-            style={[styles.avatar, isMe && { borderColor: colors.primary, borderWidth: 2 }]}
-          />
-        ) : (
-          <View style={[styles.avatar, styles.avatarPlaceholder, isMe && { borderColor: colors.primary, borderWidth: 2 }]}>
-            <Ionicons name="person" size={20} color={colors.textSecondary} />
-          </View>
-        )}
+        <FramedAvatar
+          uri={item.avatar_url}
+          size={40}
+          borderRadius={20}
+          frame={item.avatar_frame || item.avatar_frame_key}
+          showFrameBadge={false}
+          animated={false}
+          fallbackIcon="person"
+          fallbackIconSize={20}
+          fallbackColor={colors.textSecondary}
+          fallbackBg={isDark ? colors.background : '#eee'}
+          fallbackBorderColor={isMe ? colors.primary : colors.border}
+          avatarBorderWidth={isMe ? 2 : 0}
+          avatarBorderColor={isMe ? colors.primary : 'transparent'}
+          innerBg={colors.card}
+          style={{ marginHorizontal: 10 }}
+        />
         <View style={{ flex: 1, minWidth: 0, marginRight: 10 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
             <Text
@@ -319,6 +352,12 @@ export default function LeaderboardScreen() {
             >
               {item.display_name}
             </Text>
+            {(item.profile_title || item.profile_title_key) && (
+              <ProfileTitlePill
+                title={item.profile_title || item.profile_title_key}
+                size="xs"
+              />
+            )}
             {!!item.year_champion_label && (
               <View style={[styles.rowChampPill, { backgroundColor: 'rgba(142, 68, 173, 0.16)' }]}>
                 <Text style={[styles.rowChampText, { color: '#9b59b6' }]} numberOfLines={1} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
@@ -357,6 +396,11 @@ export default function LeaderboardScreen() {
           data={displayedList}
           renderItem={renderListItem}
           keyExtractor={(item) => item.id.toString()}
+          windowSize={7}
+          initialNumToRender={10}
+          maxToRenderPerBatch={8}
+          updateCellsBatchingPeriod={50}
+          removeClippedSubviews={Platform.OS === 'android'}
           contentContainerStyle={[
             styles.list,
             !isInTop3 && myRankInfo && { paddingBottom: 100 }
@@ -466,12 +510,18 @@ export default function LeaderboardScreen() {
                       onPress={() => openPublicProfile(prevMonthWinner.id)}
                     >
                       <Ionicons name="trophy" size={16} color="#f59e0b" style={{ marginRight: 8 }} />
-                      {prevMonthWinner.avatar_url ? (
-                        <Image
-                          source={{ uri: `${api.defaults.baseURL}${prevMonthWinner.avatar_url}` }}
-                          style={styles.spotlightAvatar}
-                        />
-                      ) : null}
+                      <FramedAvatar
+                        uri={prevMonthWinner.avatar_url}
+                        size={24}
+                        borderRadius={12}
+                        frame={prevMonthWinner.avatar_frame || prevMonthWinner.avatar_frame_key}
+                        showFrameBadge={false}
+                        animated={false}
+                        fallbackIcon="person"
+                        fallbackIconSize={12}
+                        innerBg={colors.card}
+                        style={{ marginRight: 8 }}
+                      />
                       <Text style={styles.spotlightText} numberOfLines={1} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
                         <Text style={styles.spotlightLabel}>{t('leaderboard.volunteerOfMonth', { label: spotlights.previousMonth.label })}</Text>
                         <Text style={styles.spotlightWinner}>{prevMonthWinner.display_name}</Text>
@@ -488,12 +538,18 @@ export default function LeaderboardScreen() {
                       onPress={() => openPublicProfile(yearWinner.id)}
                     >
                       <Ionicons name="ribbon" size={16} color="#8e44ad" style={{ marginRight: 8 }} />
-                      {yearWinner.avatar_url ? (
-                        <Image
-                          source={{ uri: `${api.defaults.baseURL}${yearWinner.avatar_url}` }}
-                          style={styles.spotlightAvatar}
-                        />
-                      ) : null}
+                      <FramedAvatar
+                        uri={yearWinner.avatar_url}
+                        size={24}
+                        borderRadius={12}
+                        frame={yearWinner.avatar_frame || yearWinner.avatar_frame_key}
+                        showFrameBadge={false}
+                        animated={false}
+                        fallbackIcon="person"
+                        fallbackIconSize={12}
+                        innerBg={colors.card}
+                        style={{ marginRight: 8 }}
+                      />
                       <Text style={styles.spotlightText} numberOfLines={1} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
                         <Text style={styles.spotlightLabelYear}>{t('leaderboard.volunteerOfYear', { label: spotlights.academicYear.label })}</Text>
                         <Text style={styles.spotlightWinner}>{yearWinner.display_name}</Text>
@@ -546,17 +602,21 @@ export default function LeaderboardScreen() {
           ]}
         >
           <View style={styles.stickyLeft}>
-            <Text style={[styles.stickyRank, { color: colors.primary }]}>#{myRankInfo.rank}</Text>
-            {myRankInfo.entry.avatar_url ? (
-              <Image
-                source={{ uri: `${api.defaults.baseURL}${myRankInfo.entry.avatar_url}` }}
-                style={[styles.stickyAvatar, { borderColor: colors.primary }]}
-              />
-            ) : (
-              <View style={[styles.stickyAvatar, styles.avatarPlaceholder, { borderColor: colors.primary }]}>
-                <Ionicons name="person" size={16} color={colors.textSecondary} />
-              </View>
-            )}
+            <Text style={[styles.stickyRank, { color: colors.primary }]}>#{myRankInfo.entry._rank || myRankInfo.rank}</Text>
+            <FramedAvatar
+              uri={myRankInfo.entry.avatar_url}
+              size={36}
+              borderRadius={18}
+              frame={myRankInfo.entry.avatar_frame || myRankInfo.entry.avatar_frame_key}
+              showFrameBadge={false}
+              animated={false}
+              fallbackIcon="person"
+              fallbackIconSize={16}
+              fallbackColor={colors.textSecondary}
+              avatarBorderWidth={2}
+              avatarBorderColor={colors.primary}
+              innerBg={colors.card}
+            />
             <View style={{ flex: 1 }}>
               <Text style={[styles.stickyName, { color: colors.primary }]} numberOfLines={1}>
                 {myRankInfo.entry.display_name}

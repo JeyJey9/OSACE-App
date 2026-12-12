@@ -68,7 +68,7 @@ const PARTICIPANTS_QUERY = `
 // Query pentru GET /:id/attendees (lista publică)
 // Folosește $1 pentru eventId
 const ATTENDEES_QUERY = `
-  SELECT u.id, u.display_name, u.first_name, u.last_name, u.avatar_url
+  SELECT u.id, u.display_name, u.first_name, u.last_name, u.avatar_url, u.avatar_frame_key, u.profile_title_key
   FROM event_attendance ea
   JOIN users u ON ea.user_id = u.id
   WHERE ea.event_id = $1
@@ -91,6 +91,8 @@ const EVENT_DETAILS_QUERY = `
     e.category,
     u.display_name as coordinator_name,
     u.avatar_url as coordinator_avatar,
+    u.avatar_frame_key as coordinator_frame_key,
+    u.profile_title_key as coordinator_title_key,
     (SELECT COUNT(*)::int FROM event_attendance WHERE event_id = e.id) as participant_count,
     EXISTS (
       SELECT 1 FROM event_attendance ea_user WHERE ea_user.event_id = e.id AND ea_user.user_id = $2

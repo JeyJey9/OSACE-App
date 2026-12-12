@@ -148,7 +148,7 @@ export default function VolunteerCardModal({
     }
   };
 
-  if (!user) return null;
+  if (!visible || !user) return null;
 
   const {
     horizontalPadding,

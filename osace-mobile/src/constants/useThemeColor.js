@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useMemo, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useColorScheme as useSystemColorScheme, Appearance } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Colors, ACCENT_PRESETS } from './theme';
@@ -56,20 +56,22 @@ export const ThemeProvider = ({ children }) => {
   }, [systemTheme]);
 
   // Funcția pentru schimbarea modului Light/Dark
-  const toggleTheme = async () => {
-    const newTheme = theme === 'light' ? 'dark' : 'light';
-    hasUserThemeRef.current = true;
-    setTheme(newTheme);
-    Appearance.setColorScheme(newTheme);
-    await AsyncStorage.setItem('@app_theme', newTheme);
-  };
+  const toggleTheme = useCallback(async () => {
+    setTheme((prev) => {
+      const newTheme = prev === 'light' ? 'dark' : 'light';
+      hasUserThemeRef.current = true;
+      Appearance.setColorScheme(newTheme);
+      AsyncStorage.setItem('@app_theme', newTheme).catch(() => {});
+      return newTheme;
+    });
+  }, []);
 
   // Funcția pentru schimbarea paletei de accent
-  const setAccentPreset = async (presetId) => {
+  const setAccentPreset = useCallback(async (presetId) => {
     if (!ACCENT_PRESETS.some((p) => p.id === presetId)) return;
     setAccentPresetIdState(presetId);
     await AsyncStorage.setItem('@app_accent_preset', presetId);
-  };
+  }, []);
 
   // Calculăm culorile active cu paleta de accent aplicată
   const activeColors = useMemo(() => {
@@ -79,20 +81,23 @@ export const ThemeProvider = ({ children }) => {
     return baseColors;
   }, [theme, accentPresetId]);
 
+  const contextValue = useMemo(
+    () => ({
+      theme,
+      colors: activeColors,
+      isDark: theme === 'dark',
+      toggleTheme,
+      accentPresetId,
+      setAccentPreset,
+      ACCENT_PRESETS,
+    }),
+    [theme, activeColors, toggleTheme, accentPresetId, setAccentPreset]
+  );
+
   if (!isLoaded) return null;
 
   return (
-    <ThemeContext.Provider
-      value={{
-        theme,
-        colors: activeColors,
-        isDark: theme === 'dark',
-        toggleTheme,
-        accentPresetId,
-        setAccentPreset,
-        ACCENT_PRESETS,
-      }}
-    >
+    <ThemeContext.Provider value={contextValue}>
       {children}
     </ThemeContext.Provider>
   );

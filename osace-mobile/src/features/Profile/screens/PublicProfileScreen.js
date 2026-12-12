@@ -13,6 +13,7 @@ import BadgeList from '../components/BadgeList';
 import ContributionList from '../components/ContributionList';
 import ActivityHistoryList from '../components/ActivityHistoryList';
 import ProfileSkeleton from '../components/ProfileSkeleton';
+import BadgeShowcaseCard from '../../Cosmetics/components/BadgeShowcaseCard';
 import ScreenContainer from '../../../components/layout/ScreenContainer';
 import DropdownPicker from '../../../components/DropdownPicker';
 
@@ -24,6 +25,8 @@ import {
   buildPeriodQuery,
 } from '../../../constants/periodFilters';
 import { useTranslation } from '../../../i18n/LanguageContext';
+import { useResponsiveLayout } from '../../../utils/responsive';
+import { resolveThemePalette } from '../../Cosmetics/cosmeticPresets';
 
 export default function PublicProfileScreen() {
   const route = useRoute();
@@ -31,6 +34,7 @@ export default function PublicProfileScreen() {
   const { userId } = route.params;
   const { colors, isDark } = useThemeColor();
   const { t, dateLocale } = useTranslation();
+  const { horizontalPadding } = useResponsiveLayout();
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -54,6 +58,21 @@ export default function PublicProfileScreen() {
   const [availableYears, setAvailableYears] = useState([]);
   const [selectedYear, setSelectedYear] = useState(getDefaultAcademicYear);
   const [selectedMonth, setSelectedMonth] = useState('all');
+  const [headerInView, setHeaderInView] = useState(true);
+
+  const handleScrollSettle = useCallback((e) => {
+    const y = e?.nativeEvent?.contentOffset?.y ?? 0;
+    const nextInView = y < 260;
+    setHeaderInView((prev) => (prev === nextInView ? prev : nextInView));
+  }, []);
+
+  const profileScrollProps = useMemo(
+    () => ({
+      onScrollEndDrag: handleScrollSettle,
+      onMomentumScrollEnd: handleScrollSettle,
+    }),
+    [handleScrollSettle]
+  );
 
   const fetchProfileData = async (yearParam, monthParam) => {
     try {
@@ -103,6 +122,7 @@ export default function PublicProfileScreen() {
   };
 
   const monthOptions = useMemo(() => getAcademicMonthOptions(t), [t]);
+  const styles = useMemo(() => createStyles(colors, isDark, horizontalPadding), [colors, isDark, horizontalPadding]);
 
   if (loading || !profile) {
     return <ProfileSkeleton />;
@@ -119,13 +139,19 @@ export default function PublicProfileScreen() {
 
   const memberSince = format(new Date(profile.created_at.replace(' ', 'T')), 'dd MMMM yyyy', { locale: dateLocale });
 
-  const styles = createStyles(colors, isDark);
+  const activeThemePalette = resolveThemePalette(profile.profile_theme || profile.profile_theme_key || null);
 
   return (
-    <ScreenContainer scrollable={true}>
+    <ScreenContainer
+      scrollable={true}
+      keyboardAvoiding={false}
+      backgroundColor={activeThemePalette?.canvas}
+      scrollViewProps={profileScrollProps}
+    >
       <ProfileHeader 
         user={profile}
-        roleText={displayRole(profile.role)} 
+        roleText={displayRole(profile.role)}
+        animated={headerInView}
       />
 
       {/* Period Filters: Academic Year + Month */}
@@ -160,6 +186,13 @@ export default function PublicProfileScreen() {
         rank={profile.rank ?? null}
         eventsCount={profile.events_count ?? pastEvents.length}
         hoursByCategory={profile.hours_by_category ?? null}
+        profileTheme={profile.profile_theme || profile.profile_theme_key || null}
+      />
+
+      <BadgeShowcaseCard
+        showcaseBadges={profile.showcase_badges || []}
+        isOwnProfile={false}
+        profileTheme={profile.profile_theme || profile.profile_theme_key || null}
       />
       
       <BadgeList 
@@ -174,11 +207,11 @@ export default function PublicProfileScreen() {
   );
 }
 
-const createStyles = (colors, isDark) => StyleSheet.create({
+const createStyles = (colors, isDark, horizontalPadding = 20) => StyleSheet.create({
   dropdownContainer: { 
     flexDirection: 'row',
     gap: 10,
-    marginHorizontal: 20, 
+    marginHorizontal: horizontalPadding, 
     marginTop: 15, 
   },
 });

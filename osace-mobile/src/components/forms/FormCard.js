@@ -1,10 +1,10 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { useThemeColor } from '../../constants/useThemeColor';
 
-export default function FormCard({ title, children }) {
+function FormCard({ title, children }) {
   const { colors, isDark } = useThemeColor();
-  const styles = createStyles(colors, isDark);
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
 
   return (
     <View style={styles.card}>
@@ -36,3 +36,5 @@ const createStyles = (colors, isDark) => StyleSheet.create({
     letterSpacing: 0.5,
   },
 });
+
+export default React.memo(FormCard);

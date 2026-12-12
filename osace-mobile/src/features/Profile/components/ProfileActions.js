@@ -1,15 +1,15 @@
 // src/features/Profile/components/ProfileActions.js
-import React from 'react';
+import React, { useMemo } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import { useTranslation } from '../../../i18n/LanguageContext';
 
-export default function ProfileActions({ onEdit, onLogout, onDelete, onExport, onNotifPrefs, onBlockedUsers }) {
+function ProfileActions({ onEdit, onLogout, onDelete, onExport, onNotifPrefs, onBlockedUsers }) {
   const { colors, isDark } = useThemeColor();
   const { t } = useTranslation();
   const STANDARD_BLUE = colors.primary;
-  const styles = createStyles(colors, isDark, STANDARD_BLUE);
+  const styles = useMemo(() => createStyles(colors, isDark, STANDARD_BLUE), [colors, isDark, STANDARD_BLUE]);
 
   return (
     <View style={styles.card}>
@@ -130,3 +130,5 @@ const createStyles = (colors, isDark, STANDARD_BLUE) => StyleSheet.create({
   },
   deleteButtonText: { color: '#E74C3C' },
 });
+
+export default React.memo(ProfileActions);

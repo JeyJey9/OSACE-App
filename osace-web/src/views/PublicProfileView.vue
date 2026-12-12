@@ -19,14 +19,36 @@
       </button>
     </div>
 
-    <div v-else-if="profile" class="profile-container">
+    <div v-else-if="profile" class="profile-container" :style="profileContainerThemeStyle">
       <!-- 1. PROFILE HEADER -->
       <div
         class="profile-header glass-panel-elevated"
-        :class="{ 'has-custom-bg': Boolean(profile.profile_background_url) }"
+        :class="{
+          'has-custom-bg': bgMeta.hasCustomBg,
+          'has-custom-theme': Boolean(profile.profile_theme),
+        }"
         :style="profileHeaderBgStyle"
       >
-        <div class="avatar-wrapper">
+        <div v-if="bgMeta.isDvd" class="dvd-bounce-layer" aria-hidden="true">
+          <div class="dvd-bounce-x">
+            <div class="dvd-bounce-y">
+              <img src="/osace.png" alt="" class="dvd-logo-img" />
+            </div>
+          </div>
+        </div>
+
+        <div v-if="headerEffect.type" class="profile-effect-layer" aria-hidden="true">
+          <span
+            v-for="dot in headerEffect.dots"
+            :key="dot.id"
+            :class="['effect-dot', `effect-${headerEffect.type}`]"
+            :style="dot.style"
+          >{{ dot.glyph }}</span>
+        </div>
+
+        <div class="avatar-wrapper" :class="avatarFrameMeta ? `frame-${avatarFrameMeta.variant}` : ''">
+          <div v-if="avatarFrameMeta" class="avatar-frame-ring" :style="avatarFrameMeta.ringStyle"></div>
+          <span v-if="avatarFrameMeta?.isLegend" class="avatar-legend-spark" :title="profile.avatar_frame?.name || ''">{{ avatarFrameMeta.badgeGlyph || '✦' }}</span>
           <img
             v-if="profile.avatar_url"
             :src="resolveMediaUrl(profile.avatar_url)"
@@ -39,7 +61,29 @@
         </div>
 
         <div class="user-meta-header">
-          <h2>{{ profile.display_name || `${profile.first_name || ''} ${profile.last_name || ''}`.trim() }}</h2>
+          <h2 :style="profile.profile_theme?.style_config?.nameColor ? { color: profile.profile_theme.style_config.nameColor } : {}">
+            {{ profile.display_name || `${profile.first_name || ''} ${profile.last_name || ''}`.trim() }}
+          </h2>
+          <div
+            v-if="profileTitleMeta"
+            class="cosmetic-title-pill"
+            :class="{
+              shimmer: profileTitleMeta.shimmer,
+              'is-mono': profileTitleMeta.mono,
+              'is-icon-only': profileTitleMeta.iconOnly,
+              'is-foil': profileTitleMeta.foil,
+            }"
+            :style="profileTitleMeta.style"
+            :aria-label="profileTitleMeta.ariaLabel"
+          >
+            <span v-if="profileTitleMeta.iconOnly" class="sakura-crest-icon" aria-hidden="true">🌸</span>
+            <template v-else>
+              <span v-if="profileTitleMeta.ledColor" class="title-led-dot" :style="{ background: profileTitleMeta.ledColor }"></span>
+              <span v-if="profileTitleMeta.foil" class="title-foil-star">✦</span>
+              <span>{{ profileTitleMeta.label }}</span>
+              <span v-if="profileTitleMeta.cursor" class="title-term-cursor"></span>
+            </template>
+          </div>
           <span class="handle" v-if="profile.first_name || profile.last_name">
             {{ profile.first_name }} {{ profile.last_name }} · @{{ profile.display_name }}
           </span>
@@ -50,6 +94,30 @@
             <span v-if="profile.created_at" class="badge-pill badge-blue">
               Membru din {{ formatDateRo(profile.created_at) }}
             </span>
+          </div>
+        </div>
+      </div>
+
+      <!-- BADGE SHOWCASE (PINNED TOP 3) -->
+      <div v-if="(profile.showcase_badges || []).length > 0" class="section-card glass-panel">
+        <div class="section-title-row">
+          <div class="title-with-icon">
+            <AwardIcon :size="20" class="text-primary" />
+            <h3>Vitrină Insigne (Top 3)</h3>
+          </div>
+        </div>
+        <div class="showcase-grid">
+          <div
+            v-for="sb in profile.showcase_badges"
+            :key="sb.id"
+            class="showcase-slot glass-panel"
+            :style="profile.profile_theme?.style_config?.border ? { borderColor: profile.profile_theme.style_config.border } : {}"
+            @click="selectedBadgeModal = sb"
+          >
+            <div class="showcase-icon" :style="profile.profile_theme?.style_config?.primary ? { color: profile.profile_theme.style_config.primary } : {}">
+              <component :is="getBadgeIcon(sb.icon_name)" :size="26" />
+            </div>
+            <span class="showcase-name">{{ sb.name }}</span>
           </div>
         </div>
       </div>
@@ -262,6 +330,14 @@ import {
   formatDateRo,
   resolveRankFallback,
 } from '../utils/periodFilters';
+import {
+  getProfileBackgroundMeta,
+  getProfileContainerThemeStyle,
+  getProfileHeaderCosmeticStyle,
+  getAvatarFrameMeta,
+  getProfileTitleMeta,
+  getEffectDots,
+} from '../utils/profileCosmetics';
 
 const route = useRoute();
 const router = useRouter();
@@ -271,15 +347,14 @@ const errorMsg = ref('');
 const profile = ref(null);
 const badges = ref([]);
 
-const profileHeaderBgStyle = computed(() => {
-  const url = profile.value?.profile_background_url;
-  if (!url) return {};
-  return {
-    backgroundImage: `linear-gradient(180deg, rgba(8, 12, 22, 0.42), rgba(8, 12, 22, 0.80)), url('${resolveMediaUrl(url)}')`,
-    backgroundSize: 'cover',
-    backgroundPosition: 'center',
-  };
-});
+const bgMeta = computed(() => getProfileBackgroundMeta(profile.value));
+const profileContainerThemeStyle = computed(() => getProfileContainerThemeStyle(profile.value));
+const profileHeaderBgStyle = computed(() =>
+  getProfileHeaderCosmeticStyle(profile.value, resolveMediaUrl)
+);
+const avatarFrameMeta = computed(() => getAvatarFrameMeta(profile.value));
+const profileTitleMeta = computed(() => getProfileTitleMeta(profile.value));
+const headerEffect = computed(() => getEffectDots(profile.value));
 const contributions = ref([]);
 const pastEvents = ref([]);
 const availableYears = ref([]);
@@ -409,6 +484,249 @@ watch(userId, () => {
   padding: 1.75rem;
   border-radius: 20px;
   flex-wrap: wrap;
+  position: relative;
+  overflow: hidden;
+}
+
+.profile-header > *:not(.profile-effect-layer):not(.dvd-bounce-layer) {
+  position: relative;
+  z-index: 2;
+}
+
+.dvd-bounce-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 1;
+}
+
+.dvd-bounce-x {
+  position: absolute;
+  inset: 0;
+  animation: dvdBounceX 7.2s linear infinite alternate;
+}
+
+.dvd-bounce-y {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  background: rgba(8, 15, 32, 0.75);
+  border: 1.5px solid #38bdf8;
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: dvdBounceY 4.8s linear infinite alternate;
+}
+
+.dvd-logo-img {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+}
+
+@keyframes dvdBounceX {
+  from { transform: translateX(6px); }
+  to { transform: translateX(calc(100% - 62px)); }
+}
+
+@keyframes dvdBounceY {
+  from { transform: translateY(6px); }
+  to { transform: translateY(112px); }
+}
+
+.profile-effect-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 1;
+}
+
+.effect-dot {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  opacity: 0.72;
+  animation: cosmeticFloat 3s ease-in-out infinite;
+}
+
+.effect-dot.effect-cyber_rain,
+.effect-dot.effect-rain {
+  width: 2px;
+  height: 16px;
+  border-radius: 2px;
+  transform: rotate(14deg);
+  animation-name: cosmeticRain;
+  animation-timing-function: linear;
+}
+
+.effect-dot.effect-arctic_snow,
+.effect-dot.effect-sakura_drift {
+  width: auto;
+  height: auto;
+  font-size: 13px;
+  line-height: 1;
+  animation-name: cosmeticRain;
+  animation-timing-function: linear;
+}
+
+.effect-dot.effect-matrix_rain {
+  width: auto;
+  height: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 800;
+  animation-name: cosmeticRain;
+  animation-timing-function: linear;
+}
+
+.effect-dot.effect-oscilloscope {
+  left: 0 !important;
+  top: 56% !important;
+  width: 100%;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #22d3ee, #34d399, transparent) !important;
+  box-shadow: 0 0 10px #22d3ee !important;
+}
+
+.cosmetic-title-pill.is-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.cosmetic-title-pill.is-icon-only {
+  border-radius: 999px;
+  padding: 0.25rem 0.6rem;
+}
+
+.sakura-crest-icon {
+  font-size: 0.95rem;
+  line-height: 1;
+}
+
+.title-led-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+  margin-right: 5px;
+  animation: cosmeticPulse 1.4s ease-in-out infinite;
+}
+
+.title-foil-star {
+  color: #fde047;
+  margin-right: 4px;
+}
+
+.title-term-cursor {
+  display: inline-block;
+  width: 6px;
+  height: 11px;
+  background: #4ade80;
+  margin-left: 4px;
+  animation: termBlink 0.95s steps(1) infinite;
+}
+
+@keyframes termBlink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+
+.avatar-wrapper {
+  position: relative;
+  width: 86px;
+  height: 86px;
+  flex-shrink: 0;
+}
+
+.avatar-frame-ring {
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  z-index: 0;
+  animation: spin 4s linear infinite;
+}
+
+.frame-pulse .avatar-frame-ring {
+  animation: cosmeticPulse 2.4s ease-in-out infinite;
+}
+
+.avatar-wrapper .avatar-large {
+  position: relative;
+  z-index: 1;
+}
+
+.avatar-legend-spark {
+  position: absolute;
+  top: -6px;
+  right: -4px;
+  z-index: 3;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #78350f;
+  border: 1.5px solid #fde68a;
+  color: #fde047;
+  font-size: 0.72rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cosmetic-title-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.65rem;
+  border-radius: 8px;
+  border: 1px solid;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  margin-bottom: 0.35rem;
+}
+
+.showcase-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.85rem;
+}
+
+.showcase-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 1rem 0.75rem;
+  border-radius: 14px;
+  cursor: pointer;
+  transition: transform 0.18s ease;
+}
+
+.showcase-slot:hover {
+  transform: translateY(-2px);
+}
+
+.showcase-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(59, 130, 246, 0.16);
+  color: #60a5fa;
+  margin-bottom: 0.5rem;
+}
+
+.showcase-name {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--color-text-primary);
 }
 
 .profile-header.has-custom-bg {
@@ -425,6 +743,7 @@ watch(userId, () => {
 }
 
 .avatar-wrapper {
+  position: relative;
   width: 86px;
   height: 86px;
   flex-shrink: 0;
@@ -827,5 +1146,27 @@ watch(userId, () => {
 @keyframes spin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
+}
+
+@keyframes cosmeticPulse {
+  0%, 100% { transform: scale(1); opacity: 0.8; }
+  50% { transform: scale(1.06); opacity: 1; }
+}
+
+@keyframes cosmeticFloat {
+  0%, 100% { transform: translateY(0px) scale(0.9); opacity: 0.35; }
+  50% { transform: translateY(-10px) scale(1.2); opacity: 0.95; }
+}
+
+@keyframes cosmeticEmber {
+  0% { transform: translateY(18px) scale(0.7); opacity: 0; }
+  25% { opacity: 0.9; }
+  100% { transform: translateY(-28px) scale(1.1); opacity: 0; }
+}
+
+@keyframes cosmeticRain {
+  0% { transform: translateY(-24px); opacity: 0; }
+  20% { opacity: 0.8; }
+  100% { transform: translateY(36px); opacity: 0; }
 }
 </style>

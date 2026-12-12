@@ -13,9 +13,14 @@ import { APP_VERSION, PATCH_NOTES, LEGACY_PATCH_NOTES } from '../../constants/Ve
 import { useTutorial } from '../../features/Tutorial/TutorialContext';
 import { useTranslation } from '../../i18n/LanguageContext';
 import { useAppConfig } from '../../features/Config/AppConfigContext';
+import FramedAvatar from '../../features/Cosmetics/components/FramedAvatar';
+import ProfileTitlePill from '../../features/Cosmetics/components/ProfileTitlePill';
+import { useResponsiveLayout, MAX_UI_FONT_SCALE } from '../../utils/responsive';
 
 export default function CustomDrawerContent(props) {
   const { user, logout } = useAuth();
+  const { isSmallPhone, isCompact } = useResponsiveLayout();
+  const drawerAvatarSize = isSmallPhone ? 44 : isCompact ? 48 : 52;
   const { colors, isDark, toggleTheme } = useThemeColor();
   const { restart: restartTutorial } = useTutorial() || {};
   const { t, language, setLanguage } = useTranslation();
@@ -314,21 +319,51 @@ export default function CustomDrawerContent(props) {
       <View style={styles.header}>
         <View style={styles.profileCard}>
           <View style={styles.profileRow}>
-            {user?.avatar_url ? (
-              <Image
-                source={{ uri: `${api.defaults.baseURL}${user.avatar_url}` }}
-                style={styles.avatarImage}
-              />
-            ) : (
-              <View style={[styles.avatarImage, { backgroundColor: STANDARD_BLUE + '20', justifyContent: 'center', alignItems: 'center' }]}>
-                <Ionicons name="person" size={32} color={STANDARD_BLUE} />
-              </View>
-            )}
-            <View style={styles.profileInfo}>
-              <Text style={styles.headerName} numberOfLines={1}>{user?.display_name || t('common.userFallback')}</Text>
-              <Text style={styles.headerEmail} numberOfLines={1}>{user?.email}</Text>
+            <FramedAvatar
+              uri={user?.avatar_url}
+              size={drawerAvatarSize}
+              borderRadius={Math.round(drawerAvatarSize * 0.31)}
+              frame={user?.avatar_frame || user?.avatar_frame_key}
+              fallbackIcon="person"
+              fallbackIconSize={Math.round(drawerAvatarSize * 0.5)}
+              fallbackColor={STANDARD_BLUE}
+              fallbackBg={STANDARD_BLUE + '20'}
+              animated={false}
+              fallbackBorderColor={STANDARD_BLUE + '40'}
+              innerBg={colors.card}
+              style={{ marginRight: isSmallPhone ? 8 : 10 }}
+            />
+            <View style={[styles.profileInfo, { minWidth: 0 }]}>
+              <Text
+                style={styles.headerName}
+                numberOfLines={1}
+                maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+              >
+                {user?.display_name || t('common.userFallback')}
+              </Text>
+              {(user?.profile_title || user?.profile_title_key) && (
+                <ProfileTitlePill
+                  title={user?.profile_title || user?.profile_title_key}
+                  size="xs"
+                  animated={false}
+                  style={{ alignSelf: 'flex-start', marginTop: 3, marginBottom: 2, maxWidth: '100%' }}
+                />
+              )}
+              <Text
+                style={styles.headerEmail}
+                numberOfLines={1}
+                maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+              >
+                {user?.email}
+              </Text>
               <View style={[styles.roleBadge, { backgroundColor: roleInfo.color + '20', borderColor: roleInfo.color + '40' }]}>
-                <Text style={[styles.roleText, { color: roleInfo.color }]}>{roleInfo.label.toUpperCase()}</Text>
+                <Text
+                  style={[styles.roleText, { color: roleInfo.color }]}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+                >
+                  {roleInfo.label.toUpperCase()}
+                </Text>
               </View>
             </View>
           </View>

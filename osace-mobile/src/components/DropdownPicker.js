@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Modal, FlatList } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -18,7 +18,7 @@ export default function DropdownPicker({
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const resolvedPlaceholder = placeholder || t('common.dropdown.defaultPlaceholder');
-  const styles = createStyles(colors, isDark);
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
 
   const selectedOption = options.find(o => o.value === selectedValue);
 
@@ -45,48 +45,50 @@ export default function DropdownPicker({
         <Ionicons name="chevron-down" size={16} color={colors.textSecondary} />
       </TouchableOpacity>
 
-      <Modal
-        visible={modalVisible}
-        transparent={true}
-        animationType="slide"
-        onRequestClose={() => setModalVisible(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <TouchableOpacity 
-            style={styles.modalBackground} 
-            activeOpacity={1} 
-            onPress={() => setModalVisible(false)} 
-          />
-          <View style={[styles.modalContent, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-             <View style={styles.handleBar} />
-             <Text style={styles.modalTitle} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>{resolvedPlaceholder}</Text>
-             <FlatList
-                data={options}
-                keyExtractor={(item) => String(item.value)}
-                renderItem={({ item }) => (
-                  <TouchableOpacity 
-                    style={[styles.optionItem, item.value === selectedValue && styles.optionItemSelected]}
-                    onPress={() => handleSelect(item.value)}
-                  >
-                    <Text 
-                      style={[styles.optionText, item.value === selectedValue && styles.optionTextSelected]}
-                      numberOfLines={1}
-                      adjustsFontSizeToFit
-                      minimumFontScale={0.78}
-                      maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+      {modalVisible && (
+        <Modal
+          visible={modalVisible}
+          transparent={true}
+          animationType="slide"
+          onRequestClose={() => setModalVisible(false)}
+        >
+          <View style={styles.modalOverlay}>
+            <TouchableOpacity 
+              style={styles.modalBackground} 
+              activeOpacity={1} 
+              onPress={() => setModalVisible(false)} 
+            />
+            <View style={[styles.modalContent, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+               <View style={styles.handleBar} />
+               <Text style={styles.modalTitle} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>{resolvedPlaceholder}</Text>
+               <FlatList
+                  data={options}
+                  keyExtractor={(item) => String(item.value)}
+                  renderItem={({ item }) => (
+                    <TouchableOpacity 
+                      style={[styles.optionItem, item.value === selectedValue && styles.optionItemSelected]}
+                      onPress={() => handleSelect(item.value)}
                     >
-                      {item.label}
-                    </Text>
-                    {item.value === selectedValue && (
-                      <Ionicons name="checkmark" size={20} color={colors.primary} />
-                    )}
-                  </TouchableOpacity>
-                )}
-                contentContainerStyle={{ paddingBottom: 20 }}
-             />
+                      <Text 
+                        style={[styles.optionText, item.value === selectedValue && styles.optionTextSelected]}
+                        numberOfLines={1}
+                        adjustsFontSizeToFit
+                        minimumFontScale={0.78}
+                        maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+                      >
+                        {item.label}
+                      </Text>
+                      {item.value === selectedValue && (
+                        <Ionicons name="checkmark" size={20} color={colors.primary} />
+                      )}
+                    </TouchableOpacity>
+                  )}
+                  contentContainerStyle={{ paddingBottom: 20 }}
+               />
+            </View>
           </View>
-        </View>
-      </Modal>
+        </Modal>
+      )}
     </>
   );
 }

@@ -23,6 +23,7 @@ const {
   EVENT_DETAILS_QUERY,
   PUBLIC_CALENDAR_QUERY
 } = require('./event.queries');
+const { enrichUsersWithCosmetics } = require('../Cosmetics/cosmetics.service');
 
 module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
 
@@ -386,6 +387,7 @@ module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
     const { id } = req.params;
     try {
       const result = await pool.query(ATTENDEES_QUERY, [id]);
+      await enrichUsersWithCosmetics(pool, result.rows);
       res.json(result.rows);
     } catch (error) {
       console.error(`Eroare la preluarea participanților publici pentru evenimentul ${id}:`, error);
@@ -434,7 +436,14 @@ module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
         return res.status(404).json({ error: 'Evenimentul nu a fost găsit.' });
       }
 
-      res.json(eventResult.rows[0]);
+      const eventRow = eventResult.rows[0];
+      await enrichUsersWithCosmetics(pool, eventRow, {
+        frameKeyCol: 'coordinator_frame_key',
+        titleKeyCol: 'coordinator_title_key',
+        frameOutCol: 'coordinator_frame',
+        titleOutCol: 'coordinator_title',
+      });
+      res.json(eventRow);
     } catch (error) {
       console.error(`Eroare la preluarea detaliilor evenimentului ${id}:`, error);
       res.status(500).json({ error: 'Eroare server la preluarea detaliilor.' });
