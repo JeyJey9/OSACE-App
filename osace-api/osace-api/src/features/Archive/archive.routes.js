@@ -1109,6 +1109,27 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
     }
   });
 
+  const resolveTicketUser = async (decoded) => {
+    if (decoded.studentVerificationStatus) {
+      return {
+        userId: decoded.userId,
+        role: decoded.role,
+        studentVerificationStatus: decoded.studentVerificationStatus,
+      };
+    }
+    const uRes = await pool.query(
+      `SELECT role, COALESCE(student_verification_status, 'unverified') AS svs
+       FROM users WHERE id = $1`,
+      [decoded.userId]
+    );
+    const row = uRes.rows[0];
+    return {
+      userId: decoded.userId,
+      role: row?.role || decoded.role,
+      studentVerificationStatus: row?.svs || 'unverified',
+    };
+  };
+
   router.post('/documents/:id/ticket', verifyToken, async (req, res) => {
     try {
       const documentId = parseInt(req.params.id, 10);
@@ -1125,6 +1146,7 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
           documentId: doc.id,
           userId: req.user.userId,
           role: req.user.role,
+          studentVerificationStatus: req.user.studentVerificationStatus || 'unverified',
           mode,
         },
         ttl
@@ -1152,6 +1174,7 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
             documentId: doc.id,
             userId: req.user.userId,
             role: req.user.role,
+            studentVerificationStatus: req.user.studentVerificationStatus || 'unverified',
             mode: 'thumbnail',
           },
           '15m'
@@ -1168,9 +1191,10 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
   router.get('/stream/:ticket', async (req, res) => {
     try {
       const decoded = verifyArchiveTicket(req.params.ticket, 'archive_stream_ticket');
+      const ticketUser = await resolveTicketUser(decoded);
       const doc = await archiveService.getAccessibleDocument(
         pool,
-        { userId: decoded.userId, role: decoded.role },
+        ticketUser,
         decoded.documentId,
         'view'
       );
@@ -1215,6 +1239,7 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
           documentIds: docs.map((d) => d.id),
           userId: req.user.userId,
           role: req.user.role,
+          studentVerificationStatus: req.user.studentVerificationStatus || 'unverified',
           zipName: cleanZipName,
         },
         '3m'
@@ -1235,9 +1260,10 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
 
     try {
       const decoded = verifyArchiveTicket(req.params.ticket, 'archive_zip_ticket');
+      const ticketUser = await resolveTicketUser(decoded);
       const docs = await archiveService.getAccessibleDocumentsBatch(
         pool,
-        { userId: decoded.userId, role: decoded.role },
+        ticketUser,
         decoded.documentIds
       );
 
