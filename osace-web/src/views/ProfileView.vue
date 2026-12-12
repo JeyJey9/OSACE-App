@@ -333,6 +333,13 @@
             :disabled="savingBackgroundKey !== null"
             @click="bg.unlocked ? selectBackground(bg.key) : showLockedBackgroundHint(bg)"
           >
+            <img
+              v-if="bg.key === 'bg_osace_dvd'"
+              src="/osace.png"
+              alt=""
+              class="bg-tile-dvd-logo"
+              aria-hidden="true"
+            />
             <div class="bg-tile-overlay">
               <div v-if="!bg.unlocked" class="bg-lock-pill">
                 <LockIcon :size="15" />
@@ -602,14 +609,16 @@ const fetchProfileData = async () => {
   try {
     const userStr = localStorage.getItem('userData');
     if (!userStr) return;
-    const { id } = JSON.parse(userStr);
+    const { id, role } = JSON.parse(userStr);
+    const catalogUrl = role === 'admin' ? '/cosmetics/catalog?preview=1' : '/cosmetics/catalog';
 
-    const [meRes, verifRes, yearsRes, bgRes, invRes] = await Promise.all([
+    const [meRes, verifRes, yearsRes, bgRes, invRes, catRes] = await Promise.all([
       api.get(`/profile/${id}`),
       api.get('/verification/my-status'),
       api.get('/profile/my-available-years'),
       api.get('/profile/backgrounds').catch(() => ({ data: { backgrounds: [] } })),
       api.get('/cosmetics/inventory').catch(() => ({ data: { items: [] } })),
+      api.get(catalogUrl).catch(() => ({ data: { items: [] } })),
     ]);
 
     userProfile.value = meRes.data;
@@ -629,6 +638,21 @@ const fetchProfileData = async () => {
         image_url: item.asset_url || '',
         style_config: item.style_config || {},
         unlocked: true,
+      });
+    }
+    const catItems = Array.isArray(catRes.data?.items) ? catRes.data.items : [];
+    for (const item of catItems) {
+      if (item.type !== 'profile_background') continue;
+      if (seenBgKeys.has(item.key)) continue;
+      seenBgKeys.add(item.key);
+      const costHint = item.points_cost ? `Disponibil în OSACE Points Shop (${item.points_cost} pct) din aplicația mobilă.` : '';
+      mergedBgs.push({
+        key: item.key,
+        name: item.name,
+        description: [item.description, costHint].filter(Boolean).join('\n\n'),
+        image_url: item.asset_url || '',
+        style_config: item.style_config || {},
+        unlocked: Boolean(item.owned),
       });
     }
     const legacyBgs = Array.isArray(bgRes.data?.backgrounds) ? bgRes.data.backgrounds : [];
@@ -1246,7 +1270,21 @@ onMounted(() => {
   color: var(--color-primary);
 }
 
+.bg-tile-dvd-logo {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 34px;
+  height: 34px;
+  transform: translate(-50%, -60%);
+  object-fit: contain;
+  opacity: 0.72;
+  pointer-events: none;
+}
+
 .bg-tile-overlay {
+  position: relative;
+  z-index: 1;
   width: 100%;
   height: 100%;
   display: flex;
