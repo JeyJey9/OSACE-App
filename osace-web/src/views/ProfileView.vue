@@ -329,7 +329,7 @@
             type="button"
             class="bg-tile"
             :class="{ active: activeBackgroundKey === bg.key, locked: !bg.unlocked }"
-            :style="{ backgroundImage: `url(${resolveMediaUrl(bg.image_url)})` }"
+            :style="getBackgroundTileStyle(bg, resolveMediaUrl)"
             :disabled="savingBackgroundKey !== null"
             @click="bg.unlocked ? selectBackground(bg.key) : showLockedBackgroundHint(bg)"
           >
@@ -542,6 +542,7 @@ import {
   resolveRankFallback,
 } from '../utils/periodFilters';
 import {
+  getBackgroundTileStyle,
   getProfileBackgroundMeta,
   getProfileContainerThemeStyle,
   getProfileHeaderCosmeticStyle,
@@ -603,17 +604,40 @@ const fetchProfileData = async () => {
     if (!userStr) return;
     const { id } = JSON.parse(userStr);
 
-    const [meRes, verifRes, yearsRes, bgRes] = await Promise.all([
+    const [meRes, verifRes, yearsRes, bgRes, invRes] = await Promise.all([
       api.get(`/profile/${id}`),
       api.get('/verification/my-status'),
       api.get('/profile/my-available-years'),
       api.get('/profile/backgrounds').catch(() => ({ data: { backgrounds: [] } })),
+      api.get('/cosmetics/inventory').catch(() => ({ data: { items: [] } })),
     ]);
 
     userProfile.value = meRes.data;
     verificationInfo.value = verifRes.data;
     availableYears.value = yearsRes.data || [];
-    profileBackgrounds.value = bgRes.data?.backgrounds || [];
+
+    const mergedBgs = [];
+    const seenBgKeys = new Set();
+    const invItems = Array.isArray(invRes.data?.items) ? invRes.data.items : [];
+    for (const item of invItems) {
+      if (item.type !== 'profile_background') continue;
+      seenBgKeys.add(item.key);
+      mergedBgs.push({
+        key: item.key,
+        name: item.name,
+        description: item.description,
+        image_url: item.asset_url || '',
+        style_config: item.style_config || {},
+        unlocked: true,
+      });
+    }
+    const legacyBgs = Array.isArray(bgRes.data?.backgrounds) ? bgRes.data.backgrounds : [];
+    for (const bg of legacyBgs) {
+      if (seenBgKeys.has(bg.key)) continue;
+      seenBgKeys.add(bg.key);
+      mergedBgs.push(bg);
+    }
+    profileBackgrounds.value = mergedBgs;
 
     // Apel secvențial: /badges auto-deblochează badge-urile ajunse la 100%, apoi /my-badges le citește
     const allBadgesRes = await api.get('/badges');
@@ -791,11 +815,16 @@ const submitVerification = async () => {
 const selectBackground = async (key) => {
   savingBackgroundKey.value = key ?? '__default__';
   try {
-    const res = await api.put('/profile/background', { background_key: key });
+    const res = await api.put('/cosmetics/equip', {
+      type: 'profile_background',
+      key: key ?? null,
+    });
+    const eq = res.data?.equipped || {};
     if (userProfile.value) {
-      userProfile.value.profile_background_key = res.data?.profile_background_key ?? null;
-      userProfile.value.profile_background_url = res.data?.profile_background_url ?? null;
-      userProfile.value.profile_background_name = res.data?.profile_background_name ?? null;
+      userProfile.value.profile_background_key = eq.profile_background_key ?? null;
+      userProfile.value.profile_background_url = eq.profile_background_url ?? null;
+      userProfile.value.profile_background_name = eq.profile_background_name ?? null;
+      userProfile.value.profile_background = eq.profile_background ?? null;
     }
   } catch (err) {
     alert(err.response?.data?.error || 'Nu s-a putut actualiza fundalul.');

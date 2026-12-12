@@ -1,5 +1,5 @@
 // src/utils/periodFilters.js
-export const APP_WEB_VERSION = 'V3.1.1';
+export const APP_WEB_VERSION = 'V3.2.0';
 
 export const ACADEMIC_MONTH_OPTIONS = [
   { label: 'Toate lunile', value: 'all' },

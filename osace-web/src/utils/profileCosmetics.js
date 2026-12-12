@@ -50,6 +50,35 @@ function getVectorBackgroundCss(sceneType) {
   return null;
 }
 
+export function getBackgroundTileStyle(bg, resolveMediaUrl) {
+  if (!bg) return {};
+  const sceneType =
+    bg.style_config?.sceneType ||
+    SCENE_KEY_MAP[bg.key] ||
+    null;
+  if (sceneType) {
+    const vectorBg = getVectorBackgroundCss(sceneType);
+    if (vectorBg) {
+      return {
+        backgroundImage: vectorBg,
+        backgroundSize: sceneType === 'slate_dots' ? '22px 22px, cover' : 'cover',
+        backgroundPosition: 'center',
+      };
+    }
+  }
+  const rawUrl = typeof (bg.image_url || bg.asset_url) === 'string'
+    ? (bg.image_url || bg.asset_url).trim()
+    : '';
+  if (rawUrl) {
+    return {
+      backgroundImage: `url(${resolveMediaUrl(rawUrl)})`,
+      backgroundSize: 'cover',
+      backgroundPosition: 'center',
+    };
+  }
+  return {};
+}
+
 export function getProfileBackgroundMeta(profile) {
   if (!profile) return { hasCustomBg: false, sceneType: null, isDvd: false };
   const sceneType =
