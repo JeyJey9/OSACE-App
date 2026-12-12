@@ -33,7 +33,15 @@ import { useAuth } from '../../../Auth/AuthContext';
 export default function EventParticipantsScreen() {
   const route = useRoute();
   const navigation = useNavigation();
-  const { eventId, eventTitle } = route.params;
+  const { eventId, eventTitle, eventDuration, hoursMultiplier } = route.params;
+  const multNum = Number(hoursMultiplier || 1);
+  const hasBonusMultiplier = Number.isFinite(multNum) && multNum > 1;
+  const durNum = Number(eventDuration || 0);
+  const effNum = Math.round(durNum * multNum * 100) / 100;
+  const fmtNum = (n) => {
+    const r = Math.round(Number(n) * 100) / 100;
+    return Number.isInteger(r) ? String(r) : String(r);
+  };
   const { colors, isDark } = useThemeColor();
   const { t, language, dateLocale } = useTranslation();
   const { user: currentUser } = useAuth();
@@ -575,6 +583,34 @@ export default function EventParticipantsScreen() {
                 <Text style={styles.eventIdBadgeText}>{t('admin.events.participants.eventIdBadge', { id: eventId })}</Text>
               </View>
             </View>
+            {hasBonusMultiplier && durNum > 0 && (
+              <View
+                style={{
+                  alignSelf: 'flex-start',
+                  marginBottom: 8,
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  borderRadius: 8,
+                  backgroundColor: isDark ? 'rgba(245, 158, 11, 0.18)' : '#FEF3C7',
+                  borderWidth: 1,
+                  borderColor: isDark ? 'rgba(245, 158, 11, 0.45)' : '#F59E0B',
+                }}
+              >
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: '800',
+                    color: isDark ? '#FBBF24' : '#B45309',
+                  }}
+                >
+                  {t('admin.events.participants.multiplierBanner', {
+                    mult: fmtNum(multNum),
+                    duration: fmtNum(durNum),
+                    effective: fmtNum(effNum),
+                  })}
+                </Text>
+              </View>
+            )}
             
             <View style={styles.subHeaderRow}>
               <Text style={styles.headerSubtitle}>{t('admin.events.participants.totalRegistered', { count: participants.length })}</Text>

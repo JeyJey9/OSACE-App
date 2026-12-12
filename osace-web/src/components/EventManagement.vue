@@ -35,7 +35,12 @@
           >
             <div class="event-item-top">
               <span class="ev-title">{{ ev.title }}</span>
-              <span class="ev-category" :class="ev.category">{{ ev.category }}</span>
+              <div class="ev-badges">
+                <span v-if="hasBonusMultiplier(ev)" class="ev-multiplier-pill">
+                  ⚡ {{ formatCleanNum(ev.hours_multiplier) }}×
+                </span>
+                <span class="ev-category" :class="ev.category">{{ ev.category }}</span>
+              </div>
             </div>
             <div class="ev-date-interval">
               <div class="date-row">
@@ -72,7 +77,12 @@
         <div v-else-if="mode === 'view' && selectedEvent">
           <div class="detail-header">
             <div>
-              <span class="ev-category" :class="selectedEvent.category">{{ selectedEvent.category }}</span>
+              <div class="ev-badges" style="margin-bottom:0.35rem;">
+                <span class="ev-category" :class="selectedEvent.category">{{ selectedEvent.category }}</span>
+                <span v-if="hasBonusMultiplier(selectedEvent)" class="ev-multiplier-pill">
+                  ⚡ {{ formatCleanNum(selectedEvent.hours_multiplier) }}× ORE
+                </span>
+              </div>
               <h2>{{ selectedEvent.title }}</h2>
               <p class="ev-location">
                 <MapPinIcon :size="14" class="text-primary" />
@@ -110,7 +120,10 @@
             </div>
             <div class="detail-box">
               <span class="label">Ore Alocate</span>
-              <span>{{ selectedEvent.duration_hours }}h</span>
+              <span v-if="hasBonusMultiplier(selectedEvent)" class="detail-mult-hours">
+                {{ formatCleanNum(selectedEvent.duration_hours) }}h × {{ formatCleanNum(selectedEvent.hours_multiplier) }} = <strong>{{ formatCleanNum(Number(selectedEvent.duration_hours) * Number(selectedEvent.hours_multiplier)) }}h</strong>
+              </span>
+              <span v-else>{{ selectedEvent.duration_hours }}h</span>
             </div>
           </div>
 
@@ -323,6 +336,29 @@
           </div>
         </div>
       </div>
+
+      <!-- Recalculate Hours Confirmation Modal -->
+      <div v-if="recalcModal.visible" class="modal-overlay" @click.self="recalcModal.visible = false">
+        <div class="modal-card glass-panel" style="max-width:460px;">
+          <h3 style="margin-top:0;">Recalculezi orele participanților?</h3>
+          <p class="desc" style="line-height:1.5;">
+            Ai modificat durata sau multiplicatorul
+            (<strong>{{ formatCleanNum(eventForm.duration_hours) }}h × {{ formatCleanNum(eventForm.hours_multiplier) }} = {{ formatCleanNum(Number(eventForm.duration_hours) * Number(eventForm.hours_multiplier)) }}h</strong>).
+            Vrei să actualizezi orele și pentru voluntarii care au scanat deja sau au fost validați?
+          </p>
+          <div style="display:flex;justify-content:flex-end;flex-wrap:wrap;gap:0.6rem;margin-top:1.25rem;">
+            <button type="button" class="btn-secondary" :disabled="submitting" @click="recalcModal.visible = false">
+              Anulează
+            </button>
+            <button type="button" class="btn-secondary" :disabled="submitting" @click="executeEditSave(false)">
+              Doar scanări viitoare
+            </button>
+            <button type="button" class="btn-primary" :disabled="submitting" @click="executeEditSave(true)">
+              {{ submitting ? 'Se salvează...' : 'Recalculează pentru toți' }}
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -358,10 +394,23 @@ let qrInterval = null;
 let countdownInterval = null;
 
 const eventForm = ref(emptyForm());
+const recalcModal = ref({ visible: false });
 
 function emptyForm() {
-  return { title: '', description: '', start_time: '', end_time: '', location: '', duration_hours: '', category: 'social', send_notification: false };
+  return { title: '', description: '', start_time: '', end_time: '', location: '', duration_hours: '', hours_multiplier: 1, category: 'social', send_notification: false };
 }
+
+const formatCleanNum = (val) => {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return '0';
+  const r = Math.round(n * 100) / 100;
+  return Number.isInteger(r) ? String(r) : String(r);
+};
+
+const hasBonusMultiplier = (ev) => {
+  const m = Number(ev?.hours_multiplier || 1);
+  return Number.isFinite(m) && m > 1;
+};
 
 // ─── Fetch Events ────────────────────────────────────────────────────────────
 const fetchEvents = async () => {
@@ -454,10 +503,16 @@ const openCreateMode = () => {
 };
 
 const submitCreate = async () => {
+  const mult = Number(eventForm.value.hours_multiplier ?? 1);
+  if (!Number.isFinite(mult) || mult < 0.5 || mult > 10) {
+    alert('Multiplicatorul de ore trebuie să fie între 0.5 și 10.');
+    return;
+  }
   submitting.value = true;
   try {
     const payload = {
       ...eventForm.value,
+      hours_multiplier: Math.round(mult * 100) / 100,
       start_time: new Date(eventForm.value.start_time).toISOString(),
       end_time: new Date(eventForm.value.end_time).toISOString(),
     };
@@ -481,30 +536,56 @@ const openEditMode = () => {
     end_time: toLocalDatetimeString(ev.end_time),
     location: ev.location,
     duration_hours: ev.duration_hours,
+    hours_multiplier: Number(ev.hours_multiplier || 1),
     category: ev.category,
   };
   mode.value = 'edit';
   clearQrTimers();
 };
 
-const submitEdit = async () => {
+const executeEditSave = async (recalculateHours = false) => {
+  const mult = Number(eventForm.value.hours_multiplier ?? 1);
   submitting.value = true;
   try {
     const payload = {
       ...eventForm.value,
+      hours_multiplier: Math.round(mult * 100) / 100,
+      recalculate_hours: recalculateHours,
       start_time: new Date(eventForm.value.start_time).toISOString(),
       end_time: new Date(eventForm.value.end_time).toISOString(),
     };
     const res = await api.put(`/events/${selectedEvent.value.id}`, payload);
-    // Update in list
+    recalcModal.value.visible = false;
     const idx = events.value.findIndex(e => e.id === res.data.id);
     if (idx !== -1) events.value[idx] = res.data;
     await selectEvent(res.data);
+    if (recalculateHours && Number(res.data?.recalculated_count || 0) > 0) {
+      alert(`Salvat! Orele au fost recalculate pentru ${res.data.recalculated_count} participant(i).`);
+    }
   } catch (e) {
     alert(e.response?.data?.error || 'Eroare la editare.');
   } finally {
     submitting.value = false;
   }
+};
+
+const submitEdit = async () => {
+  const mult = Number(eventForm.value.hours_multiplier ?? 1);
+  if (!Number.isFinite(mult) || mult < 0.5 || mult > 10) {
+    alert('Multiplicatorul de ore trebuie să fie între 0.5 și 10.');
+    return;
+  }
+  const origDur = Number(selectedEvent.value?.duration_hours || 0);
+  const origMult = Number(selectedEvent.value?.hours_multiplier || 1);
+  const newDur = Number(eventForm.value.duration_hours || 0);
+  const hoursChanged =
+    Math.abs(newDur - origDur) > 0.001 || Math.abs(mult - origMult) > 0.001;
+
+  if (hoursChanged) {
+    recalcModal.value.visible = true;
+    return;
+  }
+  await executeEditSave(false);
 };
 
 // ─── Delete ──────────────────────────────────────────────────────────────────
@@ -591,10 +672,16 @@ const openBulkValidationModal = async () => {
     const initialHours = {};
     const initialSelected = [];
 
+    const defaultEffective = Math.round(
+      (parseFloat(selectedEvent.value.duration_hours) || 2.0) *
+      (parseFloat(selectedEvent.value.hours_multiplier) || 1.0) *
+      100
+    ) / 100;
+
     atts.forEach(a => {
       initialHours[a.user_id] = a.suggested_hours !== undefined 
         ? a.suggested_hours 
-        : (parseFloat(selectedEvent.value.duration_hours) || 2.0);
+        : defaultEffective;
       initialSelected.push(a.user_id);
     });
 
@@ -803,6 +890,25 @@ onUnmounted(() => { clearQrTimers(); });
 }
 
 /* ── Category badge ─────────────────────────────────────────────────── */
+.ev-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+.ev-multiplier-pill {
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 0.18rem 0.5rem;
+  border-radius: 20px;
+  background: rgba(245, 158, 11, 0.2);
+  border: 1px solid rgba(245, 158, 11, 0.5);
+  color: #fbbf24;
+  letter-spacing: 0.3px;
+}
+.detail-mult-hours {
+  color: #fbbf24;
+}
 .ev-category {
   font-size: 0.7rem;
   font-weight: 700;

@@ -23,7 +23,7 @@ async function getUserPeriodMetrics(pool, userId, periodFilter) {
     WITH att_by_user AS (
       SELECT
         ea.user_id,
-        SUM(COALESCE(ea.awarded_hours, e.duration_hours, 0)) AS hours,
+        SUM(COALESCE(ea.awarded_hours, e.duration_hours * COALESCE(e.hours_multiplier, 1), 0)) AS hours,
         COUNT(ea.event_id) AS cnt
       FROM event_attendance ea
       JOIN events e ON ea.event_id = e.id
@@ -58,10 +58,10 @@ async function getUserPeriodMetrics(pool, userId, periodFilter) {
     target_events AS (
       SELECT
         COUNT(ea.event_id)::int AS events_count,
-        COALESCE(SUM(COALESCE(ea.awarded_hours, e.duration_hours, 0)), 0)::float AS event_hours,
-        COALESCE(SUM(CASE WHEN e.category = 'social' THEN COALESCE(ea.awarded_hours, e.duration_hours, 0) ELSE 0 END), 0)::float AS social,
-        COALESCE(SUM(CASE WHEN e.category = 'proiect' THEN COALESCE(ea.awarded_hours, e.duration_hours, 0) ELSE 0 END), 0)::float AS proiect,
-        COALESCE(SUM(CASE WHEN e.category = 'sedinta' THEN COALESCE(ea.awarded_hours, e.duration_hours, 0) ELSE 0 END), 0)::float AS sedinta
+        COALESCE(SUM(COALESCE(ea.awarded_hours, e.duration_hours * COALESCE(e.hours_multiplier, 1), 0)), 0)::float AS event_hours,
+        COALESCE(SUM(CASE WHEN e.category = 'social' THEN COALESCE(ea.awarded_hours, e.duration_hours * COALESCE(e.hours_multiplier, 1), 0) ELSE 0 END), 0)::float AS social,
+        COALESCE(SUM(CASE WHEN e.category = 'proiect' THEN COALESCE(ea.awarded_hours, e.duration_hours * COALESCE(e.hours_multiplier, 1), 0) ELSE 0 END), 0)::float AS proiect,
+        COALESCE(SUM(CASE WHEN e.category = 'sedinta' THEN COALESCE(ea.awarded_hours, e.duration_hours * COALESCE(e.hours_multiplier, 1), 0) ELSE 0 END), 0)::float AS sedinta
       FROM event_attendance ea
       JOIN events e ON ea.event_id = e.id
       WHERE ea.user_id = $1
@@ -147,7 +147,9 @@ module.exports = (pool, verifyToken) => {
   	const userId = req.user.userId;
   	try {
   	  const result = await pool.query(
-  	  	`SELECT e.id, e.title, e.description, e.start_time, e.end_time, e.location, e.category, ea.confirmation_status, ea.confirmed_at
+  	  	`SELECT e.id, e.title, e.description, e.start_time, e.end_time, e.location, e.category,
+  	  	        e.duration_hours, COALESCE(e.hours_multiplier, 1)::float AS hours_multiplier,
+  	  	        ea.confirmation_status, ea.confirmed_at
   	  	 FROM events e
   	  	 JOIN event_attendance ea ON e.id = ea.event_id
   	  	 WHERE ea.user_id = $1 AND e.end_time > NOW()
@@ -168,7 +170,8 @@ module.exports = (pool, verifyToken) => {
     try {
       let query, params;
       if (periodFilter) {
-        query = `SELECT e.id, e.title, e.start_time, e.end_time, e.location, e.duration_hours, e.category, 
+        query = `SELECT e.id, e.title, e.start_time, e.end_time, e.location, e.duration_hours,
+                COALESCE(e.hours_multiplier, 1)::float AS hours_multiplier, e.category, 
                 ea.confirmation_status, ea.awarded_hours 
          FROM events e
          JOIN event_attendance ea ON e.id = ea.event_id
@@ -179,7 +182,8 @@ module.exports = (pool, verifyToken) => {
          ORDER BY e.start_time DESC`;
         params = [userId, periodFilter.start, periodFilter.end];
       } else {
-        query = `SELECT e.id, e.title, e.start_time, e.end_time, e.location, e.duration_hours, e.category, 
+        query = `SELECT e.id, e.title, e.start_time, e.end_time, e.location, e.duration_hours,
+                COALESCE(e.hours_multiplier, 1)::float AS hours_multiplier, e.category, 
                 ea.confirmation_status, ea.awarded_hours 
          FROM events e
          JOIN event_attendance ea ON e.id = ea.event_id
@@ -204,7 +208,8 @@ module.exports = (pool, verifyToken) => {
     try {
       let query, params;
       if (periodFilter) {
-        query = `SELECT e.id, e.title, e.start_time, e.end_time, e.location, e.duration_hours, e.category, 
+        query = `SELECT e.id, e.title, e.start_time, e.end_time, e.location, e.duration_hours,
+                COALESCE(e.hours_multiplier, 1)::float AS hours_multiplier, e.category, 
                 ea.confirmation_status, ea.awarded_hours 
          FROM events e
          LEFT JOIN event_attendance ea
@@ -216,7 +221,8 @@ module.exports = (pool, verifyToken) => {
          ORDER BY e.start_time DESC`;
         params = [userId, periodFilter.start, periodFilter.end];
       } else {
-        query = `SELECT e.id, e.title, e.start_time, e.end_time, e.location, e.duration_hours, e.category, 
+        query = `SELECT e.id, e.title, e.start_time, e.end_time, e.location, e.duration_hours,
+                COALESCE(e.hours_multiplier, 1)::float AS hours_multiplier, e.category, 
                 ea.confirmation_status, ea.awarded_hours 
          FROM events e
          LEFT JOIN event_attendance ea
@@ -816,7 +822,8 @@ router.get('/:id/badges', verifyToken, async (req, res) => {
       let query, params;
       if (periodFilter) {
         query = `
-          SELECT e.id, e.title, e.start_time, e.end_time, e.location, e.duration_hours, e.category, 
+          SELECT e.id, e.title, e.start_time, e.end_time, e.location, e.duration_hours,
+                 COALESCE(e.hours_multiplier, 1)::float AS hours_multiplier, e.category, 
                  ea.confirmation_status, ea.awarded_hours, ea.confirmed_at
           FROM events e
           JOIN event_attendance ea ON e.id = ea.event_id
@@ -829,7 +836,8 @@ router.get('/:id/badges', verifyToken, async (req, res) => {
         params = [id, periodFilter.start, periodFilter.end];
       } else {
         query = `
-          SELECT e.id, e.title, e.start_time, e.end_time, e.location, e.duration_hours, e.category, 
+          SELECT e.id, e.title, e.start_time, e.end_time, e.location, e.duration_hours,
+                 COALESCE(e.hours_multiplier, 1)::float AS hours_multiplier, e.category, 
                  ea.confirmation_status, ea.awarded_hours, ea.confirmed_at
           FROM events e
           JOIN event_attendance ea ON e.id = ea.event_id

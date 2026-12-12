@@ -19,7 +19,7 @@ function buildStatsQuery(periodFilter = null) {
         e.id AS event_id,
         e.title AS event_title,
         e.category, 
-        COALESCE(ea.awarded_hours, e.duration_hours, 0) AS hours,
+        COALESCE(ea.awarded_hours, e.duration_hours * COALESCE(e.hours_multiplier, 1), 0) AS hours,
         e.start_time
       FROM event_attendance ea
       JOIN events e ON ea.event_id = e.id
@@ -170,7 +170,7 @@ const USER_DETAILS_QUERY = `
   WITH UserAllEvents AS (
     SELECT 
       e.id, e.title, e.category,
-      COALESCE(ea.awarded_hours, e.duration_hours, 0) AS awarded_hours,
+      COALESCE(ea.awarded_hours, e.duration_hours * COALESCE(e.hours_multiplier, 1), 0) AS awarded_hours,
       e.start_time, ea.confirmation_status
     FROM event_attendance ea
     JOIN events e ON ea.event_id = e.id

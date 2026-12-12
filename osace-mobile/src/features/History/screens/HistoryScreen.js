@@ -167,7 +167,8 @@ export default function HistoryScreen() {
       }
 
       if (item.confirmation_status === 'attended' || item.confirmation_status === 'checked_in') {
-        const hours = parseFloat(item.awarded_hours ?? item.duration_hours) || 0;
+        const fallbackHours = (parseFloat(item.duration_hours) || 0) * (Number(item.hours_multiplier || 1) || 1);
+        const hours = parseFloat(item.awarded_hours ?? fallbackHours) || 0;
         total += hours;
 
         if (item.category === 'social') social += hours;
@@ -249,6 +250,13 @@ export default function HistoryScreen() {
       statusBg = isDark ? 'rgba(231, 76, 60, 0.15)' : '#FDEDEC';
     }
 
+    const rawMult = Number(item.hours_multiplier || 1);
+    const hasBonusMultiplier = Number.isFinite(rawMult) && rawMult > 1;
+    const multLabel = hasBonusMultiplier
+      ? (Number.isInteger(rawMult) ? String(rawMult) : String(Math.round(rawMult * 100) / 100))
+      : '';
+    const fallbackEarned = (parseFloat(item.duration_hours) || 0) * (hasBonusMultiplier ? rawMult : 1);
+
     return (
       <TouchableOpacity
         style={[styles.eventItem, { borderColor: isDark ? 'rgba(255,255,255,0.06)' : colors.border }]}
@@ -257,8 +265,17 @@ export default function HistoryScreen() {
       >
         <View style={styles.cardHeader}>
           <Text style={styles.eventTitle} numberOfLines={1}>{item.title}</Text>
-          <View style={[styles.tagBadge, { backgroundColor: tag.color + '20' }]}>
-            <Text style={[styles.tagText, { color: tag.color }]}>{tag.label}</Text>
+          <View style={styles.headerBadges}>
+            {hasBonusMultiplier && (
+              <View style={styles.multiplierBadge}>
+                <Text style={styles.multiplierBadgeText}>
+                  {t('events.home.multiplierBadge', { mult: multLabel })}
+                </Text>
+              </View>
+            )}
+            <View style={[styles.tagBadge, { backgroundColor: tag.color + '20' }]}>
+              <Text style={[styles.tagText, { color: tag.color }]}>{tag.label}</Text>
+            </View>
           </View>
         </View>
 
@@ -280,7 +297,7 @@ export default function HistoryScreen() {
               <View style={styles.infoIconWrapper}>
                 <Ionicons name="star" size={14} color="#f1c40f" />
               </View>
-              <Text style={styles.eventHours}>{t('events.history.hoursEarned', { hours: parseFloat(item.awarded_hours ?? item.duration_hours ?? 0).toFixed(1) })}</Text>
+              <Text style={styles.eventHours}>{t('events.history.hoursEarned', { hours: parseFloat(item.awarded_hours ?? fallbackEarned ?? 0).toFixed(1) })}</Text>
             </View>
           )}
         </View>
@@ -551,6 +568,26 @@ export default function HistoryScreen() {
       color: colors.textPrimary,
       flex: 1,
       marginRight: 10,
+    },
+    headerBadges: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      flexShrink: 0,
+    },
+    multiplierBadge: {
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+      borderRadius: 8,
+      backgroundColor: isDark ? 'rgba(245, 158, 11, 0.22)' : '#FEF3C7',
+      borderWidth: 1,
+      borderColor: isDark ? 'rgba(245, 158, 11, 0.5)' : '#F59E0B',
+    },
+    multiplierBadgeText: {
+      fontSize: 10,
+      fontWeight: '900',
+      color: isDark ? '#FBBF24' : '#B45309',
+      letterSpacing: 0.3,
     },
     tagBadge: {
       paddingHorizontal: 10,

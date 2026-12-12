@@ -16,6 +16,7 @@ export default {
     statusRegistered: 'Înscris la această activitate',
     statusCheckedIn: 'Prezență scanată',
     statusAttended: 'Prezență confirmată',
+    multiplierBadge: '⚡ {mult}× ORE',
     emptyTitle: 'Nicio activitate planificată',
     emptySubtitle: 'Momentan nu există activităţi viitoare. Revino curând!',
   },
@@ -51,6 +52,8 @@ export default {
     verifyCta: 'Verifică-ți contul',
     leaveButton: 'Retrage-te din activitate',
     joinButton: 'Înscrie-te la activitate',
+    multiplierTitle: 'Multiplicator {mult}× Ore Activ',
+    multiplierDesc: 'Durată {duration}h → primești {effective} ore de voluntariat!',
   },
 
   myEvents: {

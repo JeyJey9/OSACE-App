@@ -24,6 +24,13 @@ const {
   PUBLIC_CALENDAR_QUERY
 } = require('./event.queries');
 const { enrichUsersWithCosmetics } = require('../Cosmetics/cosmetics.service');
+const {
+  parseHoursMultiplier,
+  normalizeHoursMultiplier,
+  formatMultiplierLabel,
+  formatHoursLabel,
+  computeEventAwardedHours,
+} = require('../../utils/eventHours');
 
 module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
 
@@ -125,7 +132,8 @@ module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
     const userId = req.user.userId;
     try {
       const result = await pool.query(
-        `SELECT id, title, description, start_time, end_time, location, created_by, duration_hours, category, created_at 
+        `SELECT id, title, description, start_time, end_time, location, created_by, duration_hours,
+                COALESCE(hours_multiplier, 1)::float AS hours_multiplier, category, created_at 
          FROM events 
          WHERE created_by = $1 
          ORDER BY start_time DESC`,
@@ -157,7 +165,7 @@ module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
   // POST / (Creare eveniment)
   router.post('/', verifyToken, async (req, res) => {
     const { userId, role } = req.user;
-    const { title, description, start_time, end_time, location, duration_hours, category, send_notification } = req.body;
+    const { title, description, start_time, end_time, location, duration_hours, hours_multiplier, category, send_notification } = req.body;
 
     const canCreate = role === 'admin' || role === 'coordonator' || await checkGlobalPermission(userId, role, 'CAN_CREATE_EVENTS');
     if (!canCreate) return res.status(403).json({ error: 'Nu ai permisiunea de a crea evenimente.' });
@@ -166,22 +174,37 @@ module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
     if (!category || !validCategories.includes(category)) return res.status(400).json({ error: 'Categorie invalidă.' });
     if (!title || !description || !start_time || !end_time || !location || !duration_hours) return res.status(400).json({ error: 'Câmpuri obligatorii lipsă.' });
 
+    const multParsed = parseHoursMultiplier(hours_multiplier);
+    if (!multParsed.valid) {
+      return res.status(400).json({ error: 'Multiplicatorul de ore trebuie să fie între 0.5 și 10.' });
+    }
+    const cleanMultiplier = multParsed.value;
+
     const secret = authenticator.generateSecret();
 
     try {
       const newEvent = await pool.query(
-        `INSERT INTO events (title, description, start_time, end_time, location, created_by, duration_hours, category, totp_secret) 
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
-        [title, description, start_time, end_time, location, userId, duration_hours, category, secret]
+        `INSERT INTO events (title, description, start_time, end_time, location, created_by, duration_hours, hours_multiplier, category, totp_secret) 
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+        [title, description, start_time, end_time, location, userId, duration_hours, cleanMultiplier, category, secret]
       );
       checkBadgesOnEventCreate(userId, pool);
-      await logAction(pool, userId, 'EVENT_CREATE', 'event', newEvent.rows[0].id, { title, category });
+      await logAction(pool, userId, 'EVENT_CREATE', 'event', newEvent.rows[0].id, {
+        title,
+        category,
+        duration_hours: parseFloat(duration_hours),
+        hours_multiplier: cleanMultiplier,
+      });
 
       // LOGICĂ TRIMITERE NOTIFICĂRI
       if (send_notification) {
         try {
           const notificationTitle = 'Un nou eveniment disponibil!';
-          const notificationBody = `Evenimentul "${title}" a fost publicat. Intră în aplicație pentru a te înscrie.`;
+          const effectiveHrs = Math.round((parseFloat(duration_hours) || 0) * cleanMultiplier * 100) / 100;
+          const bonusSuffix = cleanMultiplier > 1
+            ? ` ⚡ Bonus ${formatMultiplierLabel(cleanMultiplier)}× ore (${formatHoursLabel(effectiveHrs)}h)!`
+            : '';
+          const notificationBody = `Evenimentul "${title}" a fost publicat.${bonusSuffix} Intră în aplicație pentru a te înscrie.`;
 
           const notificationResult = await pool.query(
             'INSERT INTO notifications (title, body) VALUES ($1, $2) RETURNING id',
@@ -223,7 +246,10 @@ module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
         }
       }
 
-      res.status(201).json(newEvent.rows[0]);
+      res.status(201).json({
+        ...newEvent.rows[0],
+        hours_multiplier: normalizeHoursMultiplier(newEvent.rows[0].hours_multiplier),
+      });
     } catch (error) {
       console.error('Eroare la crearea evenimentului:', error);
       res.status(500).json({ error: 'Eroare server la creare.' });
@@ -302,6 +328,19 @@ module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
       let newHours = currentAtt.awarded_hours;
       if (role === 'admin' && parsedHours !== null) {
         newHours = parsedHours.toFixed(2);
+      } else if (
+        (newStatus === 'attended' || newStatus === 'checked_in') &&
+        parsedHours === null &&
+        (!currentAtt.awarded_hours || parseFloat(currentAtt.awarded_hours) === 0)
+      ) {
+        const evRes = await pool.query(
+          'SELECT duration_hours, hours_multiplier, start_time, end_time FROM events WHERE id = $1',
+          [eventIdNum]
+        );
+        if (evRes.rows.length > 0) {
+          const calc = computeEventAwardedHours(evRes.rows[0], null);
+          newHours = calc.effectiveFullHours.toFixed(2);
+        }
       }
 
       let checkInTime = currentAtt.check_in_time;
@@ -600,47 +639,37 @@ module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
       );
 
       const attendance = attendanceResult.rows[0];
-      const eventStart = new Date(event.start_time);
-      const eventEnd = new Date(event.end_time);
-      const fullDuration = parseFloat(event.duration_hours) || 2.0;
+      const baseCalc = computeEventAwardedHours(event, null);
+      const fullDuration = baseCalc.fullDuration;
+      const multiplier = baseCalc.multiplier;
+      const effectiveFullHours = baseCalc.effectiveFullHours;
 
       // 4. Protecție scanare repetată: dacă utilizatorul a scanat deja, confirmăm fără eroare
       if (attendance && attendance.check_in_time) {
-        const hoursNum = attendance.awarded_hours !== null ? parseFloat(attendance.awarded_hours) : fullDuration;
+        const hoursNum = attendance.awarded_hours !== null ? parseFloat(attendance.awarded_hours) : effectiveFullHours;
         console.log(`[QR SCAN INFO] Utilizatorul ${userId} a scanat deja la event ${eventId}. Ore alocate: ${hoursNum}`);
         return res.status(200).json({
           message: `Prezenta ta este deja inregistrata pentru acest eveniment. Ore alocate: ${hoursNum}.`,
           status: attendance.confirmation_status || 'checked_in',
           hours: hoursNum,
+          hours_multiplier: multiplier,
           alreadyRecorded: true
         });
       }
 
-      // 5. Calcul punctualitate și ore pe baza sosirii
+      // 5. Calcul punctualitate și ore pe baza sosirii (cu multiplicator de ore)
       const checkInTime = new Date();
-      const minutesLate = Math.round((checkInTime.getTime() - eventStart.getTime()) / (1000 * 60));
-
-      let awardedHours = fullDuration;
-      let punctualityStatus = 'on_time';
+      const { awardedHours, punctualityStatus, minutesLate } = computeEventAwardedHours(event, checkInTime);
       let feedbackMessage = '';
+      const multNote = multiplier > 1 ? ` (${formatHoursLabel(fullDuration)}h × ${formatMultiplierLabel(multiplier)})` : '';
 
-      if (minutesLate <= 15) {
-        awardedHours = fullDuration;
-        punctualityStatus = 'on_time';
-        feedbackMessage = `Prezenta confirmata. Ai primit ${awardedHours} ore.`;
+      if (punctualityStatus === 'on_time') {
+        feedbackMessage = `Prezenta confirmata. Ai primit ${formatHoursLabel(awardedHours)} ore${multNote}.`;
+      } else if (punctualityStatus === 'late_critical') {
+        feedbackMessage = 'Prezenta a fost notata (sosire spre finalul activitatii, 0 ore alocate).';
       } else {
-        const remainingMs = Math.max(0, eventEnd.getTime() - checkInTime.getTime());
-        const remainingHours = remainingMs / (1000 * 60 * 60);
-
-        if (remainingHours <= 0.5) {
-          punctualityStatus = 'late_critical';
-          awardedHours = 0;
-          feedbackMessage = 'Prezenta a fost notata (sosire spre finalul activitatii, 0 ore alocate).';
-        } else {
-          punctualityStatus = 'late';
-          awardedHours = Math.min(fullDuration, Math.max(0.25, Math.round(remainingHours * 4) / 4));
-          feedbackMessage = `Prezenta inregistrata (intarziere ${minutesLate} min). Ai primit ${awardedHours} ore proportional.`;
-        }
+        const lateMultNote = multiplier > 1 ? ` (×${formatMultiplierLabel(multiplier)})` : '';
+        feedbackMessage = `Prezenta inregistrata (intarziere ${minutesLate} min). Ai primit ${formatHoursLabel(awardedHours)} ore proportional${lateMultNote}.`;
       }
 
       // 6. Salvare în baza de date cu status checked_in (rămâne în desfășurare până la finalul evenimentului)
@@ -667,11 +696,12 @@ module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
         return true;
       });
 
-      console.log(`[QR SCAN SUCCESS] Check-in efectuat pentru user ${userId}, event ${eventId}. Status: ${punctualityStatus}, Ore: ${awardedHours}`);
+      console.log(`[QR SCAN SUCCESS] Check-in efectuat pentru user ${userId}, event ${eventId}. Status: ${punctualityStatus}, Ore: ${awardedHours} (x${multiplier})`);
       return res.status(200).json({
         message: feedbackMessage,
         status: 'checked_in',
         hours: awardedHours,
+        hours_multiplier: multiplier,
         punctualityStatus: punctualityStatus,
         unlocked_badges: unlockedBadges,
       });
@@ -720,26 +750,81 @@ module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
 
   // --- EDITARE ȘI ȘTERGERE EVENIMENT ---
 
-  // PUT /:id (Editare eveniment)
+  // PUT /:id (Editare eveniment + recalculare opțională ore participanți)
   router.put('/:id', verifyToken, async (req, res) => {
     const { id } = req.params;
     const { userId, role } = req.user;
-    const { title, description, start_time, end_time, location, duration_hours, category } = req.body;
+    const { title, description, start_time, end_time, location, duration_hours, hours_multiplier, recalculate_hours, category } = req.body;
 
     try {
       const hasAccess = await checkEventAccess(id, userId, role, 'CAN_EDIT_EVENTS');
       if (!hasAccess) return res.status(403).json({ error: 'Nu ai permisiunea de a edita acest eveniment.' });
 
+      let cleanMultiplier;
+      if (hours_multiplier === undefined) {
+        const existingRes = await pool.query('SELECT hours_multiplier FROM events WHERE id = $1', [id]);
+        if (existingRes.rowCount === 0) {
+          return res.status(404).json({ error: 'Evenimentul nu a fost găsit.' });
+        }
+        cleanMultiplier = normalizeHoursMultiplier(existingRes.rows[0].hours_multiplier);
+      } else {
+        const multParsed = parseHoursMultiplier(hours_multiplier);
+        if (!multParsed.valid) {
+          return res.status(400).json({ error: 'Multiplicatorul de ore trebuie să fie între 0.5 și 10.' });
+        }
+        cleanMultiplier = multParsed.value;
+      }
+
       const updatedEvent = await pool.query(
-        `UPDATE events SET title = $1, description = $2, start_time = $3, end_time = $4, location = $5, duration_hours = $6, category = $7 WHERE id = $8 RETURNING *`,
-        [title, description, start_time, end_time, location, duration_hours, category, id]
+        `UPDATE events
+         SET title = $1, description = $2, start_time = $3, end_time = $4, location = $5,
+             duration_hours = $6, hours_multiplier = $7, category = $8
+         WHERE id = $9
+         RETURNING *`,
+        [title, description, start_time, end_time, location, duration_hours, cleanMultiplier, category, id]
       );
       if (updatedEvent.rowCount === 0) {
         return res.status(404).json({ error: 'Evenimentul nu a fost găsit.' });
       }
-      await logAction(pool, userId, 'EVENT_UPDATE', 'event', parseInt(id, 10), { title, category });
-      res.json(updatedEvent.rows[0]);
+
+      const savedEvent = updatedEvent.rows[0];
+      let recalculatedCount = 0;
+
+      if (recalculate_hours === true) {
+        const existingAttendance = await pool.query(
+          `SELECT user_id, check_in_time, confirmation_status
+           FROM event_attendance
+           WHERE event_id = $1 AND confirmation_status IN ('checked_in', 'attended')`,
+          [id]
+        );
+
+        for (const att of existingAttendance.rows) {
+          const calc = computeEventAwardedHours(savedEvent, att.check_in_time);
+          await pool.query(
+            `UPDATE event_attendance
+             SET awarded_hours = $1
+             WHERE event_id = $2 AND user_id = $3`,
+            [calc.awardedHours, id, att.user_id]
+          );
+          recalculatedCount += 1;
+        }
+      }
+
+      await logAction(pool, userId, 'EVENT_UPDATE', 'event', parseInt(id, 10), {
+        title,
+        category,
+        duration_hours: parseFloat(duration_hours),
+        hours_multiplier: cleanMultiplier,
+        recalculate_hours: Boolean(recalculate_hours),
+        recalculated_count: recalculatedCount,
+      });
+      res.json({
+        ...savedEvent,
+        hours_multiplier: normalizeHoursMultiplier(savedEvent.hours_multiplier),
+        recalculated_count: recalculatedCount,
+      });
     } catch (error) {
+      console.error('Eroare la editarea evenimentului:', error);
       res.status(500).json({ error: 'Eroare server la editare.' });
     }
   });
@@ -775,7 +860,12 @@ module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
         return res.status(403).json({ error: 'Nu ai permisiunea de a vizualiza prezențele acestui eveniment.' });
       }
 
-      const eventResult = await pool.query('SELECT id, title, start_time, end_time, duration_hours, category, location FROM events WHERE id = $1', [id]);
+      const eventResult = await pool.query(
+        `SELECT id, title, start_time, end_time, duration_hours,
+                COALESCE(hours_multiplier, 1)::float AS hours_multiplier, category, location
+         FROM events WHERE id = $1`,
+        [id]
+      );
       if (eventResult.rows.length === 0) {
         return res.status(404).json({ error: 'Eveniment negăsit.' });
       }
@@ -804,35 +894,9 @@ module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
         [id]
       );
 
-      const eventStart = new Date(event.start_time);
-      const eventEnd = new Date(event.end_time);
-      const fullDuration = parseFloat(event.duration_hours) || 2.0;
-
       const attendees = attendeesResult.rows.map(row => {
-        let minutesLate = 0;
-        let punctualityStatus = 'unknown';
-        let suggestedHours = fullDuration;
-
-        if (row.check_in_time) {
-          const checkIn = new Date(row.check_in_time);
-          minutesLate = Math.round((checkIn.getTime() - eventStart.getTime()) / (1000 * 60));
-
-          if (minutesLate <= 15) {
-            punctualityStatus = 'on_time';
-            suggestedHours = fullDuration;
-          } else {
-            const remainingMs = Math.max(0, eventEnd.getTime() - checkIn.getTime());
-            const remainingHours = remainingMs / (1000 * 60 * 60);
-
-            if (remainingHours <= 0.5) {
-              punctualityStatus = 'late_critical';
-              suggestedHours = 0;
-            } else {
-              punctualityStatus = 'late';
-              suggestedHours = Math.min(fullDuration, Math.max(0.25, Math.round(remainingHours * 4) / 4));
-            }
-          }
-        }
+        const calc = computeEventAwardedHours(event, row.check_in_time);
+        let suggestedHours = calc.awardedHours;
 
         if (row.confirmation_status === 'attended' && row.awarded_hours !== null) {
           suggestedHours = parseFloat(row.awarded_hours);
@@ -840,8 +904,8 @@ module.exports = (pool, mailTransporter, verifyToken, verifyManager) => {
 
         return {
           ...row,
-          minutes_late: minutesLate,
-          punctuality_status: punctualityStatus,
+          minutes_late: calc.minutesLate,
+          punctuality_status: calc.punctualityStatus,
           suggested_hours: suggestedHours
         };
       });

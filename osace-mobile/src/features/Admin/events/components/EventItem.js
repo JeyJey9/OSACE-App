@@ -28,6 +28,11 @@ const EventItem = memo(({ item, can, navigation, openQrModal, openTeamModal, han
   const catLabel = ['sedinta', 'social', 'proiect'].includes(catKey)
     ? t(`common.categories.${catKey}`)
     : catKey;
+  const rawMult = Number(item.hours_multiplier || 1);
+  const hasBonusMultiplier = Number.isFinite(rawMult) && rawMult > 1;
+  const multLabel = hasBonusMultiplier
+    ? (Number.isInteger(rawMult) ? String(rawMult) : String(Math.round(rawMult * 100) / 100))
+    : '';
 
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
 
@@ -36,7 +41,12 @@ const EventItem = memo(({ item, can, navigation, openQrModal, openTeamModal, han
       {/* HEADER ROW */}
       <View style={styles.itemHeader}>
         <Text style={styles.eventTitle} numberOfLines={2}>{item.title}</Text>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          {hasBonusMultiplier && (
+            <View style={styles.multiplierPill}>
+              <Text style={styles.multiplierPillText}>⚡ {multLabel}×</Text>
+            </View>
+          )}
           <View style={styles.idBadge}>
             <Text style={styles.idBadgeText}>{t('admin.events.item.idBadge', { id: item.id })}</Text>
           </View>
@@ -82,7 +92,14 @@ const EventItem = memo(({ item, can, navigation, openQrModal, openTeamModal, han
         {canManageParticipants && (
           <TouchableOpacity
             style={[styles.button, styles.participantsButton]}
-            onPress={() => navigation.navigate('EventParticipants', { eventId: item.id, eventTitle: item.title })}
+            onPress={() =>
+              navigation.navigate('EventParticipants', {
+                eventId: item.id,
+                eventTitle: item.title,
+                eventDuration: item.duration_hours,
+                hoursMultiplier: item.hours_multiplier,
+              })
+            }
             activeOpacity={0.8}
           >
             <Ionicons name="people" size={15} color="white" />
@@ -179,6 +196,19 @@ const createStyles = (colors, isDark) => StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
     color: colors.textSecondary,
+  },
+  multiplierPill: {
+    backgroundColor: isDark ? 'rgba(245, 158, 11, 0.22)' : '#FEF3C7',
+    borderWidth: 1,
+    borderColor: isDark ? 'rgba(245, 158, 11, 0.5)' : '#F59E0B',
+    paddingHorizontal: 6,
+    paddingVertical: 2.5,
+    borderRadius: 6,
+  },
+  multiplierPillText: {
+    fontSize: 9.5,
+    fontWeight: '900',
+    color: isDark ? '#FBBF24' : '#B45309',
   },
   categoryTag: {
     paddingHorizontal: 8,

@@ -52,8 +52,8 @@ async function getUserWallet(db, userId, preloadedSettings = null) {
   const query = `
     WITH eligible_events AS (
       SELECT
-        COALESCE(SUM(COALESCE(ea.awarded_hours, e.duration_hours, 0)), 0)::float AS raw_hours,
-        COALESCE(SUM(COALESCE(ea.awarded_hours, e.duration_hours, 0) * COALESCE(e.points_multiplier, 1.0)), 0)::float AS weighted_hours
+        COALESCE(SUM(COALESCE(ea.awarded_hours, e.duration_hours * COALESCE(e.hours_multiplier, 1), 0)), 0)::float AS raw_hours,
+        COALESCE(SUM(COALESCE(ea.awarded_hours, e.duration_hours * COALESCE(e.hours_multiplier, 1), 0) * COALESCE(e.points_multiplier, 1.0)), 0)::float AS weighted_hours
       FROM event_attendance ea
       JOIN events e ON ea.event_id = e.id
       WHERE ea.user_id = $1
@@ -68,7 +68,7 @@ async function getUserWallet(db, userId, preloadedSettings = null) {
         AND sc.created_at >= $2::timestamptz
     ),
     all_events AS (
-      SELECT COALESCE(SUM(COALESCE(ea.awarded_hours, e.duration_hours, 0)), 0)::float AS hours
+      SELECT COALESCE(SUM(COALESCE(ea.awarded_hours, e.duration_hours * COALESCE(e.hours_multiplier, 1), 0)), 0)::float AS hours
       FROM event_attendance ea
       JOIN events e ON ea.event_id = e.id
       WHERE ea.user_id = $1

@@ -521,7 +521,7 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
       const usersResult = await pool.query(
         `SELECT u.id, u.display_name, u.first_name, u.last_name, u.email, u.role, u.avatar_url, u.created_at, u.student_verification_status,
                 (
-                  (SELECT COALESCE(SUM(COALESCE(ea.awarded_hours, e.duration_hours, 0)), 0) 
+                  (SELECT COALESCE(SUM(COALESCE(ea.awarded_hours, e.duration_hours * COALESCE(e.hours_multiplier, 1), 0)), 0) 
                    FROM event_attendance ea 
                    JOIN events e ON ea.event_id = e.id
                    WHERE ea.user_id = u.id AND ea.confirmation_status = 'attended'
@@ -549,7 +549,7 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
       const usersResult = await pool.query(
         `SELECT u.id, u.display_name, u.first_name, u.last_name, u.email, u.role, u.avatar_url, u.created_at, u.student_verification_status,
                 (
-                  (SELECT COALESCE(SUM(COALESCE(ea.awarded_hours, e.duration_hours, 0)), 0) 
+                  (SELECT COALESCE(SUM(COALESCE(ea.awarded_hours, e.duration_hours * COALESCE(e.hours_multiplier, 1), 0)), 0) 
                    FROM event_attendance ea 
                    JOIN events e ON ea.event_id = e.id
                    WHERE ea.user_id = u.id AND ea.confirmation_status = 'attended'
@@ -647,7 +647,7 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
   router.get('/events/all', [verifyToken, verifyEventManagerOrElevated], async (req, res) => {
     const { search, category } = req.query;
 
-    let queryString = 'SELECT * FROM events';
+    let queryString = 'SELECT *, COALESCE(hours_multiplier, 1)::float AS hours_multiplier FROM events';
     const queryParams = [];
     let whereClauses = [];
 

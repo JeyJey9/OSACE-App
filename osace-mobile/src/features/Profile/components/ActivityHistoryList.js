@@ -61,7 +61,13 @@ function ActivityHistoryList({ events = [], title }) {
         const catLabel = CATEGORY_STYLE_MAP[event.category]
           ? t(`common.categories.${event.category}`)
           : t('profile.history.categoryDefault');
-        const hoursNum = parseFloat(event.awarded_hours || event.duration_hours || 0);
+        const rawMult = Number(event.hours_multiplier || 1);
+        const hasBonusMultiplier = Number.isFinite(rawMult) && rawMult > 1;
+        const multLabel = hasBonusMultiplier
+          ? (Number.isInteger(rawMult) ? String(rawMult) : String(Math.round(rawMult * 100) / 100))
+          : '';
+        const fallbackHrs = (parseFloat(event.duration_hours) || 0) * (hasBonusMultiplier ? rawMult : 1);
+        const hoursNum = parseFloat(event.awarded_hours ?? fallbackHrs) || 0;
         const hoursUnit = t('common.hoursShort');
         const hoursFormatted = Number.isInteger(hoursNum) ? `${hoursNum}${hoursUnit}` : `${hoursNum.toFixed(1)}${hoursUnit}`;
         const locationText = event.location?.trim() || t('profile.history.defaultLocation');
@@ -85,13 +91,20 @@ function ActivityHistoryList({ events = [], title }) {
                 </View>
               </View>
 
-              {/* Tag Categorie */}
+              {/* Tag Categorie + Multiplicator */}
               <View style={styles.categoryRow}>
                 <View style={[styles.categoryChip, { backgroundColor: `${catMeta.color}20` }]}>
                   <Text style={[styles.categoryText, { color: catMeta.color }]}>
                     {catLabel}
                   </Text>
                 </View>
+                {hasBonusMultiplier && (
+                  <View style={styles.multiplierChip}>
+                    <Text style={styles.multiplierText}>
+                      {t('events.home.multiplierBadge', { mult: multLabel })}
+                    </Text>
+                  </View>
+                )}
               </View>
 
               {/* Informații Metadate: Dată + Locație vizibilă */}
@@ -246,7 +259,22 @@ const createStyles = (colors, isDark) => StyleSheet.create({
   categoryRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
     marginBottom: 10,
+  },
+  multiplierChip: {
+    paddingHorizontal: 7,
+    paddingVertical: 2.5,
+    borderRadius: 6,
+    backgroundColor: isDark ? 'rgba(245, 158, 11, 0.22)' : '#FEF3C7',
+    borderWidth: 1,
+    borderColor: isDark ? 'rgba(245, 158, 11, 0.5)' : '#F59E0B',
+  },
+  multiplierText: {
+    fontSize: 10,
+    fontWeight: '900',
+    color: isDark ? '#FBBF24' : '#B45309',
   },
   categoryChip: {
     paddingHorizontal: 8,

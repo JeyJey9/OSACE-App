@@ -27,6 +27,9 @@
             <span class="badge-pill" :class="getCategoryClass(event.category)">
               {{ formatCategory(event.category) }}
             </span>
+            <span v-if="hasBonusMultiplier" class="badge-pill badge-multiplier">
+              ⚡ {{ formattedMultiplier }}× ORE
+            </span>
             <h1 class="event-title">{{ event.title }}</h1>
           </div>
           <div class="meta-details">
@@ -42,7 +45,10 @@
             <span class="meta-divider">•</span>
             <span class="meta-item">
               <Clock :size="14" class="text-primary" />
-              <span>{{ event.duration_hours }} {{ event.duration_hours === 1 ? 'oră' : 'ore' }}</span>
+              <span v-if="hasBonusMultiplier" class="meta-multiplier-hours">
+                {{ formatCleanNum(event.duration_hours) }}h × {{ formattedMultiplier }} = <strong>{{ formattedEffectiveHours }} ore</strong>
+              </span>
+              <span v-else>{{ event.duration_hours }} {{ event.duration_hours === 1 ? 'oră' : 'ore' }}</span>
             </span>
           </div>
         </div>
@@ -87,6 +93,14 @@
       <!-- LEFT: QR Code Stage & Instruction Bar -->
       <section class="qr-stage-card glass-panel">
         <div class="qr-hero-container">
+          <!-- Bonus Hours Multiplier Banner on Projector -->
+          <div v-if="hasBonusMultiplier" class="projector-multiplier-banner">
+            <span class="mult-banner-pill">⚡ {{ formattedMultiplier }}× ORE</span>
+            <span class="mult-banner-text">
+              Activitate cu multiplicator — primești <strong>{{ formattedEffectiveHours }} ore</strong> de voluntariat!
+            </span>
+          </div>
+
           <!-- QR Target Display -->
           <div class="qr-card-wrapper">
             <div v-if="qrLoading && !qrCodeUrl" class="qr-loading-box">
@@ -387,6 +401,26 @@ const updateClock = () => {
   currentTime.value = now.toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 };
 
+const formatCleanNum = (val) => {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return '0';
+  const r = Math.round(n * 100) / 100;
+  return Number.isInteger(r) ? String(r) : String(r);
+};
+
+const eventMultiplier = computed(() => {
+  const m = Number(event.value?.hours_multiplier || 1);
+  return Number.isFinite(m) && m >= 0.5 && m <= 10 ? m : 1;
+});
+
+const hasBonusMultiplier = computed(() => eventMultiplier.value > 1);
+const formattedMultiplier = computed(() => formatCleanNum(eventMultiplier.value));
+const effectiveFullHours = computed(() => {
+  const base = parseFloat(event.value?.duration_hours) || 2.0;
+  return Math.round(base * eventMultiplier.value * 100) / 100;
+});
+const formattedEffectiveHours = computed(() => formatCleanNum(effectiveFullHours.value));
+
 // Timer bar class based on countdown remaining (proportional pentru 15s)
 const getTimerBarClass = computed(() => {
   if (countdown.value <= 3) return 'progress-critical';
@@ -426,11 +460,12 @@ const fetchAttendanceReview = async () => {
     attendees.value = res.data.attendees || [];
 
     // Initialize hours and selections
+    const fallbackHours = effectiveFullHours.value;
     attendees.value.forEach(person => {
       if (hoursMap[person.user_id] === undefined) {
         hoursMap[person.user_id] = person.suggested_hours !== undefined 
           ? person.suggested_hours 
-          : (parseFloat(event.value?.duration_hours) || 2.0);
+          : fallbackHours;
       }
       if (!selectedUserIds.value.includes(person.user_id)) {
         selectedUserIds.value.push(person.user_id);
@@ -447,10 +482,11 @@ const submitBulkValidation = async () => {
   validating.value = true;
 
   try {
+    const fallbackHours = effectiveFullHours.value;
     const payload = {
       attendees: selectedUserIds.value.map(uid => ({
         userId: uid,
-        hours: hoursMap[uid] !== undefined ? hoursMap[uid] : (parseFloat(event.value?.duration_hours) || 2.0)
+        hours: hoursMap[uid] !== undefined ? hoursMap[uid] : fallbackHours
       }))
     };
 
@@ -767,6 +803,51 @@ onUnmounted(() => {
 
 .meta-divider {
   color: #475569;
+}
+
+.badge-multiplier {
+  background: rgba(245, 158, 11, 0.22);
+  border: 1px solid rgba(245, 158, 11, 0.6);
+  color: #fbbf24;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  flex-shrink: 0;
+}
+
+.meta-multiplier-hours {
+  color: #fbbf24;
+}
+
+.projector-multiplier-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.55rem 1.15rem;
+  border-radius: 9999px;
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.2), rgba(217, 119, 6, 0.14));
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  box-shadow: 0 0 24px rgba(245, 158, 11, 0.18);
+}
+
+.mult-banner-pill {
+  background: #f59e0b;
+  color: #0b1120;
+  font-weight: 900;
+  font-size: 0.85rem;
+  padding: 0.22rem 0.65rem;
+  border-radius: 9999px;
+  letter-spacing: 0.5px;
+  flex-shrink: 0;
+}
+
+.mult-banner-text {
+  color: #fde68a;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.mult-banner-text strong {
+  color: #ffffff;
 }
 
 /* Skeleton */

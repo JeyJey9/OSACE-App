@@ -40,7 +40,7 @@ const findPeriodChampion = async (pool, start, end) => {
     LEFT JOIN (
       SELECT
         ea.user_id,
-        SUM(COALESCE(ea.awarded_hours, e.duration_hours, 0)) AS hours,
+        SUM(COALESCE(ea.awarded_hours, e.duration_hours * COALESCE(e.hours_multiplier, 1), 0)) AS hours,
         COUNT(ea.event_id) AS cnt
       FROM event_attendance ea
       JOIN events e ON ea.event_id = e.id

@@ -248,10 +248,21 @@ export default function EventDetailScreen() {
     coordinator_frame_key,
     coordinator_title,
     coordinator_title_key,
+    duration_hours,
+    hours_multiplier,
     is_attending,
     confirmation_status,
   } = eventData;
   const tag = CATEGORY_TAGS[category] || CATEGORY_TAGS.default;
+  const multValue = Number(hours_multiplier || 1);
+  const hasBonusMultiplier = Number.isFinite(multValue) && multValue > 1;
+  const multLabel = hasBonusMultiplier
+    ? (Number.isInteger(multValue) ? String(multValue) : String(Math.round(multValue * 100) / 100))
+    : '1';
+  const baseDurationNum = Number(duration_hours || 0);
+  const effectiveHoursNum = Math.round(baseDurationNum * multValue * 100) / 100;
+  const baseDurationLabel = Number.isInteger(baseDurationNum) ? String(baseDurationNum) : String(Math.round(baseDurationNum * 100) / 100);
+  const effectiveHoursLabel = Number.isInteger(effectiveHoursNum) ? String(effectiveHoursNum) : String(effectiveHoursNum);
   const isEventOver = new Date(safeEndTime) < new Date();
   const startTimeFmt = format(new Date(safeStartTime), 'dd MMM, HH:mm', { locale: dateLocale });
   const endTimeFmt = format(new Date(safeEndTime), 'HH:mm', { locale: dateLocale });
@@ -315,14 +326,27 @@ export default function EventDetailScreen() {
           >
             <Ionicons name="arrow-back" size={22} color={colors.textPrimary} />
           </TouchableOpacity>
-          <View style={[styles.tagContainer, { backgroundColor: tag.color + '20' }]}>
-            <Text
-              style={[styles.tagText, { color: tag.color }]}
-              numberOfLines={1}
-              maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
-            >
-              {tag.label}
-            </Text>
+          <View style={styles.topBarBadges}>
+            <View style={[styles.tagContainer, { backgroundColor: tag.color + '20' }]}>
+              <Text
+                style={[styles.tagText, { color: tag.color }]}
+                numberOfLines={1}
+                maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+              >
+                {tag.label}
+              </Text>
+            </View>
+            {hasBonusMultiplier && (
+              <View style={styles.topMultiplierPill}>
+                <Text
+                  style={styles.topMultiplierText}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+                >
+                  {t('events.home.multiplierBadge', { mult: multLabel })}
+                </Text>
+              </View>
+            )}
           </View>
         </View>
       </View>
@@ -419,6 +443,25 @@ export default function EventDetailScreen() {
             />
           </View>
         </View>
+
+        {hasBonusMultiplier && baseDurationNum > 0 && (
+          <View style={[styles.multiplierBanner, { marginHorizontal: horizontalPadding }]}>
+            <View style={styles.multiplierIconWrap}>
+              <Ionicons name="flash" size={20} color={isDark ? '#FBBF24' : '#D97706'} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.multiplierBannerTitle} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+                {t('events.detail.multiplierTitle', { mult: multLabel })}
+              </Text>
+              <Text style={styles.multiplierBannerDesc} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+                {t('events.detail.multiplierDesc', {
+                  duration: baseDurationLabel,
+                  effective: effectiveHoursLabel,
+                })}
+              </Text>
+            </View>
+          </View>
+        )}
 
         {/* Overlapping Avatar Stack for Attendees */}
         <View style={[styles.attendeesBlock, { paddingHorizontal: horizontalPadding }]}>
@@ -623,6 +666,52 @@ const createStyles = (colors, isDark, insets) => StyleSheet.create({
   infoValue: { fontSize: 14, fontWeight: '700', color: colors.textPrimary },
   verticalDivider: { width: 1, height: '80%', backgroundColor: colors.border, marginHorizontal: 10 },
   horizontalDivider: { height: 1, backgroundColor: colors.border, marginVertical: 10 },
+  topBarBadges: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
+  topMultiplierPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 12,
+    backgroundColor: isDark ? 'rgba(245, 158, 11, 0.24)' : '#FEF3C7',
+    borderWidth: 1,
+    borderColor: isDark ? 'rgba(245, 158, 11, 0.55)' : '#F59E0B',
+  },
+  topMultiplierText: {
+    fontSize: 11,
+    fontWeight: '900',
+    color: isDark ? '#FBBF24' : '#B45309',
+    letterSpacing: 0.4,
+  },
+  multiplierBanner: {
+    marginTop: 14,
+    padding: 14,
+    borderRadius: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: isDark ? 'rgba(245, 158, 11, 0.14)' : '#FFFBEB',
+    borderWidth: 1,
+    borderColor: isDark ? 'rgba(245, 158, 11, 0.42)' : '#F59E0B',
+  },
+  multiplierIconWrap: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: isDark ? 'rgba(245, 158, 11, 0.22)' : '#FEF3C7',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  multiplierBannerTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: isDark ? '#FBBF24' : '#B45309',
+    marginBottom: 2,
+  },
+  multiplierBannerDesc: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: isDark ? '#FDE68A' : '#92400E',
+    lineHeight: 17,
+  },
   
   attendeesBlock: { marginTop: 25, paddingHorizontal: 20 },
   sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 15 },

@@ -221,17 +221,17 @@ const getUserAttendanceMetrics = async (userId, pool, includeSocial = false) => 
   const statsQuery = `
     SELECT
       COUNT(ea.event_id) AS total_events,
-      (COALESCE(SUM(COALESCE(ea.awarded_hours, e.duration_hours, 0)), 0) +
+      (COALESCE(SUM(COALESCE(ea.awarded_hours, e.duration_hours * COALESCE(e.hours_multiplier, 1), 0)), 0) +
        COALESCE((SELECT SUM(awarded_hours) FROM special_contributions WHERE user_id = $1 AND status = 'approved'), 0)
       ) AS total_hours,
       COUNT(CASE WHEN e.category = 'sedinta' THEN 1 END) AS total_sedinte,
       COUNT(CASE WHEN e.category = 'social' THEN 1 END) AS total_social,
       COUNT(CASE WHEN e.category = 'proiect' THEN 1 END) AS total_proiect,
-      COALESCE(SUM(CASE WHEN e.category = 'sedinta' THEN COALESCE(ea.awarded_hours, e.duration_hours, 0) ELSE 0 END), 0) AS hours_sedinte,
-      COALESCE(SUM(CASE WHEN e.category = 'social' THEN COALESCE(ea.awarded_hours, e.duration_hours, 0) ELSE 0 END), 0) AS hours_social,
-      COALESCE(SUM(CASE WHEN e.category = 'proiect' THEN COALESCE(ea.awarded_hours, e.duration_hours, 0) ELSE 0 END), 0) AS hours_proiect,
+      COALESCE(SUM(CASE WHEN e.category = 'sedinta' THEN COALESCE(ea.awarded_hours, e.duration_hours * COALESCE(e.hours_multiplier, 1), 0) ELSE 0 END), 0) AS hours_sedinte,
+      COALESCE(SUM(CASE WHEN e.category = 'social' THEN COALESCE(ea.awarded_hours, e.duration_hours * COALESCE(e.hours_multiplier, 1), 0) ELSE 0 END), 0) AS hours_social,
+      COALESCE(SUM(CASE WHEN e.category = 'proiect' THEN COALESCE(ea.awarded_hours, e.duration_hours * COALESCE(e.hours_multiplier, 1), 0) ELSE 0 END), 0) AS hours_proiect,
       COUNT(CASE WHEN date_trunc('month', e.start_time) = date_trunc('month', CURRENT_TIMESTAMP) THEN 1 END) AS monthly_events,
-      COALESCE(SUM(CASE WHEN date_trunc('week', e.start_time) = date_trunc('week', CURRENT_TIMESTAMP) THEN COALESCE(ea.awarded_hours, e.duration_hours, 0) ELSE 0 END), 0) AS weekly_hours,
+      COALESCE(SUM(CASE WHEN date_trunc('week', e.start_time) = date_trunc('week', CURRENT_TIMESTAMP) THEN COALESCE(ea.awarded_hours, e.duration_hours * COALESCE(e.hours_multiplier, 1), 0) ELSE 0 END), 0) AS weekly_hours,
       COUNT(CASE WHEN EXTRACT(HOUR FROM e.start_time) >= 18 THEN 1 END) AS evening_events
     FROM event_attendance ea
     JOIN events e ON ea.event_id = e.id

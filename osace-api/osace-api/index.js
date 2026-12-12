@@ -839,6 +839,17 @@ async function runStartupMigrations() {
   }
 
   await ensureCosmeticsSchemaAndSeed(pool);
+
+  // Asigură coloana hours_multiplier pe tabela events (multiplicator ore voluntariat)
+  try {
+    await pool.query(`
+      ALTER TABLE events
+        ADD COLUMN IF NOT EXISTS hours_multiplier NUMERIC(4,2) NOT NULL DEFAULT 1.0;
+    `);
+    console.log('[DB] events.hours_multiplier column ensured.');
+  } catch (e) {
+    console.warn('[DB] Could not ensure events.hours_multiplier column:', e.message);
+  }
 }
 
 async function startServer() {

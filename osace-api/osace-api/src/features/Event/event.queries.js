@@ -5,6 +5,8 @@
 const HOME_EVENTS_QUERY = `
   SELECT 
     e.id, e.title, e.description, e.start_time, e.end_time, e.location, e.created_at, e.category,
+    e.duration_hours,
+    COALESCE(e.hours_multiplier, 1)::float AS hours_multiplier,
     (SELECT COUNT(*)::int FROM event_attendance WHERE event_id = e.id) as participant_count,
     (
       SELECT json_agg(json_build_object('avatar_url', u.avatar_url))
@@ -26,6 +28,8 @@ const HOME_EVENTS_QUERY = `
 const HOME_EVENTS_ALL_QUERY = `
   SELECT 
     e.id, e.title, e.description, e.start_time, e.end_time, e.location, e.created_at, e.category,
+    e.duration_hours,
+    COALESCE(e.hours_multiplier, 1)::float AS hours_multiplier,
     (ea.user_id IS NOT NULL) AS is_attending,
     ea.confirmation_status,
     (SELECT COUNT(*)::int FROM event_attendance WHERE event_id = e.id) as participant_count,
@@ -88,6 +92,7 @@ const EVENT_DETAILS_QUERY = `
     e.created_by,
     e.created_at,
     e.duration_hours,
+    COALESCE(e.hours_multiplier, 1)::float AS hours_multiplier,
     e.category,
     u.display_name as coordinator_name,
     u.avatar_url as coordinator_avatar,
@@ -108,6 +113,8 @@ const EVENT_DETAILS_QUERY = `
 const PUBLIC_CALENDAR_QUERY = `
   SELECT 
     e.id, e.title, e.description, e.start_time, e.end_time, e.location, e.category,
+    e.duration_hours,
+    COALESCE(e.hours_multiplier, 1)::float AS hours_multiplier,
     (SELECT COUNT(*)::int FROM event_attendance WHERE event_id = e.id) as participant_count,
     (
       SELECT json_agg(json_build_object('avatar_url', u.avatar_url))

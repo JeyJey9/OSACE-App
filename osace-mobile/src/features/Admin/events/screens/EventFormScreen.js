@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useLayoutEffect } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useMemo } from 'react';
 import { View, Text, StyleSheet, Alert, TouchableOpacity, Switch, ScrollView } from 'react-native';
 import { useRoute, useNavigation, useIsFocused } from '@react-navigation/native';
 import api from '../../../../services/api';
@@ -11,6 +11,16 @@ import FormButton from '../../../../components/forms/FormButton';
 import { useThemeColor } from '../../../../constants/useThemeColor';
 import { useTranslation } from '../../../../i18n/LanguageContext';
 import screenCache from '../../../../services/screenCache';
+import { MAX_UI_FONT_SCALE } from '../../../../utils/responsive';
+
+const MULTIPLIER_PRESETS = [1, 1.5, 2, 3];
+
+const formatCleanNum = (val) => {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return '0';
+  const rounded = Math.round(num * 100) / 100;
+  return Number.isInteger(rounded) ? String(rounded) : String(rounded);
+};
 
 const parseSafeDate = (val) => {
   if (!val) return new Date();
@@ -38,8 +48,10 @@ export default function EventFormScreen() {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [location, setLocation] = useState('');
-  const [duration, setDuration] = useState('1'); 
-  const [category, setCategory] = useState('social'); 
+  const [duration, setDuration] = useState('1');
+  const [hoursMultiplier, setHoursMultiplier] = useState('1');
+  const [customMultiplierMode, setCustomMultiplierMode] = useState(false);
+  const [category, setCategory] = useState('social');
   const [sendNotification, setSendNotification] = useState(false);
   
   const [startTime, setStartTime] = useState(new Date());
@@ -77,12 +89,20 @@ export default function EventFormScreen() {
       setStartTime(parseSafeDate(eventToEdit.start_time));
       setEndTime(parseSafeDate(eventToEdit.end_time));
       setDuration(String(eventToEdit.duration_hours || '1'));
+      const initMult = Number(eventToEdit.hours_multiplier || 1);
+      const cleanMult = Number.isFinite(initMult) && initMult >= 0.5 && initMult <= 10 ? initMult : 1;
+      setHoursMultiplier(formatCleanNum(cleanMult));
+      setCustomMultiplierMode(!MULTIPLIER_PRESETS.includes(cleanMult));
       setCategory(eventToEdit.category || 'social');
     } else if (isDuplicateMode) {
       setTitle(eventToDuplicate.title || '');
       setDescription(eventToDuplicate.description || '');
       setLocation(eventToDuplicate.location || '');
       setDuration(String(eventToDuplicate.duration_hours || '1'));
+      const dupMult = Number(eventToDuplicate.hours_multiplier || 1);
+      const cleanDupMult = Number.isFinite(dupMult) && dupMult >= 0.5 && dupMult <= 10 ? dupMult : 1;
+      setHoursMultiplier(formatCleanNum(cleanDupMult));
+      setCustomMultiplierMode(!MULTIPLIER_PRESETS.includes(cleanDupMult));
       setCategory(eventToDuplicate.category || 'social');
 
       // Duplicare cu offset automat de +24 ore (+1 zi) de la original
@@ -120,7 +140,55 @@ export default function EventFormScreen() {
     setPickerVisible(null);
   };
 
-  const styles = createStyles(colors, isDark);
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+
+  const parsedDurationPreview = parseFloat(String(duration).trim().replace(',', '.'));
+  const parsedMultiplierPreview = parseFloat(String(hoursMultiplier).trim().replace(',', '.'));
+  const hasValidPreview =
+    Number.isFinite(parsedDurationPreview) &&
+    parsedDurationPreview > 0 &&
+    Number.isFinite(parsedMultiplierPreview) &&
+    parsedMultiplierPreview >= 0.5 &&
+    parsedMultiplierPreview <= 10;
+  const effectiveHoursPreview = hasValidPreview
+    ? Math.round(parsedDurationPreview * parsedMultiplierPreview * 100) / 100
+    : 0;
+
+  const performSave = async (eventData, recalculateHours = false) => {
+    setLoading(true);
+    try {
+      if (isEditMode) {
+        const res = await api.put(`/api/events/${eventToEdit.id}`, {
+          ...eventData,
+          recalculate_hours: recalculateHours,
+        });
+        const recalcCount = Number(res.data?.recalculated_count || 0);
+        Toast.show({
+          type: 'success',
+          text1: t('admin.events.form.editedToastTitle'),
+          text2:
+            recalculateHours && recalcCount > 0
+              ? t('admin.events.form.editedRecalcToastBody', { count: recalcCount })
+              : t('admin.events.form.editedToastBody'),
+        });
+      } else {
+        await api.post('/api/events', eventData);
+        Toast.show({
+          type: 'success',
+          text1: isDuplicateMode ? t('admin.events.form.duplicatedToastTitle') : t('admin.events.form.createdToastTitle'),
+          text2: isDuplicateMode ? t('admin.events.form.duplicatedToastBody') : t('admin.events.form.createdToastBody'),
+        });
+      }
+      screenCache.invalidate('home_events');
+      screenCache.invalidate('my_events');
+      navigation.goBack();
+    } catch (error) {
+      console.error("Eroare salvare event:", error.response?.data);
+      Alert.alert(t('common.error'), error.response?.data?.error || t('admin.events.form.saveError'));
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleSubmit = async () => {
     if (!title.trim() || !description.trim() || !location.trim() || !duration || !category) {
@@ -136,40 +204,59 @@ export default function EventFormScreen() {
       Alert.alert(t('common.error'), t('admin.events.form.invalidDuration'));
       return;
     }
+    const rawMultStr = String(hoursMultiplier ?? '1').trim().replace(',', '.');
+    const parsedMultiplier = rawMultStr === '' ? 1 : parseFloat(rawMultStr);
+    if (!Number.isFinite(parsedMultiplier) || parsedMultiplier < 0.5 || parsedMultiplier > 10) {
+      Alert.alert(t('common.error'), t('admin.events.form.invalidMultiplier'));
+      return;
+    }
+    const cleanMultiplier = Math.round(parsedMultiplier * 100) / 100;
 
-    setLoading(true);
     const eventData = {
-      title: title.trim(), 
-      description: description.trim(), 
+      title: title.trim(),
+      description: description.trim(),
       location: location.trim(),
       start_time: startTime.toISOString(),
       end_time: endTime.toISOString(),
       duration_hours: parsedDuration,
+      hours_multiplier: cleanMultiplier,
       category,
       send_notification: sendNotification,
     };
 
-    try {
-      if (isEditMode) {
-        await api.put(`/api/events/${eventToEdit.id}`, eventData);
-        Toast.show({ type: 'success', text1: t('admin.events.form.editedToastTitle'), text2: t('admin.events.form.editedToastBody') });
-      } else {
-        await api.post('/api/events', eventData);
-        Toast.show({ 
-          type: 'success', 
-          text1: isDuplicateMode ? t('admin.events.form.duplicatedToastTitle') : t('admin.events.form.createdToastTitle'), 
-          text2: isDuplicateMode ? t('admin.events.form.duplicatedToastBody') : t('admin.events.form.createdToastBody') 
-        });
+    if (isEditMode) {
+      const origDuration = parseFloat(eventToEdit.duration_hours) || 0;
+      const origMult = Number(eventToEdit.hours_multiplier || 1);
+      const hoursFormulaChanged =
+        Math.abs(parsedDuration - origDuration) > 0.001 ||
+        Math.abs(cleanMultiplier - origMult) > 0.001;
+
+      if (hoursFormulaChanged) {
+        const effectiveNew = Math.round(parsedDuration * cleanMultiplier * 100) / 100;
+        Alert.alert(
+          t('admin.events.form.recalcPromptTitle'),
+          t('admin.events.form.recalcPromptBody', {
+            duration: formatCleanNum(parsedDuration),
+            mult: formatCleanNum(cleanMultiplier),
+            effective: formatCleanNum(effectiveNew),
+          }),
+          [
+            { text: t('common.cancel'), style: 'cancel' },
+            {
+              text: t('admin.events.form.recalcFutureOnlyBtn'),
+              onPress: () => performSave(eventData, false),
+            },
+            {
+              text: t('admin.events.form.recalcAllBtn'),
+              onPress: () => performSave(eventData, true),
+            },
+          ]
+        );
+        return;
       }
-      screenCache.invalidate('home_events');
-      screenCache.invalidate('my_events');
-      navigation.goBack();
-    } catch (error) {
-      console.error("Eroare salvare event:", error.response?.data);
-      Alert.alert(t('common.error'), error.response?.data?.error || t('admin.events.form.saveError'));
-    } finally {
-      setLoading(false);
     }
+
+    await performSave(eventData, false);
   };
 
   const renderHeroHeader = () => {
@@ -318,6 +405,92 @@ export default function EventFormScreen() {
           keyboardType="numeric" 
           placeholder={t('admin.events.form.durationPlaceholder')} 
         />
+
+        {/* MULTIPLICATOR ORE */}
+        <View style={styles.multiplierSection}>
+          <Text style={styles.label} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+            {t('admin.events.form.multiplierLabel')}
+          </Text>
+          <Text style={styles.multiplierHint} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+            {t('admin.events.form.multiplierHint')}
+          </Text>
+          <View style={styles.multiplierChipsRow}>
+            {MULTIPLIER_PRESETS.map((preset) => {
+              const isSelected = !customMultiplierMode && parsedMultiplierPreview === preset;
+              const isBonus = preset > 1;
+              const activeAccent = isBonus ? '#f59e0b' : colors.primary;
+              return (
+                <TouchableOpacity
+                  key={preset}
+                  activeOpacity={0.75}
+                  style={[
+                    styles.multiplierChip,
+                    isSelected
+                      ? { backgroundColor: activeAccent + '22', borderColor: activeAccent }
+                      : { backgroundColor: colors.background, borderColor: colors.border },
+                  ]}
+                  onPress={() => {
+                    setCustomMultiplierMode(false);
+                    setHoursMultiplier(formatCleanNum(preset));
+                  }}
+                >
+                  <Text
+                    style={[
+                      styles.multiplierChipText,
+                      { color: isSelected ? activeAccent : colors.textSecondary },
+                    ]}
+                    maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+                  >
+                    {isBonus ? `⚡ ${preset}×` : `${preset}×`}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+            <TouchableOpacity
+              activeOpacity={0.75}
+              style={[
+                styles.multiplierChip,
+                customMultiplierMode
+                  ? { backgroundColor: '#f59e0b22', borderColor: '#f59e0b' }
+                  : { backgroundColor: colors.background, borderColor: colors.border },
+              ]}
+              onPress={() => setCustomMultiplierMode(true)}
+            >
+              <Text
+                style={[
+                  styles.multiplierChipText,
+                  { color: customMultiplierMode ? '#f59e0b' : colors.textSecondary },
+                ]}
+                maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+              >
+                {t('admin.events.form.multiplierCustom')}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {customMultiplierMode && (
+            <View style={{ marginTop: 10 }}>
+              <FormInput
+                value={hoursMultiplier}
+                onChangeText={setHoursMultiplier}
+                keyboardType="decimal-pad"
+                placeholder={t('admin.events.form.multiplierCustomPlaceholder')}
+              />
+            </View>
+          )}
+
+          {hasValidPreview && parsedMultiplierPreview !== 1 && (
+            <View style={styles.multiplierPreviewBanner}>
+              <Text style={styles.multiplierPreviewText} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+                {t('admin.events.form.effectiveHoursPreview', {
+                  duration: formatCleanNum(parsedDurationPreview),
+                  mult: formatCleanNum(parsedMultiplierPreview),
+                  effective: formatCleanNum(effectiveHoursPreview),
+                })}
+              </Text>
+            </View>
+          )}
+        </View>
       </View>
 
       {/* SETĂRI & NOTIFICĂRI */}
@@ -453,6 +626,32 @@ const createStyles = (colors, isDark) => StyleSheet.create({
     justifyContent: 'center' 
   },
   categoryButtonText: { fontSize: 12 },
+  multiplierSection: { marginTop: 6 },
+  multiplierHint: { fontSize: 12, color: colors.textSecondary, marginBottom: 10, marginTop: -4 },
+  multiplierChipsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  multiplierChip: {
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  multiplierChipText: { fontSize: 13, fontWeight: '800' },
+  multiplierPreviewBanner: {
+    marginTop: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: isDark ? 'rgba(245, 158, 11, 0.16)' : '#FEF3C7',
+    borderWidth: 1,
+    borderColor: isDark ? 'rgba(245, 158, 11, 0.45)' : '#F59E0B',
+  },
+  multiplierPreviewText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: isDark ? '#FBBF24' : '#B45309',
+  },
   switchRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   switchTextContainer: { flex: 1, paddingRight: 15 },
   switchTitle: { fontSize: 15, fontWeight: 'bold', color: colors.textPrimary, marginBottom: 4 },

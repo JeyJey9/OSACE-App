@@ -68,7 +68,7 @@ async function findPeriodWinner(pool, start, end) {
     LEFT JOIN (
       SELECT
         ea.user_id,
-        SUM(COALESCE(ea.awarded_hours, e.duration_hours, 0)) AS hours,
+        SUM(COALESCE(ea.awarded_hours, e.duration_hours * COALESCE(e.hours_multiplier, 1), 0)) AS hours,
         COUNT(ea.event_id) AS cnt
       FROM event_attendance ea
       JOIN events e ON ea.event_id = e.id
@@ -125,7 +125,7 @@ async function findBadgeHolderWinner(pool, badgeKey, periodLabel = null, periodS
         ub.earned_at,
         (
           COALESCE((
-            SELECT SUM(COALESCE(ea.awarded_hours, e.duration_hours, 0))
+            SELECT SUM(COALESCE(ea.awarded_hours, e.duration_hours * COALESCE(e.hours_multiplier, 1), 0))
             FROM event_attendance ea
             JOIN events e ON ea.event_id = e.id
             WHERE ea.user_id = u.id
@@ -163,7 +163,7 @@ async function findBadgeHolderWinner(pool, badgeKey, periodLabel = null, periodS
         )::int AS period_activities,
         (
           COALESCE((
-            SELECT SUM(COALESCE(ea.awarded_hours, e.duration_hours, 0))
+            SELECT SUM(COALESCE(ea.awarded_hours, e.duration_hours * COALESCE(e.hours_multiplier, 1), 0))
             FROM event_attendance ea
             JOIN events e ON ea.event_id = e.id
             WHERE ea.user_id = u.id AND ea.confirmation_status = 'attended'
@@ -279,10 +279,10 @@ module.exports = (pool, verifyToken) => {
         LEFT JOIN (
           SELECT
             ea.user_id,
-            SUM(COALESCE(ea.awarded_hours, e.duration_hours, 0)) AS total_hours,
-            SUM(CASE WHEN e.category = 'social' THEN COALESCE(ea.awarded_hours, e.duration_hours, 0) ELSE 0 END) AS social_hours,
-            SUM(CASE WHEN e.category = 'proiect' THEN COALESCE(ea.awarded_hours, e.duration_hours, 0) ELSE 0 END) AS proiect_hours,
-            SUM(CASE WHEN e.category = 'sedinta' THEN COALESCE(ea.awarded_hours, e.duration_hours, 0) ELSE 0 END) AS sedinta_hours,
+            SUM(COALESCE(ea.awarded_hours, e.duration_hours * COALESCE(e.hours_multiplier, 1), 0)) AS total_hours,
+            SUM(CASE WHEN e.category = 'social' THEN COALESCE(ea.awarded_hours, e.duration_hours * COALESCE(e.hours_multiplier, 1), 0) ELSE 0 END) AS social_hours,
+            SUM(CASE WHEN e.category = 'proiect' THEN COALESCE(ea.awarded_hours, e.duration_hours * COALESCE(e.hours_multiplier, 1), 0) ELSE 0 END) AS proiect_hours,
+            SUM(CASE WHEN e.category = 'sedinta' THEN COALESCE(ea.awarded_hours, e.duration_hours * COALESCE(e.hours_multiplier, 1), 0) ELSE 0 END) AS sedinta_hours,
             COUNT(ea.event_id) AS total_events,
             COUNT(CASE WHEN e.category = 'social' THEN 1 END) AS social_count,
             COUNT(CASE WHEN e.category = 'proiect' THEN 1 END) AS proiect_count,

@@ -7,14 +7,20 @@ export const PATCH_NOTES = [
   {
     version: '3.2.0',
     items: [
-      'OSACE Points Shop: acumulează puncte din activitățile de voluntariat (cu reportare automată de la un an universitar la altul, fără a scădea din orele oficiale) și revendică recompense OSACE personalizate direct din aplicație.',
-      'OSACE Drive pe mobil: accesează arhivele, documentele și fotografiile de la evenimentele asociației direct de pe telefon, cu vizualizare Listă/Grid, căutare rapidă, previzualizare media cu zoom și descărcare.',
-      'Optimizări de interfață și compatibilitate iOS/Android: grile adaptive pe toate dimensiunile de ecran, respectarea zonelor de siguranță (Safe Area / edge-to-edge) și navigare mai fluidă.',
+      'OSACE Points Shop: acumulează puncte din orele de voluntariat (reportate automat de la un an la altul, fără a scădea din orele oficiale) și revendică recompense OSACE fizice (cu previzualizare fullscreen pe fotografii) direct din aplicație.',
+      'Personalizare Profil & Garderobă: echipează rame de avatar, fundaluri animate/vectoriale, efecte de profil, titluri, teme de culoare și badge-uri preferate (showcase), vizibile pe profilul tău, în feed, comentarii și clasament.',
+      'OSACE Drive pe mobil: accesează arhivele, documentele și fotografiile de la evenimentele asociației direct de pe telefon, cu vizualizare Listă/Grid, căutare rapidă, zoom pe media și descărcare.',
+      'Activități cu Multiplicator de Ore (⚡ 2× / 3× ORE): activitățile speciale pot oferi multiplicator de ore de voluntariat, afișat pe cardul activității, în detalii și în istoric, și acordat automat la scanarea codului QR.',
+      'Comentarii & Feed: poți șterge propriile comentarii și poți raporta comentarii direct din meniul acestora.',
+      'Performanță & experiență iOS/Android: animații și scroll mult mai fluide pe Profil, Feed și Magazin, plus adaptare mai bună la toate dimensiunile de ecran și zonele de siguranță (Safe Area).',
     ],
     itemsEn: [
-      'OSACE Points Shop: earn points from volunteering activities (carrying over across academic years without deducting official volunteer hours) and redeem custom OSACE rewards right from the app.',
+      'OSACE Points Shop: earn points from volunteer hours (carrying over across academic years without deducting official hours) and redeem physical OSACE rewards (with fullscreen photo zoom) directly from the app.',
+      'Profile Customization & Wardrobe: equip avatar frames, animated vector backgrounds, profile effects, custom titles, color themes, and pinned showcase badges visible across your profile, feed, comments, and leaderboard.',
       'OSACE Drive on mobile: browse association archives, documents, and event photos right from your phone, with List/Grid views, quick search, pinch-to-zoom media preview, and downloads.',
-      'Cross-platform iOS/Android polish: responsive grids across all screen sizes, Safe Area / edge-to-edge handling, and smoother navigation.',
+      'Hours Multiplier Activities (⚡ 2× / 3× HRS): special activities can award multiplied volunteer hours, clearly badged on activity cards, details, and history, and automatically applied on QR check-in.',
+      'Comments & Feed: you can now delete your own comments and report comments directly from each comment menu.',
+      'Performance & iOS/Android polish: noticeably smoother scrolling and animations across Profile, Feed, and Shop, plus improved responsive layouts and Safe Area support across screen sizes.',
     ],
   },
   {

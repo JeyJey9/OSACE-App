@@ -196,6 +196,11 @@ export default function HomeScreen({ navigation }) {
     const participants = item.top_participants || [];
     const participantCount = Number(item.participant_count || 0);
     const attendanceBadge = item.is_attending ? getAttendanceBadge(item.confirmation_status) : null;
+    const rawMult = Number(item.hours_multiplier || 1);
+    const hasBonusMultiplier = Number.isFinite(rawMult) && rawMult > 1;
+    const multLabel = hasBonusMultiplier
+      ? (Number.isInteger(rawMult) ? String(rawMult) : String(Math.round(rawMult * 100) / 100))
+      : '';
 
     return (
       <TouchableOpacity
@@ -211,10 +216,19 @@ export default function HomeScreen({ navigation }) {
           >
             {item.title}
           </Text>
-          <View style={[styles.tagBadge, { backgroundColor: tag.color + '20' }]}>
-            <Text style={[styles.tagText, { color: tag.color }]} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
-              {tag.label}
-            </Text>
+          <View style={styles.headerBadges}>
+            {hasBonusMultiplier && (
+              <View style={styles.multiplierBadge}>
+                <Text style={styles.multiplierBadgeText} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+                  {t('events.home.multiplierBadge', { mult: multLabel })}
+                </Text>
+              </View>
+            )}
+            <View style={[styles.tagBadge, { backgroundColor: tag.color + '20' }]}>
+              <Text style={[styles.tagText, { color: tag.color }]} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+                {tag.label}
+              </Text>
+            </View>
           </View>
         </View>
 
@@ -399,6 +413,26 @@ const createStyles = (colors, isDark) => StyleSheet.create({
     color: colors.textPrimary,
     flex: 1,
     marginRight: 10,
+  },
+  headerBadges: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 0,
+  },
+  multiplierBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: isDark ? 'rgba(245, 158, 11, 0.22)' : '#FEF3C7',
+    borderWidth: 1,
+    borderColor: isDark ? 'rgba(245, 158, 11, 0.5)' : '#F59E0B',
+  },
+  multiplierBadgeText: {
+    fontSize: 10,
+    fontWeight: '900',
+    color: isDark ? '#FBBF24' : '#B45309',
+    letterSpacing: 0.3,
   },
   tagBadge: {
     paddingHorizontal: 10,

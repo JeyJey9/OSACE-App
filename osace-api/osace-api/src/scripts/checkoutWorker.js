@@ -2,6 +2,7 @@
 const { checkBadgesOnConfirmation } = require('../features/Badge/badge.service');
 const { recordWorkerStart, recordWorkerSuccess, recordWorkerError } = require('../utils/workerStatus');
 const { logSystemError } = require('../utils/errorLogger');
+const { computeEventAwardedHours } = require('../utils/eventHours');
 
 let isRunning = false;
 
@@ -13,7 +14,9 @@ const runAutoFinalize = async (pool) => {
   try {
     // Identificăm prezențele cu status 'checked_in' pentru evenimente care s-au încheiat (end_time <= NOW())
     const queryFind = `
-      SELECT ea.user_id, ea.event_id, ea.check_in_time, ea.awarded_hours, e.start_time, e.end_time, e.duration_hours
+      SELECT ea.user_id, ea.event_id, ea.check_in_time, ea.awarded_hours,
+             e.start_time, e.end_time, e.duration_hours,
+             COALESCE(e.hours_multiplier, 1)::float AS hours_multiplier
       FROM event_attendance ea
       JOIN events e ON ea.event_id = e.id
       WHERE ea.confirmation_status = 'checked_in'
@@ -30,32 +33,13 @@ const runAutoFinalize = async (pool) => {
     let finalizedCount = 0;
 
     for (const row of pendingFinalizations.rows) {
-      const { user_id, event_id, check_in_time, awarded_hours, start_time, end_time, duration_hours } = row;
-      const fullDuration = parseFloat(duration_hours) || 2.0;
+      const { user_id, event_id, check_in_time, awarded_hours, end_time } = row;
 
       let finalHours = awarded_hours !== null ? parseFloat(awarded_hours) : null;
 
       if (finalHours === null) {
-        if (check_in_time) {
-          const checkIn = new Date(check_in_time);
-          const eventStart = new Date(start_time);
-          const eventEnd = new Date(end_time);
-          const minutesLate = Math.round((checkIn.getTime() - eventStart.getTime()) / (1000 * 60));
-
-          if (minutesLate <= 15) {
-            finalHours = fullDuration;
-          } else {
-            const remainingMs = Math.max(0, eventEnd.getTime() - checkIn.getTime());
-            const remainingHours = remainingMs / (1000 * 60 * 60);
-            if (remainingHours <= 0.5) {
-              finalHours = 0;
-            } else {
-              finalHours = Math.min(fullDuration, Math.max(0.25, Math.round(remainingHours * 4) / 4));
-            }
-          }
-        } else {
-          finalHours = fullDuration;
-        }
+        const calc = computeEventAwardedHours(row, check_in_time);
+        finalHours = calc.awardedHours;
       }
 
       const updateRes = await pool.query(

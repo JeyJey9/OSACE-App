@@ -16,6 +16,7 @@ export default {
     statusRegistered: 'Registered for this activity',
     statusCheckedIn: 'Attendance scanned',
     statusAttended: 'Attendance confirmed',
+    multiplierBadge: '⚡ {mult}× HRS',
     emptyTitle: 'No activities planned',
     emptySubtitle: 'No upcoming activities right now. Check back soon!',
   },
@@ -51,6 +52,8 @@ export default {
     verifyCta: 'Verify account',
     leaveButton: 'Leave Activity',
     joinButton: 'Sign Up',
+    multiplierTitle: '{mult}× Hours Multiplier Active',
+    multiplierDesc: '{duration}h duration → earn {effective} volunteer hours!',
   },
 
   myEvents: {
