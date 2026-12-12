@@ -1158,6 +1158,8 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
                COUNT(upb.user_id)::int AS unlocked_count
         FROM profile_backgrounds pb
         LEFT JOIN user_profile_backgrounds upb ON upb.background_key = pb.key
+        WHERE COALESCE(pb.unlock_type, '') <> 'shop'
+          AND COALESCE(pb.image_url, '') <> ''
         GROUP BY pb.key
         ORDER BY pb.sort_order ASC, pb.created_at ASC
       `);

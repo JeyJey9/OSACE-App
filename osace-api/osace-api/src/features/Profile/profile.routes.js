@@ -664,6 +664,8 @@ router.get('/:id/badges', verifyToken, async (req, res) => {
            LEFT JOIN user_profile_backgrounds upb
              ON upb.background_key = pb.key AND upb.user_id = $1
            WHERE pb.is_active = true
+             AND COALESCE(pb.unlock_type, '') <> 'shop'
+             AND COALESCE(pb.image_url, '') <> ''
            ORDER BY pb.sort_order ASC, pb.created_at ASC`,
           [userId]
         ),
