@@ -1242,8 +1242,16 @@ async function checkDocumentAccess(pool, userOrId, doc, requiredAction = 'view',
   if (user.role === 'admin') return true;
 
   if (doc.folder_id) {
-    if (cachedFolderPerms && cachedFolderPerms.has(doc.folder_id)) {
-      const perms = cachedFolderPerms.get(doc.folder_id);
+    let perms = undefined;
+    if (cachedFolderPerms instanceof Map) {
+      if (cachedFolderPerms.has(doc.folder_id)) {
+        perms = cachedFolderPerms.get(doc.folder_id);
+      }
+    } else if (cachedFolderPerms && typeof cachedFolderPerms === 'object' && 'canView' in cachedFolderPerms) {
+      perms = cachedFolderPerms;
+    }
+
+    if (perms !== undefined) {
       if (!perms) return false;
       switch (requiredAction) {
         case 'view': return perms.canView;
@@ -2268,13 +2276,11 @@ async function getAccessibleDocumentsBatch(pool, userOrId, documentIds = []) {
   const accessible = [];
   const folderPermCache = new Map();
   for (const doc of res.rows) {
-    const fKey = doc.folder_id ?? 'root';
-    let cachedPerms = folderPermCache.get(fKey);
-    if (!cachedPerms && doc.folder_id) {
-      cachedPerms = await getEffectiveFolderPermissions(pool, user, doc.folder_id);
-      folderPermCache.set(fKey, cachedPerms);
+    if (doc.folder_id && !folderPermCache.has(doc.folder_id)) {
+      const perms = await getEffectiveFolderPermissions(pool, user, doc.folder_id);
+      folderPermCache.set(doc.folder_id, perms);
     }
-    const ok = await checkDocumentAccess(pool, user, doc, 'view', cachedPerms || null);
+    const ok = await checkDocumentAccess(pool, user, doc, 'view', folderPermCache);
     if (ok) accessible.push(doc);
   }
   return accessible;
