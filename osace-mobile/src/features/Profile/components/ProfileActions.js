@@ -6,10 +6,10 @@ import { useThemeColor } from '../../../constants/useThemeColor';
 import { useTranslation } from '../../../i18n/LanguageContext';
 
 function ProfileActions({ onEdit, onLogout, onDelete, onExport, onNotifPrefs, onBlockedUsers }) {
-  const { colors, isDark } = useThemeColor();
+  const { colors, isDark, isProfileThemed } = useThemeColor();
   const { t } = useTranslation();
   const STANDARD_BLUE = colors.primary;
-  const styles = useMemo(() => createStyles(colors, isDark, STANDARD_BLUE), [colors, isDark, STANDARD_BLUE]);
+  const styles = useMemo(() => createStyles(colors, isDark, STANDARD_BLUE, isProfileThemed), [colors, isDark, STANDARD_BLUE, isProfileThemed]);
 
   return (
     <View style={styles.card}>
@@ -76,7 +76,7 @@ function ProfileActions({ onEdit, onLogout, onDelete, onExport, onNotifPrefs, on
   );
 }
 
-const createStyles = (colors, isDark, STANDARD_BLUE) => StyleSheet.create({
+const createStyles = (colors, isDark, STANDARD_BLUE, isProfileThemed = false) => StyleSheet.create({
   card: {
     paddingHorizontal: 20,
     marginTop: 10,
@@ -95,7 +95,7 @@ const createStyles = (colors, isDark, STANDARD_BLUE) => StyleSheet.create({
     borderRadius: 20,
     paddingVertical: 8,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(255,255,255,0.05)' : colors.border,
+    borderColor: isProfileThemed ? colors.border : isDark ? 'rgba(255,255,255,0.05)' : colors.border,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: isDark ? 0.2 : 0.05,

@@ -25,7 +25,7 @@ import ThemeSelector from '../../../components/ThemeSelector';
 import { format } from 'date-fns';
 
 // Hook pentru temă
-import { useThemeColor } from '../../../constants/useThemeColor';
+import { useThemeColor, ProfileThemeScope, applyProfilePalette } from '../../../constants/useThemeColor';
 import {
   getAcademicMonthOptions,
   getDefaultAcademicYear,
@@ -228,8 +228,29 @@ export default function ProfileScreen() {
     ? format(new Date(String(user.created_at).replace(' ', 'T')), 'dd MMMM yyyy', { locale: dateLocale })
     : '-';
 
+  const headerUser = useMemo(
+    () => ({
+      ...(user || {}),
+      ...(profileSummary || {}),
+    }),
+    [user, profileSummary]
+  );
+
+  const activeProfileTheme = headerUser.profile_theme || headerUser.profile_theme_key || null;
+  const activeThemePalette = useMemo(
+    () => resolveThemePalette(activeProfileTheme),
+    [activeProfileTheme]
+  );
+  const surfaceTheme = useMemo(
+    () => applyProfilePalette(colors, isDark, activeThemePalette),
+    [colors, isDark, activeThemePalette]
+  );
+
   const monthOptions = useMemo(() => getAcademicMonthOptions(t), [t]);
-  const styles = useMemo(() => createStyles(colors, isDark, horizontalPadding), [colors, isDark, horizontalPadding]);
+  const styles = useMemo(
+    () => createStyles(surfaceTheme.colors, surfaceTheme.isDark, horizontalPadding, surfaceTheme.isProfileThemed),
+    [surfaceTheme.colors, surfaceTheme.isDark, horizontalPadding, surfaceTheme.isProfileThemed]
+  );
 
   // --- Acțiuni Cont ---
   const handleLogout = () => {
@@ -330,20 +351,10 @@ export default function ProfileScreen() {
     }
   };
 
-  const headerUser = useMemo(
-    () => ({
-      ...(user || {}),
-      ...(profileSummary || {}),
-    }),
-    [user, profileSummary]
-  );
-
   if (!user || (loading && !pastEvents.length && !contributions.length)) {
     return <ProfileSkeleton />;
   }
 
-  const activeProfileTheme = headerUser.profile_theme || headerUser.profile_theme_key || null;
-  const activeThemePalette = resolveThemePalette(activeProfileTheme);
   const activeShowcaseBadges =
     profileSummary?.showcase_badges ?? user?.showcase_badges ?? [];
 
@@ -366,6 +377,7 @@ export default function ProfileScreen() {
       backgroundColor={activeThemePalette?.canvas}
       scrollViewProps={profileScrollProps}
     >
+      <ProfileThemeScope palette={activeThemePalette}>
       <ProfileHeader
         user={headerUser}
         roleText={displayRole(user.role)}
@@ -470,7 +482,7 @@ export default function ProfileScreen() {
               </Text>
             </View>
           )}
-          <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+          <Ionicons name="chevron-forward" size={18} color={surfaceTheme.colors.textSecondary} />
         </TouchableOpacity>
       )}
 
@@ -554,7 +566,7 @@ export default function ProfileScreen() {
         <View style={styles.wardrobePill}>
           <Text style={styles.wardrobePillText}>{t('merch.cosmetics.wardrobe.customizeBtn')}</Text>
         </View>
-        <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+        <Ionicons name="chevron-forward" size={18} color={surfaceTheme.colors.textSecondary} />
       </TouchableOpacity>
 
       <ThemeSelector />
@@ -573,6 +585,7 @@ export default function ProfileScreen() {
       />
 
       <ActivityHistoryList events={attendedEvents} />
+      </ProfileThemeScope>
 
       <ProfileWardrobeModal
         visible={wardrobeModalVisible}
@@ -598,7 +611,7 @@ export default function ProfileScreen() {
   );
 }
 
-const createStyles = (colors, isDark, horizontalPadding = 20) => StyleSheet.create({
+const createStyles = (colors, isDark, horizontalPadding = 20, isProfileThemed = false) => StyleSheet.create({
   dropdownContainer: {
     flexDirection: 'row',
     gap: 10,
@@ -713,7 +726,9 @@ const createStyles = (colors, isDark, horizontalPadding = 20) => StyleSheet.crea
     paddingHorizontal: 14,
     paddingVertical: 12,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(56, 189, 248, 0.25)' : 'rgba(2, 132, 199, 0.18)',
+    borderColor: isProfileThemed
+      ? colors.border
+      : isDark ? 'rgba(56, 189, 248, 0.25)' : 'rgba(2, 132, 199, 0.18)',
   },
   pointsShopIconBox: {
     width: 38,
@@ -755,7 +770,9 @@ const createStyles = (colors, isDark, horizontalPadding = 20) => StyleSheet.crea
     paddingHorizontal: 14,
     paddingVertical: 12,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(168, 85, 247, 0.32)' : 'rgba(168, 85, 247, 0.22)',
+    borderColor: isProfileThemed
+      ? colors.border
+      : isDark ? 'rgba(168, 85, 247, 0.32)' : 'rgba(168, 85, 247, 0.22)',
   },
   wardrobeIconBox: {
     width: 38,

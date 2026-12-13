@@ -26,6 +26,7 @@ import RegisterScreen from './src/features/Auth/screens/RegisterScreen';
 import LoadingScreen from './src/features/Auth/screens/LoadingScreen';
 import NotificationHistoryScreen from './src/features/Notifications/screens/NotificationHistoryScreen';
 import ScanScreen from './src/features/Event/screens/ScanScreen';
+import PublicProfileScreen from './src/features/Profile/screens/PublicProfileScreen';
 import ForgotPasswordScreen from './src/features/Auth/screens/ForgotPasswordScreen';
 import ResetPasswordScreen from './src/features/Auth/screens/ResetPasswordScreen';
 import ConfirmEmailScreen from './src/features/Auth/screens/ConfirmEmailScreen';
@@ -156,6 +157,14 @@ function AppNavigator() {
               },
               headerBackTitleVisible: false,
               headerBackTitle: '',
+            }}
+          />
+          <Stack.Screen
+            name="PublicProfile"
+            component={PublicProfileScreen}
+            options={{
+              title: t('navigation.screens.publicProfile'),
+              headerShown: true,
             }}
           />
         </>

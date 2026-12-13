@@ -4,10 +4,10 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useThemeColor } from '../constants/useThemeColor';
 
 export default function ThemeSelector() {
-  const { colors, isDark, accentPresetId, setAccentPreset, ACCENT_PRESETS } = useThemeColor();
+  const { colors, isDark, isProfileThemed, accentPresetId, setAccentPreset, ACCENT_PRESETS } = useThemeColor();
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.card, borderColor: isDark ? 'rgba(255,255,255,0.05)' : colors.border }]}>
+    <View style={[styles.container, { backgroundColor: colors.card, borderColor: isProfileThemed ? colors.border : isDark ? 'rgba(255,255,255,0.05)' : colors.border }]}>
       <View style={styles.header}>
         <Ionicons name="color-palette-outline" size={18} color={colors.primary} />
         <Text style={[styles.title, { color: colors.textPrimary }]}>Tema Aplicației</Text>

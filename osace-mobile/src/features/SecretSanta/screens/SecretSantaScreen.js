@@ -458,10 +458,7 @@ export default function SecretSantaScreen() {
                       <TouchableOpacity
                         style={styles.profileLinkBtn}
                         onPress={() =>
-                          navigation.navigate('HomeTabs', {
-                            screen: 'PublicProfile',
-                            params: { userId: recipient.id },
-                          })
+                          navigation.navigate('PublicProfile', { userId: recipient.id })
                         }
                       >
                         <Text style={styles.profileLinkText}>{t('secretSanta.user.viewProfile')}</Text>

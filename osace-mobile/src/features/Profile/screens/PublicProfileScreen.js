@@ -18,7 +18,7 @@ import ScreenContainer from '../../../components/layout/ScreenContainer';
 import DropdownPicker from '../../../components/DropdownPicker';
 
 // Hook pentru temă
-import { useThemeColor } from '../../../constants/useThemeColor';
+import { useThemeColor, ProfileThemeScope } from '../../../constants/useThemeColor';
 import {
   getAcademicMonthOptions,
   getDefaultAcademicYear,
@@ -148,6 +148,7 @@ export default function PublicProfileScreen() {
       backgroundColor={activeThemePalette?.canvas}
       scrollViewProps={profileScrollProps}
     >
+      <ProfileThemeScope palette={activeThemePalette}>
       <ProfileHeader 
         user={profile}
         roleText={displayRole(profile.role)}
@@ -203,6 +204,7 @@ export default function PublicProfileScreen() {
       <ContributionList contributions={contributions} />
       
       <ActivityHistoryList events={pastEvents} />
+      </ProfileThemeScope>
     </ScreenContainer>
   );
 }

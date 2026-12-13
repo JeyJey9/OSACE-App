@@ -225,10 +225,7 @@ export default function StatisticsScreen() {
     if (routeNames.includes('UserDetails')) {
       navigation.navigate('UserDetails', { userId: vol.id, userName: vol.name });
     } else {
-      navigation.navigate('HomeTabs', {
-        screen: 'PublicProfile',
-        params: { userId: vol.id },
-      });
+      navigation.navigate('PublicProfile', { userId: vol.id });
     }
   }, [navigation]);
 

@@ -14,11 +14,11 @@ export default function DropdownPicker({
   style
 }) {
   const [modalVisible, setModalVisible] = useState(false);
-  const { colors, isDark } = useThemeColor();
+  const { colors, isDark, isProfileThemed } = useThemeColor();
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const resolvedPlaceholder = placeholder || t('common.dropdown.defaultPlaceholder');
-  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+  const styles = useMemo(() => createStyles(colors, isDark, isProfileThemed), [colors, isDark, isProfileThemed]);
 
   const selectedOption = options.find(o => o.value === selectedValue);
 
@@ -93,7 +93,7 @@ export default function DropdownPicker({
   );
 }
 
-const createStyles = (colors, isDark) => StyleSheet.create({
+const createStyles = (colors, isDark, isProfileThemed = false) => StyleSheet.create({
   pickerButton: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -101,7 +101,9 @@ const createStyles = (colors, isDark) => StyleSheet.create({
     minWidth: 0,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : '#f0f0f0',
+    backgroundColor: isProfileThemed
+      ? colors.card
+      : isDark ? 'rgba(255,255,255,0.05)' : '#f0f0f0',
     borderRadius: 12,
     borderWidth: 1,
     borderColor: colors.border,

@@ -10,7 +10,6 @@ import EventDetailScreen from '../features/Event/screens/EventDetailScreen';
 import NotificationHistoryScreen from '../features//Notifications/screens/NotificationHistoryScreen';
 // ▼▼▼ NOU: Importăm noul ecran de comentarii ▼▼▼
 import CommentsScreen from '../features/Feed/screens/CommentsScreen';
-import PublicProfileScreen from '../features/Profile/screens/PublicProfileScreen';
 import StudentVerificationScreen from '../features/StudentVerification/screens/StudentVerificationScreen';
 import { useThemeColor } from '../constants/useThemeColor';
 import { useTranslation } from '../i18n/LanguageContext';
@@ -78,15 +77,6 @@ export default function CoreAppNavigator() {
         }} 
       />
       {/* ▲▲▲ SFÂRȘIT BLOC NOU ▲▲▲ */}
-
-      <Stack.Screen 
-        name="PublicProfile" 
-        component={PublicProfileScreen}
-        options={{ 
-          title: t('navigation.screens.publicProfile'),
-          headerShown: true,
-        }} 
-      />
 
       <Stack.Screen
         name="StudentVerification"

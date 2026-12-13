@@ -86,6 +86,7 @@ export const ThemeProvider = ({ children }) => {
       theme,
       colors: activeColors,
       isDark: theme === 'dark',
+      isProfileThemed: false,
       toggleTheme,
       accentPresetId,
       setAccentPreset,
@@ -98,6 +99,48 @@ export const ThemeProvider = ({ children }) => {
 
   return (
     <ThemeContext.Provider value={contextValue}>
+      {children}
+    </ThemeContext.Provider>
+  );
+};
+
+export function applyProfilePalette(baseColors, baseIsDark, palette) {
+  if (!palette) {
+    return { colors: baseColors, isDark: baseIsDark, isProfileThemed: false };
+  }
+  return {
+    isDark: true,
+    isProfileThemed: true,
+    colors: {
+      ...baseColors,
+      background: palette.canvas || baseColors.background,
+      card: palette.card || '#1E293B',
+      surface: palette.card || '#1E293B',
+      border: palette.border || 'rgba(255,255,255,0.16)',
+      textPrimary: '#F8FAFC',
+      textSecondary: palette.muted || '#CBD5E1',
+      primary: palette.primary || baseColors.primary,
+    },
+  };
+}
+
+export const ProfileThemeScope = ({ palette, children }) => {
+  const parent = useContext(ThemeContext);
+  const scopedValue = useMemo(() => {
+    if (!parent || !palette) return parent;
+    const themed = applyProfilePalette(parent.colors, parent.isDark, palette);
+    return {
+      ...parent,
+      theme: 'dark',
+      isDark: themed.isDark,
+      isProfileThemed: true,
+      colors: themed.colors,
+    };
+  }, [parent, palette]);
+
+  if (!palette || !parent) return children;
+  return (
+    <ThemeContext.Provider value={scopedValue}>
       {children}
     </ThemeContext.Provider>
   );

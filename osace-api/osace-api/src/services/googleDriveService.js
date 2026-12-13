@@ -436,26 +436,34 @@ async function untrashFile(fileId) {
   return response.data;
 }
 
-const THUMBNAIL_CACHE_MAX = 250;
-const THUMBNAIL_CACHE_TTL_MS = 10 * 60 * 1000;
+const THUMBNAIL_CACHE_MAX = 600;
+const PREVIEW_CACHE_MAX = 120;
+const THUMBNAIL_CACHE_TTL_MS = 15 * 60 * 1000;
 const thumbnailCache = new Map();
+const previewCache = new Map();
 
 /**
- * Obține thumbnail-ul generat de Google Drive (sau fallback pentru imagini <= 5MB) cu cache LRU în memorie.
+ * Obține thumbnail/preview generat de Google Drive (ex. s480 pentru grid sau s1600 pentru HD preview)
+ * cu cache LRU separat în memorie.
  * @param {string} fileId
+ * @param {number} [maxSize=480]
  * @returns {Promise<{buffer: Buffer, contentType: string}|null>}
  */
-async function getFileThumbnail(fileId) {
+async function getFileThumbnail(fileId, maxSize = 480) {
   if (!fileId) return null;
 
-  const cached = thumbnailCache.get(fileId);
+  const sizePx = maxSize >= 1000 ? 1600 : 480;
+  const cache = sizePx >= 1000 ? previewCache : thumbnailCache;
+  const cacheMax = sizePx >= 1000 ? PREVIEW_CACHE_MAX : THUMBNAIL_CACHE_MAX;
+
+  const cached = cache.get(fileId);
   if (cached && cached.expiresAt > Date.now()) {
-    thumbnailCache.delete(fileId);
-    thumbnailCache.set(fileId, cached);
+    cache.delete(fileId);
+    cache.set(fileId, cached);
     return cached.value;
   }
   if (cached) {
-    thumbnailCache.delete(fileId);
+    cache.delete(fileId);
   }
 
   const drive = ensureDrive();
@@ -469,37 +477,58 @@ async function getFileThumbnail(fileId) {
   let result = null;
 
   if (thumbnailLink) {
-    const thumbUrl = thumbnailLink.replace(/=s\d+$/, '=s480');
-    const oauth2Client = getOAuth2Client();
-    let accessToken = null;
-    if (oauth2Client) {
-      const tokenRes = await oauth2Client.getAccessToken();
-      accessToken = (tokenRes && typeof tokenRes === 'object' && tokenRes.token) ? tokenRes.token : tokenRes;
-    }
+    const thumbUrl = thumbnailLink.replace(/=s\d+$/, `=s${sizePx}`);
+    const isPublicSignedCdn = thumbUrl.includes('googleusercontent.com');
 
-    try {
+    const fetchWithAuth = async () => {
+      const oauth2Client = getOAuth2Client();
+      let accessToken = null;
+      if (oauth2Client) {
+        const tokenRes = await oauth2Client.getAccessToken();
+        accessToken = (tokenRes && typeof tokenRes === 'object' && tokenRes.token) ? tokenRes.token : tokenRes;
+      }
       const res = await axios.get(thumbUrl, {
         responseType: 'arraybuffer',
-        timeout: 10000,
+        timeout: 12000,
         headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
       });
-      result = {
+      return {
         buffer: Buffer.from(res.data),
         contentType: res.headers['content-type'] || 'image/jpeg',
       };
-    } catch (_) {
-      // Signed lh3.googleusercontent.com URLs sometimes reject Authorization headers; retry without it
+    };
+
+    const fetchNoAuth = async () => {
+      const resNoAuth = await axios.get(thumbUrl, {
+        responseType: 'arraybuffer',
+        timeout: 12000,
+      });
+      return {
+        buffer: Buffer.from(resNoAuth.data),
+        contentType: resNoAuth.headers['content-type'] || 'image/jpeg',
+      };
+    };
+
+    // Signed lh3.googleusercontent.com URLs work directly without Bearer (saves a failed round-trip)
+    if (isPublicSignedCdn) {
       try {
-        const resNoAuth = await axios.get(thumbUrl, {
-          responseType: 'arraybuffer',
-          timeout: 10000,
-        });
-        result = {
-          buffer: Buffer.from(resNoAuth.data),
-          contentType: resNoAuth.headers['content-type'] || 'image/jpeg',
-        };
-      } catch (err2) {
-        result = null;
+        result = await fetchNoAuth();
+      } catch (_) {
+        try {
+          result = await fetchWithAuth();
+        } catch (__) {
+          result = null;
+        }
+      }
+    } else {
+      try {
+        result = await fetchWithAuth();
+      } catch (_) {
+        try {
+          result = await fetchNoAuth();
+        } catch (__) {
+          result = null;
+        }
       }
     }
   }
@@ -520,11 +549,11 @@ async function getFileThumbnail(fileId) {
   }
 
   if (result) {
-    if (thumbnailCache.size >= THUMBNAIL_CACHE_MAX) {
-      const oldestKey = thumbnailCache.keys().next().value;
-      if (oldestKey) thumbnailCache.delete(oldestKey);
+    if (cache.size >= cacheMax) {
+      const oldestKey = cache.keys().next().value;
+      if (oldestKey) cache.delete(oldestKey);
     }
-    thumbnailCache.set(fileId, {
+    cache.set(fileId, {
       value: result,
       expiresAt: Date.now() + THUMBNAIL_CACHE_TTL_MS,
     });

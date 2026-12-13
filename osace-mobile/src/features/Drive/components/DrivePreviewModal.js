@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -8,8 +8,10 @@ import {
   Image,
   ActivityIndicator,
   Alert,
+  Platform,
+  StatusBar,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { ReactNativeZoomableView } from '@openspacelabs/react-native-zoomable-view';
 import { Video, ResizeMode } from 'expo-av';
@@ -19,6 +21,7 @@ import { format } from 'date-fns';
 import api from '../../../services/api';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import { useTranslation } from '../../../i18n/LanguageContext';
+import { MAX_UI_FONT_SCALE } from '../../../utils/responsive';
 import {
   formatBytes,
   getFileMeta,
@@ -30,6 +33,7 @@ export default function DrivePreviewModal({
   visible,
   doc,
   imageSiblings = [],
+  thumbMap = {},
   canShare = false,
   onSelectDoc,
   onOpenShare,
@@ -37,12 +41,27 @@ export default function DrivePreviewModal({
 }) {
   const { colors, isDark } = useThemeColor();
   const { t, dateLocale } = useTranslation();
+  const insets = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+
+  // Inside a fullScreen native Modal on iOS, SafeAreaView can initially measure 0px
+  // (especially right after another Modal dismisses). Reading insets from the root
+  // SafeAreaProvider guarantees exact notch / Dynamic Island clearance on frame 0.
+  const topInset = Math.max(
+    insets.top || 0,
+    Platform.OS === 'ios' ? 48 : StatusBar.currentHeight || 0
+  );
+  const bottomInset = Math.max(insets.bottom || 0, Platform.OS === 'ios' ? 20 : 8);
 
   const [streamUrl, setStreamUrl] = useState(null);
   const [loadingUrl, setLoadingUrl] = useState(false);
+  const [imageLoaded, setImageLoaded] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [errorMsg, setErrorMsg] = useState(null);
+
+  // Cache preview/stream ticket URLs for 14 min so swiping Prev/Next is instant
+  const previewUrlCacheRef = useRef({});
+  const prefetchingIdsRef = useRef(new Set());
 
   const meta = useMemo(() => getFileMeta(doc), [doc]);
 
@@ -50,18 +69,39 @@ export default function DrivePreviewModal({
     let active = true;
     if (!visible || !doc?.id) {
       setStreamUrl(null);
+      setImageLoaded(false);
       setErrorMsg(null);
       return undefined;
     }
 
+    setImageLoaded(false);
+
     if (meta.kind === 'image' || meta.kind === 'video' || meta.kind === 'pdf') {
+      const cacheEntry = previewUrlCacheRef.current[doc.id];
+      if (cacheEntry && cacheEntry.expiresAt > Date.now() && cacheEntry.url) {
+        setStreamUrl(cacheEntry.url);
+        setLoadingUrl(false);
+        setErrorMsg(null);
+        return () => {
+          active = false;
+        };
+      }
+
+      const reqMode = meta.kind === 'image' ? 'preview' : 'stream';
       setLoadingUrl(true);
       setErrorMsg(null);
       api
-        .post(`/api/archive/documents/${doc.id}/ticket`, { mode: 'stream' })
+        .post(`/api/archive/documents/${doc.id}/ticket`, { mode: reqMode })
         .then((res) => {
           if (!active) return;
-          setStreamUrl(buildArchiveStreamUrl(res?.data?.url));
+          const resolved = buildArchiveStreamUrl(res?.data?.url);
+          if (resolved) {
+            previewUrlCacheRef.current[doc.id] = {
+              url: resolved,
+              expiresAt: Date.now() + 14 * 60 * 1000,
+            };
+          }
+          setStreamUrl(resolved);
         })
         .catch((err) => {
           if (!active) return;
@@ -80,11 +120,47 @@ export default function DrivePreviewModal({
     };
   }, [visible, doc?.id, meta.kind]);
 
+  // Silently prefetch next & previous image HD previews so navigation feels instant
+  useEffect(() => {
+    if (!visible || !doc?.id || meta.kind !== 'image' || imageSiblings.length <= 1) return;
+    const idx = imageSiblings.findIndex((d) => d.id === doc.id);
+    if (idx < 0) return;
+
+    const neighbors = [imageSiblings[idx + 1], imageSiblings[idx - 1]].filter(Boolean);
+    neighbors.forEach((neighbor) => {
+      const existing = previewUrlCacheRef.current[neighbor.id];
+      if (existing && existing.expiresAt > Date.now()) {
+        Image.prefetch(existing.url).catch(() => {});
+        return;
+      }
+      if (prefetchingIdsRef.current.has(neighbor.id)) return;
+      prefetchingIdsRef.current.add(neighbor.id);
+
+      api
+        .post(`/api/archive/documents/${neighbor.id}/ticket`, { mode: 'preview' })
+        .then((res) => {
+          const url = buildArchiveStreamUrl(res?.data?.url);
+          if (url) {
+            previewUrlCacheRef.current[neighbor.id] = {
+              url,
+              expiresAt: Date.now() + 14 * 60 * 1000,
+            };
+            Image.prefetch(url).catch(() => {});
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          prefetchingIdsRef.current.delete(neighbor.id);
+        });
+    });
+  }, [visible, doc?.id, meta.kind, imageSiblings]);
+
   if (!doc) return null;
 
   const currentIdx = imageSiblings.findIndex((d) => d.id === doc.id);
   const hasPrevImg = meta.kind === 'image' && currentIdx > 0;
   const hasNextImg = meta.kind === 'image' && currentIdx >= 0 && currentIdx < imageSiblings.length - 1;
+  const instantThumbUrl = thumbMap?.[doc.id] || null;
 
   const handleDownload = async () => {
     setDownloading(true);
@@ -117,19 +193,25 @@ export default function DrivePreviewModal({
     : '';
 
   return (
-    <Modal visible={visible} animationType="fade" presentationStyle="fullScreen" onRequestClose={onClose}>
-      <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
+    <Modal
+      visible={visible}
+      animationType="fade"
+      presentationStyle="fullScreen"
+      statusBarTranslucent={true}
+      onRequestClose={onClose}
+    >
+      <View style={styles.container}>
         {/* Top Bar */}
-        <View style={styles.topBar}>
+        <View style={[styles.topBar, { paddingTop: topInset + 8 }]}>
           <TouchableOpacity onPress={onClose} style={styles.iconBtn} hitSlop={10}>
             <Ionicons name="close" size={24} color="#F8FAFC" />
           </TouchableOpacity>
 
           <View style={styles.titleWrap}>
-            <Text style={styles.title} numberOfLines={1}>
+            <Text style={styles.title} numberOfLines={1} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
               {doc.name}
             </Text>
-            <Text style={styles.subtitle} numberOfLines={1}>
+            <Text style={styles.subtitle} numberOfLines={1} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
               {formatBytes(doc.size_bytes)} {dateStr ? `• ${dateStr}` : ''}
             </Text>
           </View>
@@ -139,7 +221,11 @@ export default function DrivePreviewModal({
               <TouchableOpacity
                 onPress={() => {
                   onClose?.();
-                  onOpenShare?.(doc);
+                  if (Platform.OS === 'ios') {
+                    setTimeout(() => onOpenShare?.(doc), 280);
+                  } else {
+                    onOpenShare?.(doc);
+                  }
                 }}
                 style={styles.iconBtn}
                 hitSlop={8}
@@ -159,19 +245,15 @@ export default function DrivePreviewModal({
 
         {/* Body */}
         <View style={styles.body}>
-          {loadingUrl ? (
-            <View style={styles.center}>
-              <ActivityIndicator size="large" color="#38BDF8" />
-              <Text style={styles.loadingText}>{t('drive.preview.loading')}</Text>
-            </View>
-          ) : errorMsg ? (
+          {errorMsg ? (
             <View style={styles.center}>
               <Ionicons name="alert-circle-outline" size={44} color="#ef4444" />
               <Text style={styles.errorText}>{errorMsg}</Text>
             </View>
-          ) : meta.kind === 'image' && streamUrl ? (
+          ) : meta.kind === 'image' ? (
             <View style={styles.imageStage}>
               <ReactNativeZoomableView
+                key={`zoom-${doc.id}`}
                 maxZoom={4}
                 minZoom={1}
                 zoomStep={0.5}
@@ -179,15 +261,41 @@ export default function DrivePreviewModal({
                 bindToBorders={true}
                 style={{ flex: 1, width: '100%' }}
               >
-                <Image
-                  source={{ uri: streamUrl }}
-                  style={styles.fullImage}
-                  resizeMode="contain"
-                />
+                <View style={styles.imageStack}>
+                  {instantThumbUrl && !imageLoaded && (
+                    <Image
+                      source={{ uri: instantThumbUrl }}
+                      style={[styles.fullImage, StyleSheet.absoluteFillObject]}
+                      resizeMode="contain"
+                    />
+                  )}
+                  {streamUrl && (
+                    <Image
+                      key={streamUrl}
+                      source={{ uri: streamUrl }}
+                      style={styles.fullImage}
+                      resizeMode="contain"
+                      fadeDuration={150}
+                      onLoad={() => setImageLoaded(true)}
+                      onError={() => {
+                        setImageLoaded(true);
+                        if (!instantThumbUrl) {
+                          setErrorMsg(t('drive.preview.loadError'));
+                        }
+                      }}
+                    />
+                  )}
+                </View>
               </ReactNativeZoomableView>
 
+              {(loadingUrl || !imageLoaded) && (
+                <View style={styles.imageLoadingPill} pointerEvents="none">
+                  <ActivityIndicator size="small" color="#38BDF8" />
+                </View>
+              )}
+
               {(hasPrevImg || hasNextImg) && (
-                <View style={styles.imageNavRow}>
+                <View style={[styles.imageNavRow, { paddingBottom: bottomInset + 6 }]}>
                   <TouchableOpacity
                     style={[styles.navPill, !hasPrevImg && { opacity: 0.35 }]}
                     disabled={!hasPrevImg}
@@ -211,6 +319,11 @@ export default function DrivePreviewModal({
                   </TouchableOpacity>
                 </View>
               )}
+            </View>
+          ) : loadingUrl ? (
+            <View style={styles.center}>
+              <ActivityIndicator size="large" color="#38BDF8" />
+              <Text style={styles.loadingText}>{t('drive.preview.loading')}</Text>
             </View>
           ) : meta.kind === 'video' && streamUrl ? (
             <View style={styles.videoStage}>
@@ -262,7 +375,10 @@ export default function DrivePreviewModal({
             </View>
           )}
         </View>
-      </SafeAreaView>
+        {!(meta.kind === 'image' && (hasPrevImg || hasNextImg)) && (
+          <View style={{ height: bottomInset }} />
+        )}
+      </View>
     </Modal>
   );
 }
@@ -296,8 +412,22 @@ const createStyles = () =>
     center: { alignItems: 'center', padding: 24, gap: 12 },
     loadingText: { color: '#94A3B8', fontSize: 13.5, fontWeight: '600' },
     errorText: { color: '#fca5a5', fontSize: 14, textAlign: 'center', fontWeight: '600' },
-    imageStage: { flex: 1, width: '100%' },
+    imageStage: { flex: 1, width: '100%', position: 'relative' },
+    imageStack: { width: '100%', height: '100%', justifyContent: 'center', alignItems: 'center' },
     fullImage: { width: '100%', height: '100%' },
+    imageLoadingPill: {
+      position: 'absolute',
+      top: 14,
+      right: 14,
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      backgroundColor: 'rgba(15, 23, 42, 0.78)',
+      borderWidth: 1,
+      borderColor: 'rgba(255, 255, 255, 0.14)',
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
     imageNavRow: {
       flexDirection: 'row',
       alignItems: 'center',

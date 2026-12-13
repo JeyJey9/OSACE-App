@@ -106,7 +106,7 @@ async function streamDocumentModeResponse({ pool, req, res, doc, mode, actorUser
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
 
   if (mode === 'thumbnail') {
-    const thumb = await googleDriveService.getFileThumbnail(doc.drive_file_id);
+    const thumb = await googleDriveService.getFileThumbnail(doc.drive_file_id, 480);
     if (!thumb || !thumb.buffer) {
       return res.status(404).json({ error: 'Thumbnail indisponibil pentru acest document.' });
     }
@@ -115,6 +115,27 @@ async function streamDocumentModeResponse({ pool, req, res, doc, mode, actorUser
     res.setHeader('Cache-Control', 'private, max-age=600');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     return res.send(thumb.buffer);
+  }
+
+  if (mode === 'preview') {
+    const hdPreview = await googleDriveService.getFileThumbnail(doc.drive_file_id, 1600);
+    if (hdPreview && hdPreview.buffer) {
+      res.setHeader('Content-Type', hdPreview.contentType || 'image/jpeg');
+      res.setHeader('Content-Length', String(hdPreview.buffer.length));
+      res.setHeader('Cache-Control', 'private, max-age=900');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      archiveService.logArchiveAccess(pool, {
+        documentId: doc.id,
+        folderId: doc.folder_id || null,
+        userId: actorUserId,
+        action: ARCHIVE_ACTIONS.DOCUMENT_PREVIEW,
+        ip,
+        details: { name: doc.name, mode: 'preview-hd', ...extraAuditDetails },
+      });
+      return res.send(hdPreview.buffer);
+    }
+    // Fallback to raw stream if Google Drive has no preview thumbnail for this file
+    mode = 'stream';
   }
 
   const safeFilename = sanitizeFileName(doc.original_name || doc.name || `document-${doc.id}`);
@@ -133,7 +154,8 @@ async function streamDocumentModeResponse({ pool, req, res, doc, mode, actorUser
     res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(safeFilename)}"`);
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+    const isImageDoc = String(doc.mime_type || '').toLowerCase().startsWith('image/');
+    res.setHeader('Cache-Control', isImageDoc ? 'private, max-age=300' : 'private, no-store, max-age=0');
     res.removeHeader('X-Frame-Options');
     res.setHeader(
       'Content-Security-Policy',
@@ -833,7 +855,8 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
       }
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline';");
-      res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+      const isImageDoc = String(document.mime_type || '').toLowerCase().startsWith('image/');
+      res.setHeader('Cache-Control', isImageDoc ? 'private, max-age=300' : 'private, no-store, max-age=0');
 
       stream.on('error', (streamErr) => {
         console.error('[ArchiveRoute] Error in preview stream:', streamErr);
@@ -1136,10 +1159,10 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
       if (isNaN(documentId)) {
         return res.status(400).json({ error: 'ID document invalid.' });
       }
-      const mode = ['download', 'stream', 'thumbnail'].includes(req.body?.mode) ? req.body.mode : 'download';
+      const mode = ['download', 'stream', 'thumbnail', 'preview'].includes(req.body?.mode) ? req.body.mode : 'download';
       const doc = await archiveService.getAccessibleDocument(pool, req.user, documentId, 'view');
 
-      const ttl = mode === 'stream' ? '20m' : (mode === 'thumbnail' ? '15m' : '2m');
+      const ttl = mode === 'stream' || mode === 'preview' ? '20m' : (mode === 'thumbnail' ? '15m' : '2m');
       const ticket = signArchiveTicket(
         {
           purpose: 'archive_stream_ticket',

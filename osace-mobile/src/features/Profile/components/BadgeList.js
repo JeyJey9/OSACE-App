@@ -13,10 +13,10 @@ const formatCompactPeriod = (raw) => {
 };
 
 function BadgeList({ badges, isOwnProfile = true }) {
-  const { colors, isDark } = useThemeColor();
+  const { colors, isDark, isProfileThemed } = useThemeColor();
   const { t, translateBadge } = useTranslation();
   const STANDARD_BLUE = isDark ? '#4A90E2' : '#1566B9';
-  const styles = useMemo(() => createStyles(colors, isDark, STANDARD_BLUE), [colors, isDark, STANDARD_BLUE]);
+  const styles = useMemo(() => createStyles(colors, isDark, STANDARD_BLUE, isProfileThemed), [colors, isDark, STANDARD_BLUE, isProfileThemed]);
 
   const [selectedBadge, setSelectedBadge] = useState(null);
   const translatedSelected = selectedBadge ? translateBadge(selectedBadge) : null;
@@ -105,7 +105,7 @@ function BadgeList({ badges, isOwnProfile = true }) {
 
 export default React.memo(BadgeList);
 
-const createStyles = (colors, isDark, STANDARD_BLUE) => StyleSheet.create({
+const createStyles = (colors, isDark, STANDARD_BLUE, isProfileThemed = false) => StyleSheet.create({
   card: {
     paddingHorizontal: 20,
     marginTop: 10,
@@ -122,7 +122,7 @@ const createStyles = (colors, isDark, STANDARD_BLUE) => StyleSheet.create({
     backgroundColor: colors.card,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(255,255,255,0.05)' : colors.border,
+    borderColor: isProfileThemed ? colors.border : isDark ? 'rgba(255,255,255,0.05)' : colors.border,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: isDark ? 0.2 : 0.05,

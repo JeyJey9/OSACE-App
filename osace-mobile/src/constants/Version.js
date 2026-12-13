@@ -1,9 +1,24 @@
 // src/constants/Version.js
 // Centrul de stocare al versiunii aplicației mobile OSACE și istoricul de Patch Notes.
 
-export const APP_VERSION = '3.2.0';
+export const APP_VERSION = '3.2.1';
 
 export const PATCH_NOTES = [
+  {
+    version: '3.2.1',
+    items: [
+      'OSACE Drive mult mai rapid: previzualizările foto HD se încarcă aproape instant (cu preîncărcare pentru poza anterioară/următoare), iar folderele mari cu sute de fotografii încarcă automat toate preview-urile pe măsură ce dai scroll.',
+      'Previzualizare Drive pe iOS: bara de sus din previzualizarea pozelor nu se mai suprapune peste ceas și bara de stare, indiferent dacă deschizi direct poza sau din meniul cu 3 puncte.',
+      'Teme de profil pe Light Mode: toate cardurile, filtrele și titlurile de secțiune de pe profilul propriu și profilul public respectă acum complet tema de profil echipată și în modul luminos.',
+      'Navigare profil public: butonul Înapoi din profilul unui voluntar te întoarce acum direct în Clasament, Secret Santa sau ecranul exact din care ai intrat.',
+    ],
+    itemsEn: [
+      'Much faster OSACE Drive: HD photo previews load nearly instantly (with background prefetch for next/previous photos), and large folders with hundreds of photos automatically load thumbnails as you scroll.',
+      'iOS Drive preview fix: the top bar in photo preview no longer overlaps the clock or status bar, whether opened directly or from the 3-dots menu.',
+      'Profile themes in Light Mode: all cards, filters, and section titles on your own profile and public profiles now fully match your equipped profile theme even when your phone is in Light Mode.',
+      'Public profile navigation: pressing Back from a volunteer’s profile now returns you directly to the Leaderboard, Secret Santa, or the exact screen you came from.',
+    ],
+  },
   {
     version: '3.2.0',
     items: [

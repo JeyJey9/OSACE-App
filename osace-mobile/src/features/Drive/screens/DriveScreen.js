@@ -4,6 +4,8 @@ import {
   Text,
   StyleSheet,
   ScrollView,
+  FlatList,
+  Platform,
   TouchableOpacity,
   TextInput,
   Image,
@@ -38,6 +40,8 @@ import DrivePreviewModal from '../components/DrivePreviewModal';
 import DriveShareModal from '../components/DriveShareModal';
 import DriveUploadModal from '../components/DriveUploadModal';
 import DrivePermissionsModal from '../components/DrivePermissionsModal';
+
+const ListItemSeparator = () => <View style={{ height: 8 }} />;
 
 const ACCESS_MODE_OPTIONS = [
   { key: 'verified_members', icon: 'people-outline', color: '#2563eb' },
@@ -118,6 +122,17 @@ export default function DriveScreen() {
     setSelectedDocIds(new Set());
   }, []);
 
+  // On iOS, dismissing one native Modal and presenting another in the same tick
+  // causes UIViewController transition collisions and broken layout/insets.
+  const openAfterSheetDismiss = useCallback((action) => {
+    setActionSheetItem(null);
+    if (Platform.OS === 'ios') {
+      setTimeout(action, 280);
+    } else {
+      action();
+    }
+  }, []);
+
   const loadFolder = useCallback(async (folderId, isPull = false) => {
     if (!isPull) setLoading(true);
     try {
@@ -196,36 +211,136 @@ export default function DriveScreen() {
     }, [currentFolderId, breadcrumbs, searchQuery, selectionMode, bulkDeleting, exitSelectionMode])
   );
 
-  // Fetch thumbnail tickets for displayed documents
+  // Automatic viewport-driven thumbnail batch loader (supports 1000+ photos smoothly)
   const activeDocs = searchResults !== null ? searchResults : documents;
+  const activeDocsRef = useRef(activeDocs);
+  activeDocsRef.current = activeDocs;
+
+  const thumbMapRef = useRef(thumbMap);
+  thumbMapRef.current = thumbMap;
+
+  const inFlightThumbIdsRef = useRef(new Set());
+  const queuedThumbIdsRef = useRef(new Set());
+  const flushThumbTimerRef = useRef(null);
+  const isMountedRef = useRef(true);
+
   useEffect(() => {
-    const missingIds = activeDocs
-      .filter((d) => getFileMeta(d).supportsThumb && !thumbMap[d.id])
-      .map((d) => d.id)
-      .slice(0, 30);
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (flushThumbTimerRef.current) {
+        clearTimeout(flushThumbTimerRef.current);
+        flushThumbTimerRef.current = null;
+      }
+    };
+  }, []);
 
-    if (missingIds.length === 0) return;
+  const flushThumbQueue = useCallback(() => {
+    if (flushThumbTimerRef.current) {
+      clearTimeout(flushThumbTimerRef.current);
+      flushThumbTimerRef.current = null;
+    }
+    const batch = [];
+    for (const id of queuedThumbIdsRef.current) {
+      if (thumbMapRef.current[id] || inFlightThumbIdsRef.current.has(id)) {
+        queuedThumbIdsRef.current.delete(id);
+        continue;
+      }
+      batch.push(id);
+      queuedThumbIdsRef.current.delete(id);
+      if (batch.length >= 40) break;
+    }
 
-    let cancelled = false;
+    if (batch.length === 0) return;
+
+    batch.forEach((id) => inFlightThumbIdsRef.current.add(id));
+
     api
-      .post('/api/archive/thumbnails/tickets', { documentIds: missingIds })
+      .post('/api/archive/thumbnails/tickets', { documentIds: batch })
       .then((res) => {
-        if (cancelled || !res?.data?.urls) return;
+        if (!isMountedRef.current || !res?.data?.urls) return;
         const nextEntries = {};
         Object.entries(res.data.urls).forEach(([docId, relUrl]) => {
           const full = buildArchiveStreamUrl(relUrl);
           if (full) nextEntries[docId] = full;
         });
         if (Object.keys(nextEntries).length > 0) {
-          setThumbMap((prev) => ({ ...prev, ...nextEntries }));
+          setThumbMap((prev) => {
+            const merged = { ...prev, ...nextEntries };
+            thumbMapRef.current = merged;
+            return merged;
+          });
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        batch.forEach((id) => inFlightThumbIdsRef.current.delete(id));
+        if (isMountedRef.current && queuedThumbIdsRef.current.size > 0) {
+          flushThumbTimerRef.current = setTimeout(flushThumbQueue, 120);
+        }
+      });
+  }, []);
 
-    return () => {
-      cancelled = true;
-    };
-  }, [activeDocs]);
+  const enqueueThumbIds = useCallback((ids) => {
+    let added = false;
+    for (const id of ids) {
+      if (!thumbMapRef.current[id] && !inFlightThumbIdsRef.current.has(id) && !queuedThumbIdsRef.current.has(id)) {
+        queuedThumbIdsRef.current.add(id);
+        added = true;
+      }
+    }
+    if (added && !flushThumbTimerRef.current) {
+      flushThumbTimerRef.current = setTimeout(flushThumbQueue, 90);
+    }
+  }, [flushThumbQueue]);
+
+  const enqueueThumbIdsRef = useRef(enqueueThumbIds);
+  enqueueThumbIdsRef.current = enqueueThumbIds;
+
+  // Prime first visible screen(s) immediately when folder / search changes
+  useEffect(() => {
+    const initialIds = activeDocs
+      .slice(0, 40)
+      .filter((d) => getFileMeta(d).supportsThumb)
+      .map((d) => d.id);
+    if (initialIds.length > 0) {
+      enqueueThumbIds(initialIds);
+    }
+  }, [activeDocs, enqueueThumbIds]);
+
+  const viewabilityConfigRef = useRef({
+    itemVisiblePercentThreshold: 1,
+    minimumViewTime: 60,
+  });
+
+  const onViewableItemsChangedRef = useRef(({ viewableItems }) => {
+    if (!viewableItems || viewableItems.length === 0) return;
+    const docs = activeDocsRef.current;
+    if (!docs || docs.length === 0) return;
+
+    let minIdx = Infinity;
+    let maxIdx = -1;
+    for (const v of viewableItems) {
+      if (typeof v.index === 'number') {
+        if (v.index < minIdx) minIdx = v.index;
+        if (v.index > maxIdx) maxIdx = v.index;
+      }
+    }
+    if (maxIdx < 0) return;
+
+    const start = Math.max(0, minIdx - 4);
+    const end = Math.min(docs.length - 1, maxIdx + 18);
+    const needed = [];
+    for (let i = start; i <= end; i += 1) {
+      const d = docs[i];
+      if (d && getFileMeta(d).supportsThumb) {
+        needed.push(d.id);
+      }
+    }
+    if (needed.length > 0) {
+      enqueueThumbIdsRef.current(needed);
+    }
+  });
 
   // Debounced search
   useEffect(() => {
@@ -259,6 +374,11 @@ export default function DriveScreen() {
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
+    // Clear expired/stale thumbnail tickets on manual pull-to-refresh
+    queuedThumbIdsRef.current.clear();
+    inFlightThumbIdsRef.current.clear();
+    thumbMapRef.current = {};
+    setThumbMap({});
     loadFolder(currentFolderId, true);
   }, [loadFolder, currentFolderId]);
 
@@ -816,7 +936,15 @@ export default function DriveScreen() {
           </ScrollView>
         )}
 
-      <ScrollView
+      <FlatList
+        key={viewMode === 'grid' ? `grid-${layout.numColumns}` : 'list'}
+        data={activeDocs}
+        keyExtractor={(doc) => String(doc.id)}
+        numColumns={viewMode === 'grid' ? layout.numColumns : 1}
+        columnWrapperStyle={
+          viewMode === 'grid' ? { gap: layout.gridGap, marginBottom: layout.gridGap } : undefined
+        }
+        ItemSeparatorComponent={viewMode === 'list' ? ListItemSeparator : null}
         style={{ flex: 1 }}
         contentContainerStyle={[
           styles.scrollContent,
@@ -826,6 +954,13 @@ export default function DriveScreen() {
           },
         ]}
         showsVerticalScrollIndicator={false}
+        initialNumToRender={viewMode === 'grid' ? layout.numColumns * 6 : 12}
+        maxToRenderPerBatch={viewMode === 'grid' ? layout.numColumns * 5 : 10}
+        windowSize={7}
+        updateCellsBatchingPeriod={40}
+        removeClippedSubviews={Platform.OS === 'android'}
+        viewabilityConfig={viewabilityConfigRef.current}
+        onViewableItemsChanged={onViewableItemsChangedRef.current}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -834,61 +969,122 @@ export default function DriveScreen() {
             enabled={!selectionMode && !bulkDeleting}
           />
         }
-      >
-        {(loading || searching) && (
-          <ActivityIndicator color={colors.primary} style={{ marginVertical: 14 }} />
-        )}
+        ListHeaderComponent={
+          <View>
+            {(loading || searching) && (
+              <ActivityIndicator color={colors.primary} style={{ marginVertical: 14 }} />
+            )}
 
-        {/* Folders Section */}
-        {!isSearching && folders.length > 0 && (
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>
-              {t('drive.foldersSection', { count: folders.length })}
-            </Text>
+            {/* Folders Section */}
+            {!isSearching && folders.length > 0 && (
+              <View style={styles.section}>
+                <Text style={styles.sectionTitle}>
+                  {t('drive.foldersSection', { count: folders.length })}
+                </Text>
 
-            <View style={viewMode === 'grid' ? [styles.gridWrap, { gap: layout.gridGap }] : styles.listWrap}>
-              {folders.map((folder) => {
-                const modeKey = folder.effective_access_mode || folder.access_mode || 'verified_members';
-                const modeColor =
-                  modeKey === 'restricted'
-                    ? '#ef4444'
-                    : modeKey === 'managers_only'
-                      ? '#f59e0b'
-                      : '#2563eb';
-                const fPerms = getFolderPerms(folder);
-                const hasMenu = Boolean(fPerms.canEdit || fPerms.canDelete || fPerms.canManage);
-                const selectable = canDeleteFolder(folder);
-                const isSelected = selectedFolderIds.has(folder.id);
+                <View style={viewMode === 'grid' ? [styles.gridWrap, { gap: layout.gridGap }] : styles.listWrap}>
+                  {folders.map((folder) => {
+                    const modeKey = folder.effective_access_mode || folder.access_mode || 'verified_members';
+                    const modeColor =
+                      modeKey === 'restricted'
+                        ? '#ef4444'
+                        : modeKey === 'managers_only'
+                          ? '#f59e0b'
+                          : '#2563eb';
+                    const fPerms = getFolderPerms(folder);
+                    const hasMenu = Boolean(fPerms.canEdit || fPerms.canDelete || fPerms.canManage);
+                    const selectable = canDeleteFolder(folder);
+                    const isSelected = selectedFolderIds.has(folder.id);
 
-                if (viewMode === 'grid') {
-                  return (
-                    <TouchableOpacity
-                      key={folder.id}
-                      style={[
-                        styles.gridFolderCard,
-                        { width: layout.gridCardWidth },
-                        selectionMode && isSelected && styles.itemSelectedCard,
-                        selectionMode && !selectable && styles.itemDisabledCard,
-                      ]}
-                      onPress={() => {
-                        if (selectionMode) {
-                          toggleFolderSelection(folder);
-                          return;
-                        }
-                        Haptics.selectionAsync().catch(() => {});
-                        setCurrentFolderId(folder.id);
-                      }}
-                      onLongPress={() => {
-                        if (!selectionMode) enterSelectionWithFolder(folder);
-                      }}
-                      delayLongPress={260}
-                      activeOpacity={0.82}
-                    >
-                      <View style={styles.gridFolderTop}>
-                        <View style={[styles.folderIconBox, { backgroundColor: modeColor + '18' }]}>
-                          <Ionicons name="folder" size={24} color={modeColor} />
-                        </View>
-                        {selectionMode ? (
+                    if (viewMode === 'grid') {
+                      return (
+                        <TouchableOpacity
+                          key={folder.id}
+                          style={[
+                            styles.gridFolderCard,
+                            { width: layout.gridCardWidth },
+                            selectionMode && isSelected && styles.itemSelectedCard,
+                            selectionMode && !selectable && styles.itemDisabledCard,
+                          ]}
+                          onPress={() => {
+                            if (selectionMode) {
+                              toggleFolderSelection(folder);
+                              return;
+                            }
+                            Haptics.selectionAsync().catch(() => {});
+                            setCurrentFolderId(folder.id);
+                          }}
+                          onLongPress={() => {
+                            if (!selectionMode) enterSelectionWithFolder(folder);
+                          }}
+                          delayLongPress={260}
+                          activeOpacity={0.82}
+                        >
+                          <View style={styles.gridFolderTop}>
+                            <View style={[styles.folderIconBox, { backgroundColor: modeColor + '18' }]}>
+                              <Ionicons name="folder" size={24} color={modeColor} />
+                            </View>
+                            {selectionMode ? (
+                              <View
+                                style={[
+                                  styles.selectCircle,
+                                  isSelected && styles.selectCircleActive,
+                                  !selectable && styles.selectCircleDisabled,
+                                ]}
+                              >
+                                {isSelected ? (
+                                  <Ionicons name="checkmark" size={14} color="#fff" />
+                                ) : !selectable ? (
+                                  <Ionicons name="lock-closed" size={11} color={colors.textSecondary} />
+                                ) : null}
+                              </View>
+                            ) : (
+                              hasMenu && (
+                                <TouchableOpacity
+                                  onPress={() => setActionSheetItem({ type: 'folder', item: folder })}
+                                  hitSlop={10}
+                                >
+                                  <Ionicons name="ellipsis-vertical" size={18} color={colors.textSecondary} />
+                                </TouchableOpacity>
+                              )
+                            )}
+                          </View>
+                          <Text style={styles.gridFolderName} numberOfLines={2}>
+                            {folder.name}
+                          </Text>
+                          <Text style={styles.gridFolderMeta} numberOfLines={1}>
+                            {t('drive.folderMetaCount', {
+                              folders: folder.subfolders_count || 0,
+                              docs: folder.documents_count || 0,
+                            })}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    }
+
+                    return (
+                      <TouchableOpacity
+                        key={folder.id}
+                        style={[
+                          styles.listRow,
+                          selectionMode && isSelected && styles.itemSelectedCard,
+                          selectionMode && !selectable && styles.itemDisabledCard,
+                        ]}
+                        onPress={() => {
+                          if (selectionMode) {
+                            toggleFolderSelection(folder);
+                            return;
+                          }
+                          Haptics.selectionAsync().catch(() => {});
+                          setCurrentFolderId(folder.id);
+                        }}
+                        onLongPress={() => {
+                          if (!selectionMode) enterSelectionWithFolder(folder);
+                        }}
+                        delayLongPress={260}
+                        activeOpacity={0.8}
+                      >
+                        {selectionMode && (
                           <View
                             style={[
                               styles.selectCircle,
@@ -902,263 +1098,199 @@ export default function DriveScreen() {
                               <Ionicons name="lock-closed" size={11} color={colors.textSecondary} />
                             ) : null}
                           </View>
-                        ) : (
-                          hasMenu && (
-                            <TouchableOpacity
-                              onPress={() => setActionSheetItem({ type: 'folder', item: folder })}
-                              hitSlop={10}
-                            >
-                              <Ionicons name="ellipsis-vertical" size={18} color={colors.textSecondary} />
-                            </TouchableOpacity>
-                          )
                         )}
-                      </View>
-                      <Text style={styles.gridFolderName} numberOfLines={2}>
-                        {folder.name}
-                      </Text>
-                      <Text style={styles.gridFolderMeta} numberOfLines={1}>
-                        {t('drive.folderMetaCount', {
-                          folders: folder.subfolders_count || 0,
-                          docs: folder.documents_count || 0,
-                        })}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                }
-
-                return (
-                  <TouchableOpacity
-                    key={folder.id}
-                    style={[
-                      styles.listRow,
-                      selectionMode && isSelected && styles.itemSelectedCard,
-                      selectionMode && !selectable && styles.itemDisabledCard,
-                    ]}
-                    onPress={() => {
-                      if (selectionMode) {
-                        toggleFolderSelection(folder);
-                        return;
-                      }
-                      Haptics.selectionAsync().catch(() => {});
-                      setCurrentFolderId(folder.id);
-                    }}
-                    onLongPress={() => {
-                      if (!selectionMode) enterSelectionWithFolder(folder);
-                    }}
-                    delayLongPress={260}
-                    activeOpacity={0.8}
-                  >
-                    {selectionMode && (
-                      <View
-                        style={[
-                          styles.selectCircle,
-                          isSelected && styles.selectCircleActive,
-                          !selectable && styles.selectCircleDisabled,
-                        ]}
-                      >
-                        {isSelected ? (
-                          <Ionicons name="checkmark" size={14} color="#fff" />
-                        ) : !selectable ? (
-                          <Ionicons name="lock-closed" size={11} color={colors.textSecondary} />
-                        ) : null}
-                      </View>
-                    )}
-                    <View style={[styles.folderIconBox, { backgroundColor: modeColor + '18' }]}>
-                      <Ionicons name="folder" size={22} color={modeColor} />
-                    </View>
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text style={styles.rowTitle} numberOfLines={1}>
-                        {folder.name}
-                      </Text>
-                      <Text style={styles.rowSub} numberOfLines={1}>
-                        {t('drive.folderMetaCount', {
-                          folders: folder.subfolders_count || 0,
-                          docs: folder.documents_count || 0,
-                        })}{' '}
-                        • {t(`drive.accessModes.${modeKey}`)}
-                      </Text>
-                    </View>
-                    {!selectionMode && hasMenu && (
-                      <TouchableOpacity
-                        onPress={() => setActionSheetItem({ type: 'folder', item: folder })}
-                        style={styles.moreBtn}
-                        hitSlop={10}
-                      >
-                        <Ionicons name="ellipsis-vertical" size={18} color={colors.textSecondary} />
-                      </TouchableOpacity>
-                    )}
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          </View>
-        )}
-
-        {/* Documents Section */}
-        {activeDocs.length > 0 && (
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>
-              {isSearching
-                ? t('drive.searchResultsTitle', { count: activeDocs.length })
-                : t('drive.documentsSection', { count: activeDocs.length })}
-            </Text>
-
-            <View style={viewMode === 'grid' ? [styles.gridWrap, { gap: layout.gridGap }] : styles.listWrap}>
-              {activeDocs.map((doc) => {
-                const meta = getFileMeta(doc);
-                const thumbUrl = thumbMap[doc.id];
-                const dateStr = doc.created_at
-                  ? format(new Date(String(doc.created_at).replace(' ', 'T')), 'dd MMM yyyy', { locale: dateLocale })
-                  : '';
-                const selectable = canDeleteDoc(doc);
-                const isSelected = selectedDocIds.has(doc.id);
-
-                if (viewMode === 'grid') {
-                  return (
-                    <TouchableOpacity
-                      key={doc.id}
-                      style={[
-                        styles.gridDocCard,
-                        { width: layout.gridCardWidth },
-                        selectionMode && isSelected && styles.itemSelectedGridCard,
-                        selectionMode && !selectable && styles.itemDisabledCard,
-                      ]}
-                      onPress={() => {
-                        if (selectionMode) {
-                          toggleDocSelection(doc);
-                          return;
-                        }
-                        setPreviewDoc(doc);
-                      }}
-                      onLongPress={() => {
-                        if (!selectionMode) enterSelectionWithDoc(doc);
-                      }}
-                      delayLongPress={260}
-                      activeOpacity={0.84}
-                    >
-                      <View style={[styles.gridThumbWrap, { height: layout.gridThumbHeight }]}>
-                        {thumbUrl ? (
-                          <Image source={{ uri: thumbUrl }} style={styles.gridThumbImg} resizeMode="cover" />
-                        ) : (
-                          <View style={[styles.gridThumbFallback, { backgroundColor: meta.color + '16' }]}>
-                            <Ionicons name={meta.icon} size={32} color={meta.color} />
-                          </View>
-                        )}
-                        {selectionMode && isSelected && <View style={styles.gridSelectedTint} />}
-                        {selectionMode ? (
-                          <View
-                            style={[
-                              styles.gridSelectBadge,
-                              isSelected && styles.gridSelectBadgeActive,
-                              !selectable && styles.gridSelectBadgeDisabled,
-                            ]}
-                          >
-                            {isSelected ? (
-                              <Ionicons name="checkmark" size={14} color="#fff" />
-                            ) : !selectable ? (
-                              <Ionicons name="lock-closed" size={11} color="#fff" />
-                            ) : null}
-                          </View>
-                        ) : (
+                        <View style={[styles.folderIconBox, { backgroundColor: modeColor + '18' }]}>
+                          <Ionicons name="folder" size={22} color={modeColor} />
+                        </View>
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text style={styles.rowTitle} numberOfLines={1}>
+                            {folder.name}
+                          </Text>
+                          <Text style={styles.rowSub} numberOfLines={1}>
+                            {t('drive.folderMetaCount', {
+                              folders: folder.subfolders_count || 0,
+                              docs: folder.documents_count || 0,
+                            })}{' '}
+                            • {t(`drive.accessModes.${modeKey}`)}
+                          </Text>
+                        </View>
+                        {!selectionMode && hasMenu && (
                           <TouchableOpacity
-                            style={styles.gridMorePill}
-                            onPress={() => setActionSheetItem({ type: 'doc', item: doc })}
-                            hitSlop={8}
+                            onPress={() => setActionSheetItem({ type: 'folder', item: folder })}
+                            style={styles.moreBtn}
+                            hitSlop={10}
                           >
-                            <Ionicons name="ellipsis-vertical" size={15} color="#fff" />
+                            <Ionicons name="ellipsis-vertical" size={18} color={colors.textSecondary} />
                           </TouchableOpacity>
                         )}
-                      </View>
-                      <View style={styles.gridDocBody}>
-                        <Text style={styles.gridDocTitle} numberOfLines={2}>
-                          {doc.name}
-                        </Text>
-                        <Text style={styles.gridDocMeta} numberOfLines={1}>
-                          {formatBytes(doc.size_bytes)} {dateStr ? `• ${dateStr}` : ''}
-                        </Text>
-                      </View>
-                    </TouchableOpacity>
-                  );
-                }
-
-                return (
-                  <TouchableOpacity
-                    key={doc.id}
-                    style={[
-                      styles.listRow,
-                      selectionMode && isSelected && styles.itemSelectedCard,
-                      selectionMode && !selectable && styles.itemDisabledCard,
-                    ]}
-                    onPress={() => {
-                      if (selectionMode) {
-                        toggleDocSelection(doc);
-                        return;
-                      }
-                      setPreviewDoc(doc);
-                    }}
-                    onLongPress={() => {
-                      if (!selectionMode) enterSelectionWithDoc(doc);
-                    }}
-                    delayLongPress={260}
-                    activeOpacity={0.8}
-                  >
-                    {selectionMode && (
-                      <View
-                        style={[
-                          styles.selectCircle,
-                          isSelected && styles.selectCircleActive,
-                          !selectable && styles.selectCircleDisabled,
-                        ]}
-                      >
-                        {isSelected ? (
-                          <Ionicons name="checkmark" size={14} color="#fff" />
-                        ) : !selectable ? (
-                          <Ionicons name="lock-closed" size={11} color={colors.textSecondary} />
-                        ) : null}
-                      </View>
-                    )}
-                    {thumbUrl ? (
-                      <Image source={{ uri: thumbUrl }} style={styles.listThumb} />
-                    ) : (
-                      <View style={[styles.folderIconBox, { backgroundColor: meta.color + '18' }]}>
-                        <Ionicons name={meta.icon} size={22} color={meta.color} />
-                      </View>
-                    )}
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text style={styles.rowTitle} numberOfLines={1}>
-                        {doc.name}
-                      </Text>
-                      <Text style={styles.rowSub} numberOfLines={1}>
-                        {formatBytes(doc.size_bytes)}
-                        {isSearching && doc.folder_name ? ` • ${doc.folder_name}` : ''}
-                        {dateStr ? ` • ${dateStr}` : ''}
-                      </Text>
-                    </View>
-                    {!selectionMode && (
-                      <TouchableOpacity
-                        onPress={() => setActionSheetItem({ type: 'doc', item: doc })}
-                        style={styles.moreBtn}
-                        hitSlop={10}
-                      >
-                        <Ionicons name="ellipsis-vertical" size={18} color={colors.textSecondary} />
                       </TouchableOpacity>
-                    )}
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          </View>
-        )}
+                    );
+                  })}
+                </View>
+              </View>
+            )}
 
-        {/* Empty States */}
-        {!loading && !searching && (isSearching ? activeDocs.length === 0 : folders.length === 0 && activeDocs.length === 0) && (
-          <EmptyState
-            icon={isSearching ? 'search-outline' : 'folder-open-outline'}
-            title={isSearching ? t('drive.emptySearchTitle') : t('drive.emptyFolderTitle')}
-            subtitle={isSearching ? t('drive.emptySearchSub') : t('drive.emptyFolderSub')}
-          />
-        )}
-      </ScrollView>
+            {activeDocs.length > 0 && (
+              <Text style={styles.sectionTitle}>
+                {isSearching
+                  ? t('drive.searchResultsTitle', { count: activeDocs.length })
+                  : t('drive.documentsSection', { count: activeDocs.length })}
+              </Text>
+            )}
+          </View>
+        }
+        renderItem={({ item: doc }) => {
+          const meta = getFileMeta(doc);
+          const thumbUrl = thumbMap[doc.id];
+          const dateStr = doc.created_at
+            ? format(new Date(String(doc.created_at).replace(' ', 'T')), 'dd MMM yyyy', { locale: dateLocale })
+            : '';
+          const selectable = canDeleteDoc(doc);
+          const isSelected = selectedDocIds.has(doc.id);
+
+          if (viewMode === 'grid') {
+            return (
+              <TouchableOpacity
+                style={[
+                  styles.gridDocCard,
+                  { width: layout.gridCardWidth },
+                  selectionMode && isSelected && styles.itemSelectedGridCard,
+                  selectionMode && !selectable && styles.itemDisabledCard,
+                ]}
+                onPress={() => {
+                  if (selectionMode) {
+                    toggleDocSelection(doc);
+                    return;
+                  }
+                  setPreviewDoc(doc);
+                }}
+                onLongPress={() => {
+                  if (!selectionMode) enterSelectionWithDoc(doc);
+                }}
+                delayLongPress={260}
+                activeOpacity={0.84}
+              >
+                <View style={[styles.gridThumbWrap, { height: layout.gridThumbHeight }]}>
+                  {thumbUrl ? (
+                    <Image source={{ uri: thumbUrl }} style={styles.gridThumbImg} resizeMode="cover" />
+                  ) : (
+                    <View style={[styles.gridThumbFallback, { backgroundColor: meta.color + '16' }]}>
+                      <Ionicons name={meta.icon} size={32} color={meta.color} />
+                    </View>
+                  )}
+                  {selectionMode && isSelected && <View style={styles.gridSelectedTint} />}
+                  {selectionMode ? (
+                    <View
+                      style={[
+                        styles.gridSelectBadge,
+                        isSelected && styles.gridSelectBadgeActive,
+                        !selectable && styles.gridSelectBadgeDisabled,
+                      ]}
+                    >
+                      {isSelected ? (
+                        <Ionicons name="checkmark" size={14} color="#fff" />
+                      ) : !selectable ? (
+                        <Ionicons name="lock-closed" size={11} color="#fff" />
+                      ) : null}
+                    </View>
+                  ) : (
+                    <TouchableOpacity
+                      style={styles.gridMorePill}
+                      onPress={() => setActionSheetItem({ type: 'doc', item: doc })}
+                      hitSlop={8}
+                    >
+                      <Ionicons name="ellipsis-vertical" size={15} color="#fff" />
+                    </TouchableOpacity>
+                  )}
+                </View>
+                <View style={styles.gridDocBody}>
+                  <Text style={styles.gridDocTitle} numberOfLines={2}>
+                    {doc.name}
+                  </Text>
+                  <Text style={styles.gridDocMeta} numberOfLines={1}>
+                    {formatBytes(doc.size_bytes)} {dateStr ? `• ${dateStr}` : ''}
+                  </Text>
+                </View>
+              </TouchableOpacity>
+            );
+          }
+
+          return (
+            <TouchableOpacity
+              style={[
+                styles.listRow,
+                selectionMode && isSelected && styles.itemSelectedCard,
+                selectionMode && !selectable && styles.itemDisabledCard,
+              ]}
+              onPress={() => {
+                if (selectionMode) {
+                  toggleDocSelection(doc);
+                  return;
+                }
+                setPreviewDoc(doc);
+              }}
+              onLongPress={() => {
+                if (!selectionMode) enterSelectionWithDoc(doc);
+              }}
+              delayLongPress={260}
+              activeOpacity={0.8}
+            >
+              {selectionMode && (
+                <View
+                  style={[
+                    styles.selectCircle,
+                    isSelected && styles.selectCircleActive,
+                    !selectable && styles.selectCircleDisabled,
+                  ]}
+                >
+                  {isSelected ? (
+                    <Ionicons name="checkmark" size={14} color="#fff" />
+                  ) : !selectable ? (
+                    <Ionicons name="lock-closed" size={11} color={colors.textSecondary} />
+                  ) : null}
+                </View>
+              )}
+              {thumbUrl ? (
+                <Image source={{ uri: thumbUrl }} style={styles.listThumb} />
+              ) : (
+                <View style={[styles.folderIconBox, { backgroundColor: meta.color + '18' }]}>
+                  <Ionicons name={meta.icon} size={22} color={meta.color} />
+                </View>
+              )}
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.rowTitle} numberOfLines={1}>
+                  {doc.name}
+                </Text>
+                <Text style={styles.rowSub} numberOfLines={1}>
+                  {formatBytes(doc.size_bytes)}
+                  {isSearching && doc.folder_name ? ` • ${doc.folder_name}` : ''}
+                  {dateStr ? ` • ${dateStr}` : ''}
+                </Text>
+              </View>
+              {!selectionMode && (
+                <TouchableOpacity
+                  onPress={() => setActionSheetItem({ type: 'doc', item: doc })}
+                  style={styles.moreBtn}
+                  hitSlop={10}
+                >
+                  <Ionicons name="ellipsis-vertical" size={18} color={colors.textSecondary} />
+                </TouchableOpacity>
+              )}
+            </TouchableOpacity>
+          );
+        }}
+        ListEmptyComponent={
+          !loading &&
+          !searching &&
+          (isSearching ? activeDocs.length === 0 : folders.length === 0 && activeDocs.length === 0) ? (
+            <EmptyState
+              icon={isSearching ? 'search-outline' : 'folder-open-outline'}
+              title={isSearching ? t('drive.emptySearchTitle') : t('drive.emptyFolderTitle')}
+              subtitle={isSearching ? t('drive.emptySearchSub') : t('drive.emptyFolderSub')}
+            />
+          ) : null
+        }
+      />
 
       {/* Sticky Bulk Selection Bottom Action Bar (SafeArea-aware for iOS & Android) */}
       {selectionMode && (
@@ -1209,6 +1341,7 @@ export default function DriveScreen() {
         visible={!!previewDoc}
         doc={previewDoc}
         imageSiblings={imageSiblings}
+        thumbMap={thumbMap}
         canShare={Boolean(
           previewDoc && (getDocPerms(previewDoc).canManage || getDocPerms(previewDoc).canEdit)
         )}
@@ -1279,10 +1412,7 @@ export default function DriveScreen() {
                   {(fp.canEdit || fp.canManage) && (
                     <TouchableOpacity
                       style={styles.sheetRow}
-                      onPress={() => {
-                        setActionSheetItem(null);
-                        openEditFolderDialog(folder);
-                      }}
+                      onPress={() => openAfterSheetDismiss(() => openEditFolderDialog(folder))}
                     >
                       <Ionicons name="settings-outline" size={20} color={colors.textPrimary} />
                       <Text style={styles.sheetRowText}>{t('drive.actions.folderSettings')}</Text>
@@ -1292,10 +1422,7 @@ export default function DriveScreen() {
                   {(fp.canManage || isAdmin) && (
                     <TouchableOpacity
                       style={styles.sheetRow}
-                      onPress={() => {
-                        setActionSheetItem(null);
-                        setPermissionsFolder(folder);
-                      }}
+                      onPress={() => openAfterSheetDismiss(() => setPermissionsFolder(folder))}
                     >
                       <Ionicons name="people-outline" size={20} color={colors.primary} />
                       <Text style={styles.sheetRowText}>{t('drive.actions.permissions')}</Text>
@@ -1305,10 +1432,9 @@ export default function DriveScreen() {
                   {(fp.canManage || fp.canEdit) && (
                     <TouchableOpacity
                       style={styles.sheetRow}
-                      onPress={() => {
-                        setActionSheetItem(null);
-                        setShareState({ target: folder, targetType: 'folder' });
-                      }}
+                      onPress={() =>
+                        openAfterSheetDismiss(() => setShareState({ target: folder, targetType: 'folder' }))
+                      }
                     >
                       <Ionicons name="share-social-outline" size={20} color={colors.primary} />
                       <Text style={styles.sheetRowText}>{t('drive.actions.shareLink')}</Text>
@@ -1318,10 +1444,7 @@ export default function DriveScreen() {
                   {fp.canDelete && !folder.is_system_folder && (
                     <TouchableOpacity
                       style={styles.sheetRow}
-                      onPress={() => {
-                        setActionSheetItem(null);
-                        handleDeleteFolder(folder);
-                      }}
+                      onPress={() => openAfterSheetDismiss(() => handleDeleteFolder(folder))}
                     >
                       <Ionicons name="trash-outline" size={20} color="#ef4444" />
                       <Text style={[styles.sheetRowText, { color: '#ef4444' }]}>
@@ -1340,10 +1463,7 @@ export default function DriveScreen() {
                 <>
                   <TouchableOpacity
                     style={styles.sheetRow}
-                    onPress={() => {
-                      setActionSheetItem(null);
-                      setPreviewDoc(doc);
-                    }}
+                    onPress={() => openAfterSheetDismiss(() => setPreviewDoc(doc))}
                   >
                     <Ionicons name="eye-outline" size={20} color={colors.primary} />
                     <Text style={styles.sheetRowText}>{t('drive.actions.preview')}</Text>
@@ -1363,16 +1483,17 @@ export default function DriveScreen() {
                   {(dp.canEdit || dp.canManage) && (
                     <TouchableOpacity
                       style={styles.sheetRow}
-                      onPress={() => {
-                        setActionSheetItem(null);
-                        setNameInput(doc.name);
-                        setNameDialog({
-                          mode: 'renameDoc',
-                          target: doc,
-                          title: t('drive.modals.renameDocTitle'),
-                          btnLabel: t('drive.modals.saveBtn'),
-                        });
-                      }}
+                      onPress={() =>
+                        openAfterSheetDismiss(() => {
+                          setNameInput(doc.name);
+                          setNameDialog({
+                            mode: 'renameDoc',
+                            target: doc,
+                            title: t('drive.modals.renameDocTitle'),
+                            btnLabel: t('drive.modals.saveBtn'),
+                          });
+                        })
+                      }
                     >
                       <Ionicons name="create-outline" size={20} color={colors.textPrimary} />
                       <Text style={styles.sheetRowText}>{t('drive.actions.rename')}</Text>
@@ -1382,10 +1503,9 @@ export default function DriveScreen() {
                   {(dp.canManage || dp.canEdit) && (
                     <TouchableOpacity
                       style={styles.sheetRow}
-                      onPress={() => {
-                        setActionSheetItem(null);
-                        setShareState({ target: doc, targetType: 'document' });
-                      }}
+                      onPress={() =>
+                        openAfterSheetDismiss(() => setShareState({ target: doc, targetType: 'document' }))
+                      }
                     >
                       <Ionicons name="share-social-outline" size={20} color={colors.primary} />
                       <Text style={styles.sheetRowText}>{t('drive.actions.shareLink')}</Text>
@@ -1395,10 +1515,7 @@ export default function DriveScreen() {
                   {dp.canDelete && (
                     <TouchableOpacity
                       style={styles.sheetRow}
-                      onPress={() => {
-                        setActionSheetItem(null);
-                        handleDeleteDoc(doc);
-                      }}
+                      onPress={() => openAfterSheetDismiss(() => handleDeleteDoc(doc))}
                     >
                       <Ionicons name="trash-outline" size={20} color="#ef4444" />
                       <Text style={[styles.sheetRowText, { color: '#ef4444' }]}>

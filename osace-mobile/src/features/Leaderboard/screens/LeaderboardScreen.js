@@ -148,10 +148,7 @@ export default function LeaderboardScreen() {
   };
 
   const openPublicProfile = useCallback((userId) => {
-    navigation.navigate('HomeTabs', {
-      screen: 'PublicProfile',
-      params: { userId },
-    });
+    navigation.navigate('PublicProfile', { userId });
   }, [navigation]);
 
   const activeCatConfig = CATEGORY_CONFIG[selectedCategory] || CATEGORY_CONFIG.general;
