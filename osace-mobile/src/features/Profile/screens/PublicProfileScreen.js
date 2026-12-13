@@ -1,6 +1,6 @@
 // src/features/Profile/screens/PublicProfileScreen.js
 import React, { useState, useCallback, useLayoutEffect, useMemo } from 'react';
-import { StyleSheet, Alert, View, TouchableOpacity, Text } from 'react-native';
+import { StyleSheet, Alert, View, TouchableOpacity, Text, StatusBar } from 'react-native';
 import { useRoute, useFocusEffect, useNavigation } from '@react-navigation/native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import api from '../../../services/api';
@@ -36,20 +36,6 @@ export default function PublicProfileScreen() {
   const { t, dateLocale } = useTranslation();
   const { horizontalPadding } = useResponsiveLayout();
 
-  useLayoutEffect(() => {
-    navigation.setOptions({
-      headerLeft: () => (
-        <TouchableOpacity
-          onPress={() => navigation.goBack()}
-          activeOpacity={0.7}
-          style={{ paddingHorizontal: 8, paddingVertical: 4, justifyContent: 'center', alignItems: 'center' }}
-        >
-          <Ionicons name="arrow-back" size={24} color={colors.textPrimary} />
-        </TouchableOpacity>
-      ),
-    });
-  }, [navigation, colors.textPrimary]);
-
   const [profile, setProfile] = useState(null);
   const [badges, setBadges] = useState([]);
   const [contributions, setContributions] = useState([]);
@@ -59,6 +45,57 @@ export default function PublicProfileScreen() {
   const [selectedYear, setSelectedYear] = useState(getDefaultAcademicYear);
   const [selectedMonth, setSelectedMonth] = useState('all');
   const [headerInView, setHeaderInView] = useState(true);
+
+  const activeThemePalette = useMemo(
+    () => resolveThemePalette(profile?.profile_theme || profile?.profile_theme_key || null),
+    [profile?.profile_theme, profile?.profile_theme_key]
+  );
+
+  useLayoutEffect(() => {
+    const headerBg = activeThemePalette?.canvas || colors.card;
+    const headerText = activeThemePalette ? '#F8FAFC' : colors.textPrimary;
+    const headerBorder = activeThemePalette
+      ? (activeThemePalette.border || 'rgba(255,255,255,0.12)')
+      : isDark
+        ? 'rgba(255,255,255,0.05)'
+        : 'rgba(0,0,0,0.05)';
+
+    navigation.setOptions({
+      headerStyle: {
+        backgroundColor: headerBg,
+        elevation: 0,
+        shadowOpacity: 0,
+        borderBottomWidth: 1,
+        borderBottomColor: headerBorder,
+      },
+      headerTintColor: headerText,
+      headerTitleStyle: {
+        fontSize: 18,
+        fontWeight: '800',
+        color: headerText,
+      },
+      statusBarStyle: activeThemePalette ? 'light' : isDark ? 'light' : 'dark',
+      statusBarColor: headerBg,
+      headerLeft: () => (
+        <TouchableOpacity
+          onPress={() => navigation.goBack()}
+          activeOpacity={0.7}
+          style={{ paddingHorizontal: 8, paddingVertical: 4, justifyContent: 'center', alignItems: 'center' }}
+        >
+          <Ionicons name="arrow-back" size={24} color={headerText} />
+        </TouchableOpacity>
+      ),
+    });
+  }, [navigation, colors.card, colors.textPrimary, isDark, activeThemePalette]);
+
+  useFocusEffect(
+    useCallback(() => {
+      StatusBar.setBarStyle(activeThemePalette || isDark ? 'light-content' : 'dark-content', true);
+      return () => {
+        StatusBar.setBarStyle(isDark ? 'light-content' : 'dark-content', true);
+      };
+    }, [activeThemePalette, isDark])
+  );
 
   const handleScrollSettle = useCallback((e) => {
     const y = e?.nativeEvent?.contentOffset?.y ?? 0;
@@ -138,8 +175,6 @@ export default function PublicProfileScreen() {
   };
 
   const memberSince = format(new Date(profile.created_at.replace(' ', 'T')), 'dd MMMM yyyy', { locale: dateLocale });
-
-  const activeThemePalette = resolveThemePalette(profile.profile_theme || profile.profile_theme_key || null);
 
   return (
     <ScreenContainer

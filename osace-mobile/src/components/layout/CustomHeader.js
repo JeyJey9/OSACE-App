@@ -16,7 +16,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
 import { useNetworkOnline } from '../../utils/networkState';
 import { useAuth } from '../../features/Auth/AuthContext';
-import { useThemeColor } from '../../constants/useThemeColor';
+import { useThemeColor, applyProfilePalette } from '../../constants/useThemeColor';
 import { DrawerActions, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import api from '../../services/api';
@@ -74,10 +74,12 @@ function CustomHeader({
   isHidden = false,
   isGuestMode = false,
   isMainFeedHeader = false,
+  themePalette = null,
 }) {
   const { user } = useAuth();
   const isGuest = isGuestMode || !user;
-  const { colors, isDark } = useThemeColor();
+  const { colors: baseColors, isDark: baseIsDark } = useThemeColor();
+  const { colors, isDark } = applyProfilePalette(baseColors, baseIsDark, themePalette);
   const { t, language } = useTranslation();
   const STANDARD_BLUE = colors.primary;
   const navigation = useNavigation();
@@ -199,9 +201,11 @@ function CustomHeader({
         <View style={[
           styles.tintOverlay,
           {
-            backgroundColor: isDark
-              ? 'rgba(18,18,22,0.55)'
-              : 'rgba(255,255,255,0.55)',
+            backgroundColor: themePalette?.canvas
+              ? themePalette.canvas
+              : isDark
+                ? 'rgba(18,18,22,0.55)'
+                : 'rgba(255,255,255,0.55)',
           }
         ]} />
 
@@ -421,7 +425,7 @@ function CustomHeader({
 
         {/* ── Bottom separator: role-colored accent line only ── */}
         <View style={styles.separatorStack}>
-          <View style={[styles.separatorAccent, { backgroundColor: roleColor }]} />
+          <View style={[styles.separatorAccent, { backgroundColor: themePalette?.primary || roleColor }]} />
         </View>
       </Animated.View>
   );

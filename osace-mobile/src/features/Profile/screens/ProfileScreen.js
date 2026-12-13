@@ -1,5 +1,5 @@
-import React, { useState, useCallback, useMemo, useRef } from 'react';
-import { StyleSheet, Alert, View, TouchableOpacity, Text, Image, Linking, Platform } from 'react-native';
+import React, { useState, useCallback, useMemo, useRef, useLayoutEffect } from 'react';
+import { StyleSheet, Alert, View, TouchableOpacity, Text, Image, Linking, Platform, StatusBar } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useAuth } from '../../../features/Auth/AuthContext';
 import * as ImagePicker from 'expo-image-picker';
@@ -18,6 +18,7 @@ import VolunteerCardModal from '../components/VolunteerCardModal';
 import BadgeShowcaseCard from '../../Cosmetics/components/BadgeShowcaseCard';
 import ProfileWardrobeModal from '../../Cosmetics/components/ProfileWardrobeModal';
 import ScreenContainer from '../../../components/layout/ScreenContainer';
+import CustomHeader from '../../../components/layout/CustomHeader';
 import Toast from 'react-native-toast-message';
 import ProfileSkeleton from '../components/ProfileSkeleton';
 import DropdownPicker from '../../../components/DropdownPicker';
@@ -244,6 +245,24 @@ export default function ProfileScreen() {
   const surfaceTheme = useMemo(
     () => applyProfilePalette(colors, isDark, activeThemePalette),
     [colors, isDark, activeThemePalette]
+  );
+
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      header: ({ options }) => (
+        <CustomHeader title={options.title} themePalette={activeThemePalette} />
+      ),
+      statusBarStyle: activeThemePalette ? 'light' : isDark ? 'light' : 'dark',
+    });
+  }, [navigation, activeThemePalette, isDark]);
+
+  useFocusEffect(
+    useCallback(() => {
+      StatusBar.setBarStyle(activeThemePalette || isDark ? 'light-content' : 'dark-content', true);
+      return () => {
+        StatusBar.setBarStyle(isDark ? 'light-content' : 'dark-content', true);
+      };
+    }, [activeThemePalette, isDark])
   );
 
   const monthOptions = useMemo(() => getAcademicMonthOptions(t), [t]);
