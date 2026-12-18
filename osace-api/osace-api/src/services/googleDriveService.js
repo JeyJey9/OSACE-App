@@ -496,8 +496,8 @@ async function untrashFile(fileId) {
   return response.data;
 }
 
-const THUMBNAIL_CACHE_MAX = 600;
-const PREVIEW_CACHE_MAX = 120;
+const THUMBNAIL_CACHE_MAX = 2000;
+const PREVIEW_CACHE_MAX = 250;
 const THUMBNAIL_CACHE_TTL_MS = 15 * 60 * 1000;
 const thumbnailCache = new Map();
 const previewCache = new Map();

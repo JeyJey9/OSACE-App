@@ -1,9 +1,14 @@
 const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 
-// Sare peste limitare doar in development/test explicit sau pentru fișiere statice publice
+// Sare peste limitare doar in development/test explicit, fișiere statice sau stream/thumbnail-uri cu ticket semnat (au propriul limiter dedicat)
 const skipInDevOrStatic = (req) => {
   if (process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test') return true;
-  if (req.path && req.path.startsWith('/uploads')) return true;
+  if (req.path && (
+    req.path.startsWith('/uploads') ||
+    req.path.startsWith('/assets') ||
+    req.path.startsWith('/api/archive/stream/') ||
+    req.path.startsWith('/api/archive/public/share-file/')
+  )) return true;
   return false;
 };
 

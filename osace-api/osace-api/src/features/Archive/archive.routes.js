@@ -69,7 +69,7 @@ const publicShareLimiter = rateLimit({
 
 const publicShareFileLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 600,
+  max: 5000,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Prea multe cereri de fișiere. Încearcă din nou în câteva minute.' },
@@ -1562,10 +1562,10 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
           shareId: result.share.id,
           documentId: doc.id,
         };
-        const streamTicket = signArchiveTicket({ ...basePayload, mode: 'stream' }, '30m');
-        const thumbTicket = signArchiveTicket({ ...basePayload, mode: 'thumbnail' }, '30m');
+        const streamTicket = signArchiveTicket({ ...basePayload, mode: 'stream' }, '2h');
+        const thumbTicket = signArchiveTicket({ ...basePayload, mode: 'thumbnail' }, '2h');
         const downloadTicket = result.share.allowDownload
-          ? signArchiveTicket({ ...basePayload, mode: 'download' }, '30m')
+          ? signArchiveTicket({ ...basePayload, mode: 'download' }, '2h')
           : null;
 
         return {
