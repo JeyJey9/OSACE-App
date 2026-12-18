@@ -72,9 +72,32 @@
       </div>
 
       <!-- Folder Hero Header -->
-      <div v-if="!isLoading && !loadError && !isRoot && currentFolder && !searchQuery" class="folder-hero panel animate-fade-in">
+      <div
+        v-if="!isLoading && !loadError && !isRoot && currentFolder && !searchQuery"
+        class="folder-hero panel animate-fade-in"
+        :style="
+          currentFolderStatusMeta
+            ? {
+                background: currentFolderStatusMeta.cardBg,
+                borderColor: currentFolderStatusMeta.cardBorder,
+                borderLeft: `4px solid ${currentFolderStatusMeta.color}`,
+              }
+            : undefined
+        "
+      >
         <div class="hero-left">
-          <div class="hero-icon">
+          <div
+            class="hero-icon"
+            :style="
+              currentFolderStatusMeta
+                ? {
+                    background: currentFolderStatusMeta.iconBg,
+                    borderColor: currentFolderStatusMeta.cardBorder,
+                    color: currentFolderStatusMeta.color,
+                  }
+                : undefined
+            "
+          >
             <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
               <path d="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2z"/>
             </svg>
@@ -95,7 +118,13 @@
                 :title="canChangeCurrentFolderStatus ? 'Schimbă statusul directorului' : `Status: ${currentFolderStatusMeta.label}`"
                 @click="canChangeCurrentFolderStatus && (statusFolder = currentFolder)"
               >
-                <span class="hero-status-dot" :style="{ background: currentFolderStatusMeta.color }"></span>
+                <span
+                  class="hero-status-dot"
+                  :style="{
+                    background: currentFolderStatusMeta.color,
+                    boxShadow: `0 0 8px ${currentFolderStatusMeta.color}`,
+                  }"
+                ></span>
                 <span>{{ currentFolderStatusMeta.label }}</span>
               </button>
               <button
@@ -1528,25 +1557,30 @@ onUnmounted(() => {
 .hero-status-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 9px;
+  gap: 7px;
+  padding: 4px 12px;
   border-radius: 999px;
   border: 1px solid transparent;
-  font-size: 0.72rem;
-  font-weight: 700;
+  font-size: 0.76rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   cursor: default;
-  transition: filter 0.15s ease;
+  transition: filter 0.15s ease, transform 0.15s ease;
 }
 .hero-status-pill.is-clickable { cursor: pointer; }
-.hero-status-pill.is-clickable:hover { filter: brightness(1.12); }
+.hero-status-pill.is-clickable:hover { filter: brightness(1.15); transform: translateY(-0.5px); }
 .hero-status-empty {
   background: var(--bg-surface-elevated);
   border-color: var(--border-default);
   color: var(--text-muted);
+  text-transform: none;
+  font-weight: 600;
+  letter-spacing: 0;
 }
 .hero-status-dot {
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   flex-shrink: 0;
 }

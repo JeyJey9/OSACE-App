@@ -12,7 +12,15 @@
         'is-file-drop-target': isFileDropTarget,
       }
     ]"
-    :style="statusMeta ? { borderLeftColor: statusMeta.color } : undefined"
+    :style="
+      statusMeta
+        ? {
+            background: statusMeta.cardBg,
+            borderColor: statusMeta.cardBorder,
+            borderLeftColor: statusMeta.color,
+          }
+        : undefined
+    "
     :draggable="draggable"
     @click="$emit('open', folder)"
   >
@@ -38,8 +46,22 @@
         <input type="checkbox" :checked="selected" @change="$emit('toggle-select', folder)" />
       </label>
 
-      <div class="folder-icon-box">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" class="folder-svg">
+      <div
+        class="folder-icon-box"
+        :style="
+          statusMeta
+            ? { background: statusMeta.iconBg, borderColor: statusMeta.cardBorder }
+            : undefined
+        "
+      >
+        <svg
+          width="20"
+          height="20"
+          viewBox="0 0 24 24"
+          fill="currentColor"
+          class="folder-svg"
+          :style="statusMeta ? { color: statusMeta.color } : undefined"
+        >
           <path d="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 12H4V8h16v10z"/>
         </svg>
       </div>
@@ -47,6 +69,23 @@
       <div class="folder-title-row">
         <span class="folder-name" :title="folder.name">{{ folder.name }}</span>
       </div>
+    </div>
+
+    <div v-if="statusMeta" class="folder-status-row">
+      <button
+        type="button"
+        class="folder-status-pill"
+        :class="{ 'is-clickable': canChangeStatus }"
+        :style="{ background: statusMeta.bg, borderColor: statusMeta.border, color: statusMeta.textColor }"
+        :title="canChangeStatus ? 'Click pentru a schimba statusul directorului' : `Status: ${statusMeta.label}`"
+        @click.stop="canChangeStatus && $emit('status', folder)"
+      >
+        <span
+          class="status-pill-dot"
+          :style="{ background: statusMeta.color, boxShadow: `0 0 7px ${statusMeta.color}` }"
+        ></span>
+        <span>{{ statusMeta.label }}</span>
+      </button>
     </div>
 
     <div class="folder-sub-row">
@@ -70,18 +109,6 @@
           <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
         </svg>
       </span>
-      <button
-        v-if="statusMeta"
-        type="button"
-        class="folder-status-pill"
-        :class="{ 'is-clickable': canChangeStatus }"
-        :style="{ background: statusMeta.bg, borderColor: statusMeta.border, color: statusMeta.textColor }"
-        :title="canChangeStatus ? 'Schimbă statusul directorului' : `Status: ${statusMeta.label}`"
-        @click.stop="canChangeStatus && $emit('status', folder)"
-      >
-        <span class="status-pill-dot" :style="{ background: statusMeta.color }"></span>
-        <span>{{ statusMeta.label }}</span>
-      </button>
       <span v-if="folder.department_id" class="badge badge-department">{{ folder.department_id }}</span>
       <span v-else-if="folder.category && folder.category !== 'general'" :class="['badge', `badge-${folder.category}`]">
         {{ formatCategory(folder.category) }}
@@ -380,18 +407,29 @@ function formatCategory(cat) {
 }
 
 .folder-card.has-status {
-  border-left-width: 3px;
+  border-left-width: 4px;
+}
+
+.folder-card.has-status:hover {
+  filter: brightness(1.06);
+}
+
+.folder-status-row {
+  display: flex;
+  align-items: center;
 }
 
 .folder-status-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 2px 7px;
+  gap: 6px;
+  padding: 3.5px 10px;
   border-radius: 999px;
   border: 1px solid transparent;
-  font-size: 0.66rem;
+  font-size: 0.72rem;
   font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
   line-height: 1.25;
   cursor: default;
   transition: filter 0.15s ease, transform 0.15s ease;
@@ -402,12 +440,13 @@ function formatCategory(cat) {
 }
 
 .folder-status-pill.is-clickable:hover {
-  filter: brightness(1.12);
+  filter: brightness(1.15);
+  transform: translateY(-0.5px);
 }
 
 .status-pill-dot {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   flex-shrink: 0;
 }

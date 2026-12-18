@@ -55,7 +55,7 @@ const FOLDER_STATUS_OPTIONS = [
   { key: 'done', color: '#10b981', icon: 'checkmark-circle' },
   { key: 'in_progress', color: '#f59e0b', icon: 'time' },
   { key: 'unfinished', color: '#ef4444', icon: 'alert-circle' },
-  { key: 'dormant', color: '#64748b', icon: 'moon' },
+  { key: 'dormant', color: '#8b5cf6', icon: 'moon' },
 ];
 
 const FOLDER_STATUS_MAP = Object.fromEntries(
@@ -1261,7 +1261,12 @@ export default function DriveScreen() {
                           style={[
                             styles.gridFolderCard,
                             { width: layout.gridCardWidth },
-                            fStatusOpt && { borderLeftWidth: 3.5, borderLeftColor: fStatusOpt.color },
+                            fStatusOpt && {
+                              borderLeftWidth: 4.5,
+                              borderLeftColor: fStatusOpt.color,
+                              borderColor: fStatusOpt.color + '55',
+                              backgroundColor: isDark ? fStatusOpt.color + '16' : fStatusOpt.color + '0e',
+                            },
                             selectionMode && isSelected && styles.itemSelectedCard,
                             selectionMode && !selectable && styles.itemDisabledCard,
                           ]}
@@ -1280,8 +1285,17 @@ export default function DriveScreen() {
                           activeOpacity={0.82}
                         >
                           <View style={styles.gridFolderTop}>
-                            <View style={[styles.folderIconBox, { backgroundColor: modeColor + '18' }]}>
-                              <Ionicons name="folder" size={24} color={modeColor} />
+                            <View
+                              style={[
+                                styles.folderIconBox,
+                                { backgroundColor: (fStatusOpt ? fStatusOpt.color : modeColor) + '22' },
+                              ]}
+                            >
+                              <Ionicons
+                                name="folder"
+                                size={24}
+                                color={fStatusOpt ? fStatusOpt.color : modeColor}
+                              />
                             </View>
                             {selectionMode ? (
                               <View
@@ -1345,7 +1359,12 @@ export default function DriveScreen() {
                         key={folder.id}
                         style={[
                           styles.listRow,
-                          fStatusOpt && { borderLeftWidth: 3.5, borderLeftColor: fStatusOpt.color },
+                          fStatusOpt && {
+                            borderLeftWidth: 4.5,
+                            borderLeftColor: fStatusOpt.color,
+                            borderColor: fStatusOpt.color + '55',
+                            backgroundColor: isDark ? fStatusOpt.color + '16' : fStatusOpt.color + '0e',
+                          },
                           selectionMode && isSelected && styles.itemSelectedCard,
                           selectionMode && !selectable && styles.itemDisabledCard,
                         ]}
@@ -1378,8 +1397,17 @@ export default function DriveScreen() {
                             ) : null}
                           </View>
                         )}
-                        <View style={[styles.folderIconBox, { backgroundColor: modeColor + '18' }]}>
-                          <Ionicons name="folder" size={22} color={modeColor} />
+                        <View
+                          style={[
+                            styles.folderIconBox,
+                            { backgroundColor: (fStatusOpt ? fStatusOpt.color : modeColor) + '22' },
+                          ]}
+                        >
+                          <Ionicons
+                            name="folder"
+                            size={22}
+                            color={fStatusOpt ? fStatusOpt.color : modeColor}
+                          />
                         </View>
                         <View style={{ flex: 1, minWidth: 0 }}>
                           <View style={styles.rowTitleStatusWrap}>
@@ -2764,17 +2792,19 @@ const createStyles = (colors, isDark) =>
       flexDirection: 'row',
       alignItems: 'center',
       alignSelf: 'flex-start',
-      gap: 5,
-      paddingHorizontal: 7,
-      paddingVertical: 2,
+      gap: 6,
+      paddingHorizontal: 9,
+      paddingVertical: 3.5,
       borderRadius: 999,
       borderWidth: 1,
-      marginTop: 2,
-      marginBottom: 2,
+      marginTop: 3,
+      marginBottom: 3,
     },
     statusBadgeText: {
-      fontSize: 10.5,
+      fontSize: 11,
       fontWeight: '800',
+      letterSpacing: 0.3,
+      textTransform: 'uppercase',
     },
     dialogStatusPills: {
       flexDirection: 'row',
