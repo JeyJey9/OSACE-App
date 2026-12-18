@@ -379,11 +379,20 @@ async function handleDownload() {
   justify-content: center;
   cursor: pointer;
   flex-shrink: 0;
+  opacity: 0.45;
+  transition: opacity 0.15s ease;
+}
+
+.doc-row:hover .select-box,
+.doc-row.is-selected .select-box,
+.doc-grid-card:hover .select-box,
+.doc-grid-card.is-selected .select-box {
+  opacity: 1;
 }
 
 .select-box input {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
   accent-color: var(--primary);
   cursor: pointer;
 }
@@ -424,7 +433,7 @@ async function handleDownload() {
 }
 
 .doc-name {
-  font-size: 0.84rem;
+  font-size: 0.85rem;
   font-weight: 600;
   color: var(--text-primary);
   display: -webkit-box;
@@ -432,8 +441,9 @@ async function handleDownload() {
   -webkit-box-orient: vertical;
   overflow: hidden;
   white-space: normal;
-  word-break: break-word;
-  line-height: 1.3;
+  word-break: normal;
+  overflow-wrap: break-word;
+  line-height: 1.35;
 }
 
 .doc-name:hover {
@@ -537,6 +547,8 @@ async function handleDownload() {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
   padding-top: 8px;
   border-top: 1px solid var(--border-subtle);
 }
@@ -544,7 +556,8 @@ async function handleDownload() {
 .grid-icon-actions {
   display: flex;
   align-items: center;
-  gap: 2px;
+  flex-wrap: wrap;
+  gap: 1px;
 }
 
 .is-doc-draggable {

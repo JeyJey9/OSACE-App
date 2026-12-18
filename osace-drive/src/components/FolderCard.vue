@@ -16,12 +16,8 @@
     :draggable="draggable"
     @click="$emit('open', folder)"
   >
-    <label v-if="selectable" class="folder-select-box" @click.stop title="Selectează director">
-      <input type="checkbox" :checked="selected" @change="$emit('toggle-select', folder)" />
-    </label>
-
     <span v-if="draggable" class="drag-grip" title="Trage pentru a reordona" aria-hidden="true">
-      <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor">
+      <svg width="10" height="10" viewBox="0 0 16 16" fill="currentColor">
         <circle cx="5" cy="3.5" r="1.3" />
         <circle cx="11" cy="3.5" r="1.3" />
         <circle cx="5" cy="8" r="1.3" />
@@ -31,92 +27,104 @@
       </svg>
     </span>
 
-    <div class="folder-icon-box">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" class="folder-svg">
-        <path d="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 12H4V8h16v10z"/>
-      </svg>
-    </div>
+    <div class="folder-card-top">
+      <label
+        v-if="selectable"
+        class="folder-select-box"
+        :class="{ 'is-checked': selected }"
+        @click.stop
+        title="Selectează director"
+      >
+        <input type="checkbox" :checked="selected" @change="$emit('toggle-select', folder)" />
+      </label>
 
-    <div class="folder-content">
+      <div class="folder-icon-box">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" class="folder-svg">
+          <path d="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 12H4V8h16v10z"/>
+        </svg>
+      </div>
+
       <div class="folder-title-row">
         <span class="folder-name" :title="folder.name">{{ folder.name }}</span>
-        <span
-          v-if="effectiveAccessMode === 'restricted'"
-          class="access-chip access-restricted"
-          title="Acces restricționat (doar utilizatori cu acces explicit)"
-        >
-          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
-            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-          </svg>
-        </span>
-        <span
-          v-else-if="effectiveAccessMode === 'managers_only'"
-          class="access-chip access-managers"
-          title="Doar Admin & Coordonatori"
-        >
-          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-          </svg>
-        </span>
       </div>
+    </div>
 
-      <div class="folder-sub-row">
-        <span class="folder-count">{{ itemsSummary }}</span>
-        <button
-          v-if="statusMeta"
-          type="button"
-          class="folder-status-pill"
-          :class="{ 'is-clickable': canChangeStatus }"
-          :style="{ background: statusMeta.bg, borderColor: statusMeta.border, color: statusMeta.textColor }"
-          :title="canChangeStatus ? 'Schimbă statusul directorului' : `Status: ${statusMeta.label}`"
-          @click.stop="canChangeStatus && $emit('status', folder)"
-        >
-          <span class="status-pill-dot" :style="{ background: statusMeta.color }"></span>
-          <span>{{ statusMeta.label }}</span>
-        </button>
-        <span v-if="folder.department_id" class="badge badge-department">{{ folder.department_id }}</span>
-        <span v-else-if="folder.category && folder.category !== 'general'" :class="['badge', `badge-${folder.category}`]">
-          {{ formatCategory(folder.category) }}
-        </span>
-      </div>
+    <div class="folder-sub-row">
+      <span class="folder-count">{{ itemsSummary }}</span>
+      <span
+        v-if="effectiveAccessMode === 'restricted'"
+        class="access-chip access-restricted"
+        title="Acces restricționat (doar utilizatori cu acces explicit)"
+      >
+        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+          <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+          <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+        </svg>
+      </span>
+      <span
+        v-else-if="effectiveAccessMode === 'managers_only'"
+        class="access-chip access-managers"
+        title="Doar Admin & Coordonatori"
+      >
+        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+        </svg>
+      </span>
+      <button
+        v-if="statusMeta"
+        type="button"
+        class="folder-status-pill"
+        :class="{ 'is-clickable': canChangeStatus }"
+        :style="{ background: statusMeta.bg, borderColor: statusMeta.border, color: statusMeta.textColor }"
+        :title="canChangeStatus ? 'Schimbă statusul directorului' : `Status: ${statusMeta.label}`"
+        @click.stop="canChangeStatus && $emit('status', folder)"
+      >
+        <span class="status-pill-dot" :style="{ background: statusMeta.color }"></span>
+        <span>{{ statusMeta.label }}</span>
+      </button>
+      <span v-if="folder.department_id" class="badge badge-department">{{ folder.department_id }}</span>
+      <span v-else-if="folder.category && folder.category !== 'general'" :class="['badge', `badge-${folder.category}`]">
+        {{ formatCategory(folder.category) }}
+      </span>
     </div>
 
     <div v-if="canChangeStatus || canCopy || canMove || canEdit" class="folder-card-actions" @click.stop>
-      <button
-        v-if="canChangeStatus"
-        class="btn btn-ghost btn-sm btn-icon-only folder-action-btn"
-        :title="statusMeta ? `Status: ${statusMeta.label} (Click pentru schimbare)` : 'Setează status director'"
-        @click="$emit('status', folder)"
-      >
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" :stroke="statusMeta ? statusMeta.color : 'currentColor'" stroke-width="2">
-          <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"></path>
-          <line x1="4" y1="22" x2="4" y2="15"></line>
-        </svg>
-      </button>
-      <button
-        v-if="canCopy"
-        class="btn btn-ghost btn-sm btn-icon-only folder-action-btn"
-        title="Copiază director"
-        @click="$emit('copy', folder)"
-      >
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-        </svg>
-      </button>
-      <button
-        v-if="canMove"
-        class="btn btn-ghost btn-sm btn-icon-only folder-action-btn"
-        title="Mută director"
-        @click="$emit('move', folder)"
-      >
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
-          <path d="M12 11l3 3-3 3"></path>
-          <path d="M9 14h6"></path>
-        </svg>
-      </button>
+      <div class="folder-hover-actions">
+        <button
+          v-if="canChangeStatus"
+          class="btn btn-ghost btn-sm btn-icon-only folder-action-btn"
+          :title="statusMeta ? `Status: ${statusMeta.label} (Click pentru schimbare)` : 'Setează status director'"
+          @click="$emit('status', folder)"
+        >
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" :stroke="statusMeta ? statusMeta.color : 'currentColor'" stroke-width="2">
+            <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"></path>
+            <line x1="4" y1="22" x2="4" y2="15"></line>
+          </svg>
+        </button>
+        <button
+          v-if="canCopy"
+          class="btn btn-ghost btn-sm btn-icon-only folder-action-btn"
+          title="Copiază director"
+          @click="$emit('copy', folder)"
+        >
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+          </svg>
+        </button>
+        <button
+          v-if="canMove"
+          class="btn btn-ghost btn-sm btn-icon-only folder-action-btn"
+          title="Mută director"
+          @click="$emit('move', folder)"
+        >
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+            <path d="M12 11l3 3-3 3"></path>
+            <path d="M9 14h6"></path>
+          </svg>
+        </button>
+      </div>
       <button
         v-if="canEdit"
         class="btn btn-ghost btn-sm btn-icon-only edit-folder-btn"
@@ -223,16 +231,18 @@ function formatCategory(cat) {
 
 <style scoped>
 .folder-card {
+  position: relative;
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 13px 14px;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 14px 12px 16px;
   background: var(--bg-surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
   cursor: pointer;
   transition: all 0.15s ease;
   user-select: none;
+  min-width: 0;
 }
 
 .folder-card:hover {
@@ -265,26 +275,35 @@ function formatCategory(cat) {
 }
 
 .drag-grip {
+  position: absolute;
+  left: 3px;
+  top: 50%;
+  transform: translateY(-50%);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   color: var(--text-muted);
-  opacity: 0.28;
-  flex-shrink: 0;
-  margin-left: -4px;
-  margin-right: -4px;
-  margin-top: 10px;
+  opacity: 0;
+  pointer-events: none;
   transition: opacity 0.15s ease, color 0.15s ease;
 }
 
 .folder-card:hover .drag-grip {
-  opacity: 0.85;
+  opacity: 0.65;
   color: var(--text-secondary);
 }
 
+.folder-card-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding-right: 28px;
+}
+
 .folder-icon-box {
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -292,7 +311,6 @@ function formatCategory(cat) {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-xs);
   flex-shrink: 0;
-  margin-top: 1px;
 }
 
 .folder-svg {
@@ -306,20 +324,13 @@ function formatCategory(cat) {
 .category-project .folder-svg { color: #38bdf8; }
 .category-export .folder-svg { color: #a1a1aa; }
 
-.folder-content {
+.folder-title-row {
   flex: 1;
   min-width: 0;
 }
 
-.folder-title-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  margin-bottom: 5px;
-}
-
 .folder-name {
-  font-size: 0.84rem;
+  font-size: 0.87rem;
   font-weight: 600;
   color: var(--text-primary);
   display: -webkit-box;
@@ -327,10 +338,9 @@ function formatCategory(cat) {
   -webkit-box-orient: vertical;
   overflow: hidden;
   white-space: normal;
-  word-break: break-word;
-  line-height: 1.3;
-  flex: 1;
-  min-width: 0;
+  word-break: normal;
+  overflow-wrap: break-word;
+  line-height: 1.32;
 }
 
 .access-chip {
@@ -341,7 +351,6 @@ function formatCategory(cat) {
   height: 17px;
   border-radius: 3px;
   flex-shrink: 0;
-  margin-top: 1px;
 }
 
 .access-restricted {
@@ -361,8 +370,13 @@ function formatCategory(cat) {
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
-  font-size: 0.7rem;
+  font-size: 0.72rem;
   color: var(--text-muted);
+  min-width: 0;
+}
+
+.folder-count {
+  white-space: nowrap;
 }
 
 .folder-card.has-status {
@@ -409,36 +423,61 @@ function formatCategory(cat) {
   justify-content: center;
   cursor: pointer;
   flex-shrink: 0;
-  margin-top: 10px;
+  opacity: 0.38;
+  transition: opacity 0.15s ease;
+}
+
+.folder-card:hover .folder-select-box,
+.folder-select-box.is-checked {
+  opacity: 1;
 }
 
 .folder-select-box input {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
   accent-color: var(--primary);
   cursor: pointer;
 }
 
 .folder-card-actions {
+  position: absolute;
+  top: 8px;
+  right: 8px;
   display: flex;
   align-items: center;
   gap: 2px;
-  flex-shrink: 0;
+  padding: 2px;
+  border-radius: var(--radius-xs);
+  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  border: 1px solid transparent;
+}
+
+.folder-card:hover .folder-card-actions,
+.folder-card:focus-within .folder-card-actions {
+  background: var(--bg-surface-elevated);
+  border-color: var(--border-default);
+  box-shadow: var(--shadow-sm);
+}
+
+.folder-hover-actions {
+  display: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.folder-card:hover .folder-hover-actions,
+.folder-card:focus-within .folder-hover-actions {
+  display: flex;
 }
 
 .folder-action-btn {
   flex-shrink: 0;
-  opacity: 0;
+  opacity: 0.85;
   transition: opacity 0.15s ease;
 }
 
-.folder-card:hover .folder-action-btn,
-.folder-card.is-selected .folder-action-btn {
-  opacity: 0.85;
-}
-
 .folder-action-btn:hover {
-  opacity: 1 !important;
+  opacity: 1;
 }
 
 .edit-folder-btn {
@@ -452,8 +491,14 @@ function formatCategory(cat) {
 }
 
 @media (max-width: 768px) {
-  .folder-action-btn {
-    opacity: 0.78;
+  .folder-hover-actions {
+    display: flex;
+  }
+  .folder-card-top {
+    padding-right: 112px;
+  }
+  .folder-select-box {
+    opacity: 0.85;
   }
 }
 </style>
