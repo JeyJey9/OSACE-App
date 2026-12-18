@@ -41,6 +41,7 @@ import DriveShareModal from '../components/DriveShareModal';
 import DriveUploadModal from '../components/DriveUploadModal';
 import DrivePermissionsModal from '../components/DrivePermissionsModal';
 import DriveTransferModal from '../components/DriveTransferModal';
+import DriveDropzoneModal from '../components/DriveDropzoneModal';
 
 const ListItemSeparator = () => <View style={{ height: 8 }} />;
 
@@ -113,6 +114,7 @@ export default function DriveScreen() {
   const [uploadVisible, setUploadVisible] = useState(false);
   const [shareState, setShareState] = useState(null); // { target, targetType }
   const [permissionsFolder, setPermissionsFolder] = useState(null);
+  const [dropzoneFolder, setDropzoneFolder] = useState(null);
   const [transferState, setTransferState] = useState(null); // { mode: 'move'|'copy', folders: [], documents: [], canMove: boolean }
   const [statusSheetFolder, setStatusSheetFolder] = useState(null);
   const [savingStatus, setSavingStatus] = useState(false);
@@ -1092,6 +1094,18 @@ export default function DriveScreen() {
                 </Text>
               </TouchableOpacity>
             )}
+            {!isSearching && canChangeCurrentFolderStatus && (currentFolder?.category !== 'financial' || isAdmin) && (
+              <TouchableOpacity
+                style={styles.secondaryActionBtn}
+                onPress={() => {
+                  Haptics.selectionAsync().catch(() => {});
+                  setDropzoneFolder(currentFolder);
+                }}
+              >
+                <Ionicons name="cloud-download-outline" size={17} color={colors.primary} />
+                <Text style={styles.secondaryActionText}>Dropzone</Text>
+              </TouchableOpacity>
+            )}
             {totalSelectableCount > 0 && (
               <TouchableOpacity
                 style={styles.secondaryActionBtn}
@@ -1710,6 +1724,14 @@ export default function DriveScreen() {
         onUpdated={() => loadFolder(currentFolderId, true)}
       />
 
+      {/* Dropzone External Upload Modal */}
+      <DriveDropzoneModal
+        visible={!!dropzoneFolder}
+        folder={dropzoneFolder}
+        canLargeUpload={Boolean(isAdmin || archiveProfile?.uploadLimits?.canUploadLarge)}
+        onClose={() => setDropzoneFolder(null)}
+      />
+
       {/* Move / Copy Transfer Modal */}
       <DriveTransferModal
         visible={!!transferState}
@@ -1833,6 +1855,16 @@ export default function DriveScreen() {
                     >
                       <Ionicons name="people-outline" size={20} color={colors.primary} />
                       <Text style={styles.sheetRowText}>{t('drive.actions.permissions')}</Text>
+                    </TouchableOpacity>
+                  )}
+
+                  {(fp.canManage || fp.canEdit || isAdmin) && (folder.category !== 'financial' || isAdmin) && (
+                    <TouchableOpacity
+                      style={styles.sheetRow}
+                      onPress={() => openAfterSheetDismiss(() => setDropzoneFolder(folder))}
+                    >
+                      <Ionicons name="cloud-upload-outline" size={20} color={colors.primary} />
+                      <Text style={styles.sheetRowText}>{t('drive.actions.dropzone')}</Text>
                     </TouchableOpacity>
                   )}
 

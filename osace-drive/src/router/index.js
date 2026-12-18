@@ -11,12 +11,19 @@ import AdminHealthView from '../views/AdminHealthView.vue';
 import AdminStorageView from '../views/AdminStorageView.vue';
 import AdminActivityView from '../views/AdminActivityView.vue';
 import PublicShareView from '../views/PublicShareView.vue';
+import PublicDropzoneView from '../views/PublicDropzoneView.vue';
 
 const routes = [
   {
     path: '/share/:token',
     name: 'public-share',
     component: PublicShareView,
+    meta: { public: true },
+  },
+  {
+    path: '/drop/:token',
+    name: 'public-dropzone',
+    component: PublicDropzoneView,
     meta: { public: true },
   },
   {

@@ -141,6 +141,19 @@
             <span>Mută</span>
           </button>
           <button
+            v-if="(effectivePermissions?.canEdit || effectivePermissions?.canManage || isAdmin) && (currentFolder.category !== 'financial' || isAdmin)"
+            class="btn btn-secondary btn-sm"
+            title="Generează un link de upload extern fără cont pentru acest folder"
+            @click="dropzoneFolder = currentFolder"
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="17 8 12 3 7 8"></polyline>
+              <line x1="12" y1="3" x2="12" y2="15"></line>
+            </svg>
+            <span>Dropzone</span>
+          </button>
+          <button
             v-if="(effectivePermissions?.canManage || isAdmin) && (currentFolder.category !== 'financial' || isAdmin)"
             class="btn btn-secondary btn-sm"
             @click="openShareModal('folder', currentFolder)"
@@ -544,6 +557,12 @@
         @close="statusFolder = null"
         @updated="handleFolderUpdated"
       />
+
+      <DropzoneModal
+        v-if="dropzoneFolder"
+        :folder="dropzoneFolder"
+        @close="dropzoneFolder = null"
+      />
     </div>
   </AppShell>
 </template>
@@ -564,6 +583,7 @@ import DocumentDetailsModal from '../components/DocumentDetailsModal.vue';
 import DocumentPreviewModal from '../components/DocumentPreviewModal.vue';
 import FolderPermissionsModal from '../components/FolderPermissionsModal.vue';
 import FolderStatusModal from '../components/FolderStatusModal.vue';
+import DropzoneModal from '../components/DropzoneModal.vue';
 import ShareModal from '../components/ShareModal.vue';
 import api from '../services/api';
 import { useAuth } from '../stores/auth';
@@ -636,6 +656,7 @@ const inspectedDoc = ref(null);
 const previewingDoc = ref(null);
 const permissionsFolder = ref(null);
 const statusFolder = ref(null);
+const dropzoneFolder = ref(null);
 const shareTarget = ref(null);
 
 const currentFolderId = computed(() => (route.params.id ? parseInt(route.params.id, 10) : null));
@@ -1366,7 +1387,7 @@ async function fetchThumbnailsForVisibleDocs() {
 
 function onWindowPaste(e) {
   if (!canUploadHere.value) return;
-  if (showUploadModal.value || showNewFolderModal.value || editingFolder.value || editingDoc.value || inspectedDoc.value || previewingDoc.value || permissionsFolder.value || statusFolder.value || shareTarget.value || transferState.value) {
+  if (showUploadModal.value || showNewFolderModal.value || editingFolder.value || editingDoc.value || inspectedDoc.value || previewingDoc.value || permissionsFolder.value || statusFolder.value || dropzoneFolder.value || shareTarget.value || transferState.value) {
     return;
   }
   const tag = (document.activeElement?.tagName || '').toLowerCase();

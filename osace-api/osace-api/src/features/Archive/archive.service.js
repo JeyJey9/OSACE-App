@@ -3959,6 +3959,678 @@ async function batchTransferItems(
   };
 }
 
+// =========================================================================
+// DROPZONE — UPLOAD EXTERN FĂRĂ CONT (File Requests)
+// =========================================================================
+
+let dropzonesTableEnsured = false;
+
+async function ensureDropzonesTable(pool) {
+  if (dropzonesTableEnsured) return;
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS archive_dropzones (
+      id               SERIAL PRIMARY KEY,
+      token            VARCHAR(64) UNIQUE NOT NULL,
+      folder_id        INTEGER NOT NULL REFERENCES archive_folders(id) ON DELETE CASCADE,
+      created_by       INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      title            VARCHAR(160) NOT NULL,
+      description      TEXT,
+      password_hash    TEXT,
+      expires_at       TIMESTAMPTZ,
+      max_files        INTEGER,
+      max_file_size_mb INTEGER NOT NULL DEFAULT 150,
+      require_name     BOOLEAN NOT NULL DEFAULT TRUE,
+      uploads_count    INTEGER NOT NULL DEFAULT 0,
+      total_bytes      BIGINT NOT NULL DEFAULT 0,
+      is_active        BOOLEAN NOT NULL DEFAULT TRUE,
+      last_upload_at   TIMESTAMPTZ,
+      created_at       TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_archive_dropzones_token ON archive_dropzones(token);
+    CREATE INDEX IF NOT EXISTS idx_archive_dropzones_folder ON archive_dropzones(folder_id);
+  `);
+  dropzonesTableEnsured = true;
+}
+
+function formatDropzoneRow(row) {
+  const maxFiles = row.max_files !== null && row.max_files !== undefined ? Number(row.max_files) : null;
+  const uploadsCount = Number(row.uploads_count || 0);
+  return {
+    id: row.id,
+    token: row.token,
+    folderId: row.folder_id,
+    folderName: row.folder_name || null,
+    title: row.title,
+    description: row.description || null,
+    hasPassword: Boolean(row.password_hash),
+    expiresAt: row.expires_at || null,
+    maxFiles,
+    maxFileSizeMb: Number(row.max_file_size_mb || 150),
+    requireName: row.require_name !== false,
+    uploadsCount,
+    remainingFiles: maxFiles !== null ? Math.max(0, maxFiles - uploadsCount) : null,
+    totalBytes: Number(row.total_bytes || 0),
+    isActive: row.is_active !== false,
+    lastUploadAt: row.last_upload_at || null,
+    createdAt: row.created_at,
+  };
+}
+
+/**
+ * Creează un link Dropzone (upload extern fără cont) asociat unui folder.
+ */
+async function createDropzone(
+  pool,
+  userOrId,
+  {
+    folderId,
+    title = '',
+    description = null,
+    expiresInDays = 7,
+    maxFiles = null,
+    maxFileSizeMb = 150,
+    password = null,
+    requireName = true,
+  } = {},
+  ip = null
+) {
+  await ensureDropzonesTable(pool);
+  const user = normalizeUser(userOrId);
+  const parsedFolderId = parseInt(folderId, 10);
+  if (Number.isNaN(parsedFolderId) || parsedFolderId <= 0) {
+    const err = new Error('folderId este obligatoriu pentru crearea unui Dropzone.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const folderRes = await pool.query('SELECT * FROM archive_folders WHERE id = $1', [parsedFolderId]);
+  if (folderRes.rowCount === 0) {
+    throw new FolderNotFoundError(parsedFolderId);
+  }
+  const folder = folderRes.rows[0];
+
+  if (folder.category === 'financial' && user.role !== 'admin') {
+    throw new ArchivePermissionDeniedError('crearea unui Dropzone pe un folder financiar');
+  }
+
+  if (user.role !== 'admin') {
+    const canEdit = await checkFolderAccess(pool, user, parsedFolderId, 'edit');
+    if (!canEdit) {
+      throw new ArchivePermissionDeniedError('crearea unui Dropzone pentru acest folder');
+    }
+  }
+
+  const cleanTitle = String(title || '').trim() || `Upload în ${folder.name}`;
+  const cleanDescription = description && String(description).trim() ? String(description).trim().slice(0, 1000) : null;
+
+  let expiresAt = null;
+  if (expiresInDays !== null && expiresInDays !== undefined && expiresInDays !== '' && Number(expiresInDays) > 0) {
+    const days = Math.min(Number(expiresInDays), 365);
+    expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+  }
+
+  let parsedMaxFiles = null;
+  if (maxFiles !== null && maxFiles !== undefined && maxFiles !== '') {
+    const n = parseInt(maxFiles, 10);
+    if (!Number.isNaN(n) && n > 0) {
+      parsedMaxFiles = Math.min(n, 5000);
+    }
+  }
+
+  const limits = await getUserUploadLimits(pool, user);
+  const allowedMaxMb = limits.canUploadLarge ? 2048 : 150;
+  let parsedMaxSizeMb = parseInt(maxFileSizeMb, 10);
+  if (Number.isNaN(parsedMaxSizeMb) || parsedMaxSizeMb <= 0) {
+    parsedMaxSizeMb = 150;
+  }
+  parsedMaxSizeMb = Math.min(Math.max(parsedMaxSizeMb, 5), allowedMaxMb);
+
+  let passwordHash = null;
+  if (password && String(password).trim()) {
+    passwordHash = await argon2.hash(String(password).trim());
+  }
+
+  const token = crypto.randomBytes(24).toString('base64url');
+  const insertRes = await pool.query(
+    `INSERT INTO archive_dropzones (
+       token, folder_id, created_by, title, description, password_hash,
+       expires_at, max_files, max_file_size_mb, require_name
+     )
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+     RETURNING *`,
+    [
+      token,
+      parsedFolderId,
+      user.userId,
+      cleanTitle.slice(0, 160),
+      cleanDescription,
+      passwordHash,
+      expiresAt,
+      parsedMaxFiles,
+      parsedMaxSizeMb,
+      requireName !== false,
+    ]
+  );
+
+  const row = { ...insertRes.rows[0], folder_name: folder.name };
+  await logArchiveAccess(pool, {
+    folderId: parsedFolderId,
+    userId: user.userId,
+    action: ARCHIVE_ACTIONS.DROPZONE_CREATE,
+    ip,
+    details: {
+      dropzoneId: row.id,
+      title: row.title,
+      hasPassword: Boolean(passwordHash),
+      expiresAt,
+      maxFiles: parsedMaxFiles,
+      maxFileSizeMb: parsedMaxSizeMb,
+    },
+  });
+
+  return formatDropzoneRow(row);
+}
+
+/**
+ * Listează link-urile Dropzone active pentru un folder.
+ */
+async function listDropzones(pool, userOrId, { folderId } = {}) {
+  await ensureDropzonesTable(pool);
+  const user = normalizeUser(userOrId);
+  const parsedFolderId = parseInt(folderId, 10);
+  if (Number.isNaN(parsedFolderId) || parsedFolderId <= 0) {
+    const err = new Error('folderId este obligatoriu.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  if (user.role !== 'admin') {
+    const canEdit = await checkFolderAccess(pool, user, parsedFolderId, 'edit');
+    if (!canEdit) {
+      throw new ArchivePermissionDeniedError('vizualizarea link-urilor Dropzone pentru acest folder');
+    }
+  }
+
+  const res = await pool.query(
+    `SELECT d.*, f.name AS folder_name
+     FROM archive_dropzones d
+     JOIN archive_folders f ON f.id = d.folder_id
+     WHERE d.folder_id = $1 AND d.is_active = TRUE
+     ORDER BY d.created_at DESC`,
+    [parsedFolderId]
+  );
+
+  return res.rows.map(formatDropzoneRow);
+}
+
+/**
+ * Revocă un link Dropzone.
+ */
+async function revokeDropzone(pool, userOrId, dropzoneId, ip = null) {
+  await ensureDropzonesTable(pool);
+  const user = normalizeUser(userOrId);
+  const parsedId = parseInt(dropzoneId, 10);
+  if (Number.isNaN(parsedId) || parsedId <= 0) {
+    const err = new Error('ID Dropzone invalid.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const res = await pool.query('SELECT * FROM archive_dropzones WHERE id = $1', [parsedId]);
+  if (res.rowCount === 0) {
+    const err = new Error('Link-ul Dropzone nu a fost găsit.');
+    err.statusCode = 404;
+    throw err;
+  }
+  const row = res.rows[0];
+
+  if (user.role !== 'admin' && row.created_by !== user.userId) {
+    const canManage = await checkFolderAccess(pool, user, row.folder_id, 'manage');
+    if (!canManage) {
+      throw new ArchivePermissionDeniedError('revocarea acestui link Dropzone');
+    }
+  }
+
+  await pool.query('UPDATE archive_dropzones SET is_active = FALSE WHERE id = $1', [parsedId]);
+
+  await logArchiveAccess(pool, {
+    folderId: row.folder_id,
+    userId: user.userId,
+    action: ARCHIVE_ACTIONS.DROPZONE_REVOKE,
+    ip,
+    details: { dropzoneId: parsedId, title: row.title },
+  });
+
+  return { message: 'Link-ul Dropzone a fost revocat.' };
+}
+
+/**
+ * Verifică validitatea unui link Dropzone (activ, neexpirat, în limita de fișiere, parolă).
+ */
+async function verifyDropzoneAccess(pool, token, { password = null, sessionVerified = false } = {}) {
+  await ensureDropzonesTable(pool);
+  const res = await pool.query(
+    `SELECT d.*, f.name AS folder_name, f.drive_folder_id, f.category AS folder_category, f.department_id AS folder_department_id
+     FROM archive_dropzones d
+     JOIN archive_folders f ON f.id = d.folder_id
+     WHERE d.token = $1`,
+    [String(token || '')]
+  );
+
+  if (res.rowCount === 0 || !res.rows[0].is_active) {
+    const err = new Error('Link-ul de încărcare (Dropzone) nu există sau a fost dezactivat.');
+    err.statusCode = 404;
+    err.code = 'DROPZONE_NOT_FOUND';
+    throw err;
+  }
+
+  const row = res.rows[0];
+  if (row.expires_at && new Date(row.expires_at) < new Date()) {
+    const err = new Error('Acest link de încărcare a expirat.');
+    err.statusCode = 410;
+    err.code = 'DROPZONE_EXPIRED';
+    throw err;
+  }
+
+  if (row.max_files !== null && row.max_files !== undefined && Number(row.uploads_count) >= Number(row.max_files)) {
+    const err = new Error('Limita maximă de fișiere pentru acest Dropzone a fost atinsă.');
+    err.statusCode = 410;
+    err.code = 'DROPZONE_LIMIT_REACHED';
+    throw err;
+  }
+
+  if (row.password_hash && !sessionVerified) {
+    const provided = password ? String(password).trim() : '';
+    if (!provided) {
+      const err = new Error('Acest Dropzone este protejat cu parolă.');
+      err.statusCode = 403;
+      err.code = 'DROPZONE_PASSWORD_REQUIRED';
+      throw err;
+    }
+    const validPass = await argon2.verify(row.password_hash, provided);
+    if (!validPass) {
+      const err = new Error('Parola introdusă este incorectă.');
+      err.statusCode = 403;
+      err.code = 'DROPZONE_PASSWORD_INVALID';
+      throw err;
+    }
+  }
+
+  return row;
+}
+
+/**
+ * Rezolvă metadata publică (write-only, fără a expune fișierele existente) pentru pagina /drop/:token.
+ */
+async function resolvePublicDropzone(pool, token, password = null) {
+  const row = await verifyDropzoneAccess(pool, token, { password, sessionVerified: false });
+  return {
+    dropzone: {
+      id: row.id,
+      token: row.token,
+      title: row.title,
+      description: row.description || null,
+      folderName: row.folder_name,
+      expiresAt: row.expires_at || null,
+      maxFiles: row.max_files !== null && row.max_files !== undefined ? Number(row.max_files) : null,
+      uploadsCount: Number(row.uploads_count || 0),
+      remainingFiles:
+        row.max_files !== null && row.max_files !== undefined
+          ? Math.max(0, Number(row.max_files) - Number(row.uploads_count || 0))
+          : null,
+      maxFileSizeMb: Number(row.max_file_size_mb || 150),
+      requireName: row.require_name !== false,
+    },
+  };
+}
+
+function buildDropzoneUploadMeta(row, uploaderName, note) {
+  const cleanName = uploaderName ? String(uploaderName).trim().slice(0, 120) : '';
+  const cleanNote = note ? String(note).trim().slice(0, 500) : '';
+  if (row.require_name !== false && !cleanName) {
+    const err = new Error('Te rugăm să introduci numele tău înainte de a încărca fișiere.');
+    err.statusCode = 400;
+    throw err;
+  }
+  const descParts = [];
+  if (cleanName) descParts.push(`[Dropzone: ${cleanName}]`);
+  else descParts.push('[Dropzone extern]');
+  if (cleanNote) descParts.push(cleanNote);
+
+  return {
+    cleanName: cleanName || 'Extern',
+    cleanNote: cleanNote || null,
+    description: descParts.join(' '),
+    tags: ['dropzone'],
+    metadata: {
+      uploaded_via: 'dropzone',
+      dropzone_id: row.id,
+      dropzone_title: row.title,
+      external_uploader_name: cleanName || 'Extern',
+      external_uploader_note: cleanNote || null,
+    },
+  };
+}
+
+/**
+ * Pasul 1 Direct Upload pentru Dropzone public (pentru fișiere mari / RAW / video).
+ */
+async function initPublicDropzoneDirectUpload(
+  pool,
+  token,
+  { password = null, sessionVerified = false, fileName, mimeType, size, uploaderName = '', note = '', origin = undefined } = {},
+  ip = null
+) {
+  const row = await verifyDropzoneAccess(pool, token, { password, sessionVerified });
+  const uploadMeta = buildDropzoneUploadMeta(row, uploaderName, note);
+
+  const maxUploadMb = Number(row.max_file_size_mb || 150);
+  validateUploadMetadata({
+    fileName,
+    mimeType,
+    size,
+    maxUploadMb,
+  });
+
+  const docName = sanitizeFileName(fileName);
+  try {
+    const session = await googleDriveService.createResumableUploadSession({
+      name: docName,
+      mimeType: mimeType || 'application/octet-stream',
+      size: Number(size),
+      parentFolderId: row.drive_folder_id,
+      description: uploadMeta.description,
+      properties: {
+        dropzoneId: String(row.id),
+        originalName: String(fileName).slice(0, 120),
+        uploaderName: uploadMeta.cleanName.slice(0, 100),
+        directUpload: 'true',
+      },
+      origin,
+    });
+
+    return {
+      uploadUrl: session.uploadUrl,
+      chunkSizeBytes: 16 * 1024 * 1024,
+      maxBytes: maxUploadMb * 1024 * 1024,
+    };
+  } catch (driveErr) {
+    await logArchiveAccess(pool, {
+      folderId: row.folder_id,
+      userId: null,
+      action: ARCHIVE_ACTIONS.DROPZONE_UPLOAD,
+      result: 'error',
+      ip,
+      details: { dropzoneId: row.id, fileName: docName, directUpload: true, error: driveErr.message },
+    });
+    await logSystemError(pool, {
+      source: 'drive',
+      message: `[initPublicDropzoneDirectUpload] ${driveErr.message}`,
+      error: driveErr,
+    });
+    throw driveErr;
+  }
+}
+
+/**
+ * Pasul 2 Direct Upload pentru Dropzone public: verifică fișierul în Drive și îl indexează în DB.
+ */
+async function finalizePublicDropzoneDirectUpload(
+  pool,
+  token,
+  { password = null, sessionVerified = false, driveFileId, originalName = '', uploaderName = '', note = '' } = {},
+  ip = null
+) {
+  const row = await verifyDropzoneAccess(pool, token, { password, sessionVerified });
+  const uploadMeta = buildDropzoneUploadMeta(row, uploaderName, note);
+
+  if (!driveFileId || typeof driveFileId !== 'string') {
+    const err = new Error('driveFileId este obligatoriu.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const maxUploadMb = Number(row.max_file_size_mb || 150);
+  const maxBytes = maxUploadMb * 1024 * 1024;
+  const driveFile = await googleDriveService.getFileMetadata(driveFileId);
+  if (!driveFile || driveFile.trashed) {
+    throw new DocumentNotFoundError(driveFileId);
+  }
+
+  if (driveFile.properties?.dropzoneId !== String(row.id)) {
+    throw new ArchivePermissionDeniedError('înregistrarea acestui fișier în Dropzone');
+  }
+  if (row.drive_folder_id && Array.isArray(driveFile.parents) && !driveFile.parents.includes(row.drive_folder_id)) {
+    throw new ArchivePermissionDeniedError('înregistrarea fișierului în folderul Dropzone');
+  }
+
+  const realSize = Number(driveFile.size || 0);
+  if (realSize > maxBytes) {
+    await googleDriveService.deleteFile(driveFile.id, true).catch(() => {});
+    throw new FileSizeExceededError(realSize, maxUploadMb);
+  }
+
+  const resolvedOriginal = originalName || driveFile.properties?.originalName || driveFile.name || 'fisier';
+  validateUploadMetadata({
+    fileName: resolvedOriginal,
+    mimeType: driveFile.mimeType,
+    size: Math.max(realSize, 1),
+    maxUploadMb,
+  });
+
+  const docName = sanitizeFileName(resolvedOriginal);
+  const ext = path.extname(resolvedOriginal).toLowerCase();
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    const docRes = await client.query(
+      `INSERT INTO archive_documents (
+         drive_file_id, folder_id, name, original_name, mime_type, file_extension,
+         size_bytes, checksum_sha256, category, department_id, status, version,
+         uploaded_by, drive_web_view_link, description, tags, metadata
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'active', 1, $11, $12, $13, $14, $15)
+       RETURNING id, name, size_bytes, created_at`,
+      [
+        driveFile.id,
+        row.folder_id,
+        docName,
+        resolvedOriginal,
+        driveFile.mimeType || 'application/octet-stream',
+        ext,
+        realSize,
+        driveFile.md5Checksum || null,
+        row.folder_category || 'general',
+        row.folder_department_id || null,
+        row.created_by || null,
+        driveFile.webViewLink || null,
+        uploadMeta.description,
+        uploadMeta.tags,
+        JSON.stringify(uploadMeta.metadata),
+      ]
+    );
+    const newDoc = docRes.rows[0];
+
+    await client.query(
+      `INSERT INTO archive_document_versions (document_id, version_number, drive_revision_id, uploaded_by, size_bytes, change_summary)
+       VALUES ($1, 1, $2, $3, $4, $5)`,
+      [newDoc.id, driveFile.id, row.created_by || null, realSize, `Dropzone upload by ${uploadMeta.cleanName}`]
+    );
+
+    await client.query(
+      `UPDATE archive_dropzones
+       SET uploads_count = uploads_count + 1,
+           total_bytes = total_bytes + $1,
+           last_upload_at = NOW()
+       WHERE id = $2`,
+      [realSize, row.id]
+    );
+
+    await client.query('COMMIT');
+
+    await logArchiveAccess(pool, {
+      documentId: newDoc.id,
+      folderId: row.folder_id,
+      userId: null,
+      action: ARCHIVE_ACTIONS.DROPZONE_UPLOAD,
+      ip,
+      details: {
+        dropzoneId: row.id,
+        dropzoneTitle: row.title,
+        uploaderName: uploadMeta.cleanName,
+        name: newDoc.name,
+        size: realSize,
+        directUpload: true,
+      },
+    });
+
+    return newDoc;
+  } catch (err) {
+    await client.query('ROLLBACK');
+    await googleDriveService.deleteFile(driveFile.id, true).catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Upload clasic multipart pentru Dropzone public (fișiere <= 20 MB sau fallback).
+ */
+async function uploadPublicDropzoneFile(
+  pool,
+  token,
+  file,
+  { password = null, sessionVerified = false, uploaderName = '', note = '' } = {},
+  ip = null
+) {
+  const row = await verifyDropzoneAccess(pool, token, { password, sessionVerified });
+  const uploadMeta = buildDropzoneUploadMeta(row, uploaderName, note);
+
+  if (!file) {
+    const err = new Error('Niciun fișier nu a fost transmis.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const maxUploadMb = Number(row.max_file_size_mb || 150);
+  validateUploadMetadata({
+    fileName: file.originalname,
+    mimeType: file.mimetype,
+    size: file.size,
+    maxUploadMb,
+  });
+
+  const docName = sanitizeFileName(file.originalname);
+  const ext = path.extname(file.originalname).toLowerCase();
+  const checksumSha256 = crypto.createHash('sha256').update(file.buffer).digest('hex');
+
+  let driveFile;
+  try {
+    driveFile = await googleDriveService.uploadFile({
+      name: docName,
+      mimeType: file.mimetype,
+      body: file.buffer,
+      size: file.size,
+      parentFolderId: row.drive_folder_id,
+      description: uploadMeta.description,
+      properties: {
+        dropzoneId: String(row.id),
+        originalName: String(file.originalname).slice(0, 120),
+        uploaderName: uploadMeta.cleanName.slice(0, 100),
+      },
+    });
+  } catch (driveErr) {
+    await logArchiveAccess(pool, {
+      folderId: row.folder_id,
+      userId: null,
+      action: ARCHIVE_ACTIONS.DROPZONE_UPLOAD,
+      result: 'error',
+      ip,
+      details: { dropzoneId: row.id, fileName: docName, error: driveErr.message },
+    });
+    await logSystemError(pool, {
+      source: 'drive',
+      message: `[uploadPublicDropzoneFile] ${driveErr.message}`,
+      error: driveErr,
+    });
+    throw driveErr;
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    const docRes = await client.query(
+      `INSERT INTO archive_documents (
+         drive_file_id, folder_id, name, original_name, mime_type, file_extension,
+         size_bytes, checksum_sha256, category, department_id, status, version,
+         uploaded_by, drive_web_view_link, description, tags, metadata
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'active', 1, $11, $12, $13, $14, $15)
+       RETURNING id, name, size_bytes, created_at`,
+      [
+        driveFile.id,
+        row.folder_id,
+        docName,
+        file.originalname,
+        file.mimetype || 'application/octet-stream',
+        ext,
+        file.size,
+        checksumSha256,
+        row.folder_category || 'general',
+        row.folder_department_id || null,
+        row.created_by || null,
+        driveFile.webViewLink || null,
+        uploadMeta.description,
+        uploadMeta.tags,
+        JSON.stringify(uploadMeta.metadata),
+      ]
+    );
+    const newDoc = docRes.rows[0];
+
+    await client.query(
+      `INSERT INTO archive_document_versions (document_id, version_number, drive_revision_id, uploaded_by, size_bytes, change_summary)
+       VALUES ($1, 1, $2, $3, $4, $5)`,
+      [newDoc.id, driveFile.id, row.created_by || null, file.size, `Dropzone upload by ${uploadMeta.cleanName}`]
+    );
+
+    await client.query(
+      `UPDATE archive_dropzones
+       SET uploads_count = uploads_count + 1,
+           total_bytes = total_bytes + $1,
+           last_upload_at = NOW()
+       WHERE id = $2`,
+      [file.size, row.id]
+    );
+
+    await client.query('COMMIT');
+
+    await logArchiveAccess(pool, {
+      documentId: newDoc.id,
+      folderId: row.folder_id,
+      userId: null,
+      action: ARCHIVE_ACTIONS.DROPZONE_UPLOAD,
+      ip,
+      details: {
+        dropzoneId: row.id,
+        dropzoneTitle: row.title,
+        uploaderName: uploadMeta.cleanName,
+        name: newDoc.name,
+        size: file.size,
+      },
+    });
+
+    return newDoc;
+  } catch (err) {
+    await client.query('ROLLBACK');
+    await googleDriveService.deleteFile(driveFile.id, true).catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 module.exports = {
   logArchiveAccess,
   buildCopyName,
@@ -3989,6 +4661,13 @@ module.exports = {
   resolvePublicShareZipDocs,
   isFolderWithinSubtree,
   incrementShareDownloadCount,
+  createDropzone,
+  listDropzones,
+  revokeDropzone,
+  resolvePublicDropzone,
+  initPublicDropzoneDirectUpload,
+  finalizePublicDropzoneDirectUpload,
+  uploadPublicDropzoneFile,
   downloadDocument,
   previewDocument,
   updateDocument,

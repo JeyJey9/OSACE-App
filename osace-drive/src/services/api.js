@@ -26,7 +26,7 @@ api.interceptors.response.use(
   (error) => {
     if (error.response && error.response.status === 401) {
       const path = window.location.pathname || '';
-      if (path !== '/login' && !path.startsWith('/share/')) {
+      if (path !== '/login' && !path.startsWith('/share/') && !path.startsWith('/drop/')) {
         localStorage.removeItem('userToken');
         localStorage.removeItem('userData');
         window.location.href = '/login';

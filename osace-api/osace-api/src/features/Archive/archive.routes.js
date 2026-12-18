@@ -75,6 +75,14 @@ const publicShareFileLimiter = rateLimit({
   message: { error: 'Prea multe cereri de fișiere. Încearcă din nou în câteva minute.' },
 });
 
+const publicDropzoneUploadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 240,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Prea multe încărcări într-un timp scurt. Încearcă din nou în câteva minute.' },
+});
+
 function signArchiveTicket(payload, expiresIn = '10m') {
   return jwt.sign(payload, process.env.JWT_SECRET, {
     algorithm: 'HS256',
@@ -1796,6 +1804,169 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
         return res.status(500).json({ error: 'Eroare la generarea arhivei ZIP.' });
       }
       res.destroy(err);
+    }
+  });
+
+  // =========================================================================
+  // 14. DROPZONE — UPLOAD EXTERN FĂRĂ CONT (File Request Links)
+  // =========================================================================
+  const verifyDropzoneSessionToken = (sessionToken, expectedToken) => {
+    if (!sessionToken) return false;
+    try {
+      const decoded = verifyArchiveTicket(sessionToken, 'archive_dropzone_session');
+      return decoded.dropzoneToken === String(expectedToken || '');
+    } catch {
+      return false;
+    }
+  };
+
+  router.post('/dropzones', verifyToken, async (req, res) => {
+    try {
+      const dropzone = await archiveService.createDropzone(pool, req.user, req.body || {}, getClientIp(req));
+      return res.status(201).json({ dropzone });
+    } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      console.error('[ArchiveRoute] Error in POST /dropzones:', err);
+      return res.status(500).json({ error: 'Eroare la crearea link-ului Dropzone.' });
+    }
+  });
+
+  router.get('/dropzones', verifyToken, async (req, res) => {
+    try {
+      const dropzones = await archiveService.listDropzones(pool, req.user, { folderId: req.query.folderId });
+      return res.json(dropzones);
+    } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      console.error('[ArchiveRoute] Error in GET /dropzones:', err);
+      return res.status(500).json({ error: 'Eroare la preluarea link-urilor Dropzone.' });
+    }
+  });
+
+  router.delete('/dropzones/:id', verifyToken, async (req, res) => {
+    try {
+      const result = await archiveService.revokeDropzone(pool, req.user, req.params.id, getClientIp(req));
+      return res.json(result);
+    } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      console.error('[ArchiveRoute] Error in DELETE /dropzones/:id:', err);
+      return res.status(500).json({ error: 'Eroare la revocarea link-ului Dropzone.' });
+    }
+  });
+
+  router.post('/public/dropzone/:token', publicShareLimiter, async (req, res) => {
+    try {
+      const result = await archiveService.resolvePublicDropzone(pool, req.params.token, req.body?.password || null);
+      const uploadSessionToken = signArchiveTicket(
+        {
+          purpose: 'archive_dropzone_session',
+          dropzoneId: result.dropzone.id,
+          dropzoneToken: result.dropzone.token,
+        },
+        '2h'
+      );
+      return res.json({ ...result, uploadSessionToken });
+    } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      console.error('[ArchiveRoute] Error in POST /public/dropzone/:token:', err);
+      return res.status(500).json({ error: 'Eroare la accesarea link-ului Dropzone.' });
+    }
+  });
+
+  router.post('/public/dropzone/:token/direct-init', publicDropzoneUploadLimiter, async (req, res) => {
+    try {
+      const reqOrigin = req.headers.origin;
+      if (reqOrigin && !isAllowedDirectOrigin(reqOrigin)) {
+        return res.status(403).json({ error: 'Origin neautorizat pentru upload direct.' });
+      }
+
+      const { uploadSessionToken, password, fileName, mimeType, size, uploaderName, note } = req.body || {};
+      const sessionVerified = verifyDropzoneSessionToken(uploadSessionToken, req.params.token);
+
+      const session = await archiveService.initPublicDropzoneDirectUpload(
+        pool,
+        req.params.token,
+        {
+          password: password || null,
+          sessionVerified,
+          fileName,
+          mimeType,
+          size,
+          uploaderName,
+          note,
+          origin: reqOrigin || undefined,
+        },
+        getClientIp(req)
+      );
+      return res.status(201).json(session);
+    } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      console.error('[ArchiveRoute] Error in POST /public/dropzone/:token/direct-init:', err);
+      return res.status(500).json({ error: 'Eroare la inițializarea încărcării directe.' });
+    }
+  });
+
+  router.post('/public/dropzone/:token/direct-finalize', publicDropzoneUploadLimiter, async (req, res) => {
+    try {
+      const { uploadSessionToken, password, driveFileId, originalName, uploaderName, note } = req.body || {};
+      const sessionVerified = verifyDropzoneSessionToken(uploadSessionToken, req.params.token);
+
+      const document = await archiveService.finalizePublicDropzoneDirectUpload(
+        pool,
+        req.params.token,
+        {
+          password: password || null,
+          sessionVerified,
+          driveFileId,
+          originalName,
+          uploaderName,
+          note,
+        },
+        getClientIp(req)
+      );
+      return res.status(201).json({ message: 'Fișier încărcat cu succes.', document });
+    } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      console.error('[ArchiveRoute] Error in POST /public/dropzone/:token/direct-finalize:', err);
+      return res.status(500).json({ error: 'Eroare la finalizarea încărcării.' });
+    }
+  });
+
+  router.post('/public/dropzone/:token/upload', publicDropzoneUploadLimiter, upload.single('file'), async (req, res) => {
+    try {
+      const { uploadSessionToken, password, uploaderName, note } = req.body || {};
+      const sessionVerified = verifyDropzoneSessionToken(uploadSessionToken, req.params.token);
+
+      const document = await archiveService.uploadPublicDropzoneFile(
+        pool,
+        req.params.token,
+        req.file,
+        {
+          password: password || null,
+          sessionVerified,
+          uploaderName,
+          note,
+        },
+        getClientIp(req)
+      );
+      return res.status(201).json({ message: 'Fișier încărcat cu succes.', document });
+    } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      console.error('[ArchiveRoute] Error in POST /public/dropzone/:token/upload:', err);
+      return res.status(500).json({ error: 'Eroare la încărcarea fișierului.' });
     }
   });
 
