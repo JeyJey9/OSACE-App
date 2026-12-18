@@ -460,7 +460,7 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
         return res.status(400).json({ error: validation.error });
       }
 
-      const { name, parentId, category, departmentId, accessMode } = req.body;
+      const { name, parentId, category, departmentId, accessMode, status } = req.body;
       const parsedParentId = parentId ? parseInt(parentId, 10) : null;
 
       const folder = await archiveService.createSubfolder(
@@ -472,6 +472,7 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
           category: category || null,
           departmentId: departmentId || null,
           accessMode: accessMode || null,
+          status: status || null,
         },
         getClientIp(req)
       );
@@ -558,12 +559,12 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
         return res.status(400).json({ error: validation.error });
       }
 
-      const { name, category, departmentId, accessMode } = req.body || {};
+      const { name, category, departmentId, accessMode, status } = req.body || {};
       const updatedFolder = await archiveService.updateFolder(
         pool,
         req.user,
         folderId,
-        { name, category, departmentId, accessMode },
+        { name, category, departmentId, accessMode, status },
         getClientIp(req)
       );
 
@@ -577,6 +578,39 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
       }
       console.error('[ArchiveRoute] Error in PUT /folders/:id:', err);
       return res.status(500).json({ error: 'Eroare la modificarea folderului.' });
+    }
+  });
+
+  // =========================================================================
+  // 6B-bis. ACTUALIZARE RAPIDA STATUS FOLDER
+  // PATCH /api/archive/folders/:id/status
+  // =========================================================================
+  router.patch('/folders/:id/status', verifyToken, async (req, res) => {
+    try {
+      const folderId = parseInt(req.params.id, 10);
+      if (isNaN(folderId)) {
+        return res.status(400).json({ error: 'ID folder invalid.' });
+      }
+
+      const { status = null } = req.body || {};
+      const updatedFolder = await archiveService.updateFolderStatus(
+        pool,
+        req.user,
+        folderId,
+        status,
+        getClientIp(req)
+      );
+
+      return res.json({
+        message: 'Statusul folderului a fost actualizat.',
+        folder: updatedFolder,
+      });
+    } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      console.error('[ArchiveRoute] Error in PATCH /folders/:id/status:', err);
+      return res.status(500).json({ error: 'Eroare la actualizarea statusului folderului.' });
     }
   });
 
@@ -599,6 +633,87 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
       }
       console.error('[ArchiveRoute] Error in DELETE /folders/:id:', err);
       return res.status(500).json({ error: 'Eroare la stergerea folderului.' });
+    }
+  });
+
+  // =========================================================================
+  // 6D. MUTARE & COPIERE FOLDER
+  // POST /api/archive/folders/:id/move
+  // POST /api/archive/folders/:id/copy
+  // =========================================================================
+  router.post('/folders/:id/move', verifyToken, async (req, res) => {
+    try {
+      const folderId = parseInt(req.params.id, 10);
+      if (isNaN(folderId)) {
+        return res.status(400).json({ error: 'ID folder invalid.' });
+      }
+
+      const targetParentId =
+        req.body?.targetParentId !== undefined ? req.body.targetParentId : req.body?.targetFolderId;
+      const result = await archiveService.moveFolder(pool, req.user, folderId, targetParentId ?? null, getClientIp(req));
+      return res.json({
+        message: result.unchanged ? 'Folderul se află deja în această locație.' : 'Folderul a fost mutat cu succes.',
+        ...result,
+      });
+    } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      console.error('[ArchiveRoute] Error in POST /folders/:id/move:', err);
+      return res.status(500).json({ error: 'Eroare la mutarea folderului.' });
+    }
+  });
+
+  router.post('/folders/:id/copy', verifyToken, async (req, res) => {
+    try {
+      const folderId = parseInt(req.params.id, 10);
+      if (isNaN(folderId)) {
+        return res.status(400).json({ error: 'ID folder invalid.' });
+      }
+
+      const targetParentId =
+        req.body?.targetParentId !== undefined ? req.body.targetParentId : req.body?.targetFolderId;
+      const result = await archiveService.copyFolder(
+        pool,
+        req.user,
+        folderId,
+        targetParentId ?? null,
+        { name: req.body?.name || null },
+        getClientIp(req)
+      );
+      return res.status(201).json({
+        message: 'Folderul a fost copiat cu succes.',
+        ...result,
+      });
+    } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      console.error('[ArchiveRoute] Error in POST /folders/:id/copy:', err);
+      return res.status(500).json({ error: 'Eroare la copierea folderului.' });
+    }
+  });
+
+  // =========================================================================
+  // 6E. TRANSFER UNIFICAT (MUTARE / COPIERE SINGLE SAU BULK: FOLDERE + DOCUMENTE)
+  // POST /api/archive/transfer
+  // =========================================================================
+  router.post('/transfer', verifyToken, async (req, res) => {
+    try {
+      const { mode = 'move', folderIds = [], documentIds = [], targetFolderId = null } = req.body || {};
+      const result = await archiveService.batchTransferItems(
+        pool,
+        req.user,
+        { mode, folderIds, documentIds, targetFolderId },
+        getClientIp(req)
+      );
+      return res.json(result);
+    } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      console.error('[ArchiveRoute] Error in POST /transfer:', err);
+      return res.status(500).json({ error: 'Eroare la transferul elementelor selectate.' });
     }
   });
 
@@ -909,6 +1024,59 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
       }
       console.error('[ArchiveRoute] Error in GET /trash:', err);
       return res.status(500).json({ error: 'Eroare la preluarea documentelor din cos.' });
+    }
+  });
+
+  router.post('/documents/:id/move', verifyToken, async (req, res) => {
+    try {
+      const documentId = parseInt(req.params.id, 10);
+      if (isNaN(documentId)) {
+        return res.status(400).json({ error: 'ID document invalid.' });
+      }
+
+      const targetFolderId =
+        req.body?.targetFolderId !== undefined ? req.body.targetFolderId : req.body?.folderId;
+      const result = await archiveService.moveDocument(pool, req.user, documentId, targetFolderId ?? null, getClientIp(req));
+      return res.json({
+        message: result.unchanged ? 'Documentul se află deja în acest folder.' : 'Documentul a fost mutat cu succes.',
+        ...result,
+      });
+    } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      console.error(`[ArchiveRoute] Error in POST /documents/${req.params.id}/move:`, err);
+      return res.status(500).json({ error: 'Eroare la mutarea documentului.' });
+    }
+  });
+
+  router.post('/documents/:id/copy', verifyToken, async (req, res) => {
+    try {
+      const documentId = parseInt(req.params.id, 10);
+      if (isNaN(documentId)) {
+        return res.status(400).json({ error: 'ID document invalid.' });
+      }
+
+      const targetFolderId =
+        req.body?.targetFolderId !== undefined ? req.body.targetFolderId : req.body?.folderId;
+      const document = await archiveService.copyDocument(
+        pool,
+        req.user,
+        documentId,
+        targetFolderId ?? null,
+        { name: req.body?.name || null },
+        getClientIp(req)
+      );
+      return res.status(201).json({
+        message: 'Documentul a fost copiat cu succes.',
+        document,
+      });
+    } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      console.error(`[ArchiveRoute] Error in POST /documents/${req.params.id}/copy:`, err);
+      return res.status(500).json({ error: 'Eroare la copierea documentului.' });
     }
   });
 

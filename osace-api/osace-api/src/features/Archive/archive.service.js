@@ -1,7 +1,7 @@
 // src/features/Archive/archive.service.js
 const googleDriveService = require('../../services/googleDriveService');
 const { getDriveConfig } = require('../../config/googleDrive');
-const { DEFAULT_FOLDER_STRUCTURE, ARCHIVE_ACTIONS, ARCHIVE_PERMISSIONS, ACCESS_MODES, VALID_FOLDER_PERMISSIONS } = require('./archive.constants');
+const { DEFAULT_FOLDER_STRUCTURE, ARCHIVE_ACTIONS, ARCHIVE_PERMISSIONS, ACCESS_MODES, FOLDER_STATUSES, VALID_FOLDER_PERMISSIONS } = require('./archive.constants');
 const {
   isUserVerified,
   getUserGlobalArchivePermissions,
@@ -173,7 +173,7 @@ async function getFolders(pool, userOrId, parentId = null) {
   let query = `
     SELECT f.id, f.drive_folder_id, f.parent_id, f.name, f.logical_path, f.category,
            f.department_id, COALESCE(f.access_mode, 'verified_members') AS access_mode,
-           f.is_system_folder, f.sort_order, f.created_at, f.updated_at,
+           f.status, f.is_system_folder, f.sort_order, f.created_at, f.updated_at,
            (SELECT COUNT(*)::int FROM archive_documents d WHERE d.folder_id = f.id AND d.status = 'active') AS documents_count,
            (SELECT COUNT(*)::int FROM archive_folders sub WHERE sub.parent_id = f.id) AS subfolders_count
     FROM archive_folders f
@@ -221,7 +221,7 @@ async function getAllAccessibleFolders(pool, userOrId, { requireUpload = false }
   const res = await pool.query(
     `SELECT id, parent_id, name, logical_path, category, department_id,
             COALESCE(access_mode, 'verified_members') AS access_mode,
-            is_system_folder, sort_order
+            status, is_system_folder, sort_order
      FROM archive_folders
      ORDER BY sort_order ASC NULLS LAST, name ASC`
   );
@@ -388,7 +388,7 @@ async function getFolderContents(pool, userOrId, folderId, ip = null) {
 /**
  * Creează un subfolder nou.
  */
-async function createSubfolder(pool, userOrId, { name, parentId = null, category = null, departmentId = null, accessMode = null }, ip = null) {
+async function createSubfolder(pool, userOrId, { name, parentId = null, category = null, departmentId = null, accessMode = null, status = null }, ip = null) {
   const user = normalizeUser(userOrId);
 
   if (parentId) {
@@ -462,11 +462,12 @@ async function createSubfolder(pool, userOrId, { name, parentId = null, category
     throw driveErr;
   }
 
+  const resolvedStatus = status && FOLDER_STATUSES.includes(status) ? status : null;
   const insertRes = await pool.query(
-    `INSERT INTO archive_folders (drive_folder_id, parent_id, name, logical_path, category, department_id, access_mode, is_system_folder, created_by)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, false, $8)
+    `INSERT INTO archive_folders (drive_folder_id, parent_id, name, logical_path, category, department_id, access_mode, status, is_system_folder, created_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, false, $9)
      RETURNING *`,
-    [driveFolder.id, parentId || null, name, logicalPath, category, departmentId, resolvedAccessMode, user.userId]
+    [driveFolder.id, parentId || null, name, logicalPath, category, departmentId, resolvedAccessMode, resolvedStatus, user.userId]
   );
 
   await logArchiveAccess(pool, {
@@ -474,7 +475,7 @@ async function createSubfolder(pool, userOrId, { name, parentId = null, category
     userId: user.userId,
     action: ARCHIVE_ACTIONS.FOLDER_CREATE,
     ip,
-    details: { name, parentId, accessMode: resolvedAccessMode, driveFolderId: driveFolder.id },
+    details: { name, parentId, accessMode: resolvedAccessMode, status: resolvedStatus, driveFolderId: driveFolder.id },
   });
 
   return insertRes.rows[0];
@@ -483,7 +484,7 @@ async function createSubfolder(pool, userOrId, { name, parentId = null, category
 /**
  * Modifică un folder existent (redenumire, categorie, departament, access_mode).
  */
-async function updateFolder(pool, userOrId, folderId, { name, category, departmentId, accessMode }, ip = null) {
+async function updateFolder(pool, userOrId, folderId, { name, category, departmentId, accessMode, status }, ip = null) {
   const user = normalizeUser(userOrId);
   const folderRes = await pool.query('SELECT * FROM archive_folders WHERE id = $1', [folderId]);
   if (folderRes.rows.length === 0) {
@@ -528,6 +529,10 @@ async function updateFolder(pool, userOrId, folderId, { name, category, departme
   const newAccessMode = accessMode && ACCESS_MODES.includes(accessMode)
     ? accessMode
     : (folder.access_mode || 'verified_members');
+  const newStatus =
+    status === undefined
+      ? (folder.status || null)
+      : (status === null || status === '' ? null : (FOLDER_STATUSES.includes(status) ? status : folder.status || null));
 
   if (newName !== folder.name) {
     try {
@@ -550,10 +555,10 @@ async function updateFolder(pool, userOrId, folderId, { name, category, departme
 
   const updateRes = await pool.query(
     `UPDATE archive_folders
-     SET name = $1, logical_path = $2, category = $3, department_id = $4, access_mode = $5, updated_at = NOW()
-     WHERE id = $6
+     SET name = $1, logical_path = $2, category = $3, department_id = $4, access_mode = $5, status = $6, updated_at = NOW()
+     WHERE id = $7
      RETURNING *`,
-    [newName, newPath, newCategory, newDepartment, newAccessMode, folderId]
+    [newName, newPath, newCategory, newDepartment, newAccessMode, newStatus, folderId]
   );
 
   if (oldPath && oldPath !== newPath) {
@@ -570,7 +575,63 @@ async function updateFolder(pool, userOrId, folderId, { name, category, departme
     userId: user.userId,
     action: ARCHIVE_ACTIONS.FOLDER_UPDATE,
     ip,
-    details: { oldName: folder.name, newName, oldPath, newPath, accessMode: newAccessMode },
+    details: { oldName: folder.name, newName, oldPath, newPath, accessMode: newAccessMode, status: newStatus },
+  });
+
+  return updateRes.rows[0];
+}
+
+/**
+ * Actualizează rapid doar statusul unui folder (permis Admin, Manager sau Editor pe folder).
+ */
+async function updateFolderStatus(pool, userOrId, folderId, status, ip = null) {
+  const user = normalizeUser(userOrId);
+  const folderRes = await pool.query('SELECT * FROM archive_folders WHERE id = $1', [folderId]);
+  if (folderRes.rows.length === 0) {
+    throw new FolderNotFoundError(folderId);
+  }
+  const folder = folderRes.rows[0];
+
+  if (user.role !== 'admin') {
+    const canEdit = await checkFolderAccess(pool, user, folderId, 'edit');
+    if (!canEdit) {
+      await logArchiveAccess(pool, {
+        folderId,
+        userId: user.userId,
+        action: ARCHIVE_ACTIONS.FOLDER_UPDATE,
+        result: 'denied',
+        ip,
+        details: { reason: 'no_edit_permission_for_status', attemptedStatus: status ?? null },
+      });
+      throw new ArchivePermissionDeniedError('schimbarea statusului acestui folder');
+    }
+  }
+
+  let normalizedStatus = null;
+  if (status !== undefined && status !== null && status !== '') {
+    const clean = String(status).trim();
+    if (!FOLDER_STATUSES.includes(clean)) {
+      const err = new Error(`Status invalid. Valori permise: ${FOLDER_STATUSES.join(', ')}`);
+      err.statusCode = 400;
+      throw err;
+    }
+    normalizedStatus = clean;
+  }
+
+  const updateRes = await pool.query(
+    `UPDATE archive_folders
+     SET status = $1, updated_at = NOW()
+     WHERE id = $2
+     RETURNING *`,
+    [normalizedStatus, folderId]
+  );
+
+  await logArchiveAccess(pool, {
+    folderId,
+    userId: user.userId,
+    action: ARCHIVE_ACTIONS.FOLDER_UPDATE,
+    ip,
+    details: { oldStatus: folder.status || null, newStatus: normalizedStatus },
   });
 
   return updateRes.rows[0];
@@ -2983,8 +3044,924 @@ async function resolvePublicShareZipDocs(pool, token, { password = null, folderI
   };
 }
 
+/**
+ * Normalizează un ID opțional de folder destinație (null = rădăcină, int > 0 = folder).
+ */
+function normalizeOptionalFolderId(raw) {
+  if (raw === null || raw === undefined || raw === '') return null;
+  const parsed = parseInt(raw, 10);
+  if (Number.isNaN(parsed) || parsed <= 0) {
+    const err = new Error('ID folder destinație invalid.');
+    err.statusCode = 400;
+    throw err;
+  }
+  return parsed;
+}
+
+/**
+ * Generează un nume unic la copiere (ex. "Raport (copie).pdf", "Raport (copie 2).pdf"),
+ * păstrând numele exact dacă nu există coliziune în folderul destinație.
+ */
+function buildCopyName(originalName, existingLowerSet, isFolder = false) {
+  const raw = String(originalName || '').trim() || (isFolder ? 'Folder' : 'Fisier');
+  const set = existingLowerSet || new Set();
+
+  if (!set.has(raw.toLowerCase())) {
+    set.add(raw.toLowerCase());
+    return raw;
+  }
+
+  let ext = '';
+  let base = raw;
+  if (!isFolder) {
+    const parsedExt = path.extname(raw);
+    if (parsedExt && parsedExt.length <= 16 && parsedExt !== raw) {
+      ext = parsedExt;
+      base = raw.slice(0, -parsedExt.length);
+    }
+  }
+
+  for (let i = 1; i <= 999; i += 1) {
+    const suffix = i === 1 ? ' (copie)' : ` (copie ${i})`;
+    const candidate = `${base}${suffix}${ext}`;
+    if (!set.has(candidate.toLowerCase())) {
+      set.add(candidate.toLowerCase());
+      return candidate;
+    }
+  }
+
+  const fallback = `${base} (${Date.now()})${ext}`;
+  set.add(fallback.toLowerCase());
+  return fallback;
+}
+
+/**
+ * Returnează setul de nume existente (lowercase) într-un folder pentru evitarea coliziunilor la copiere.
+ */
+async function getExistingSiblingNames(pool, parentFolderId, type = 'document') {
+  const res =
+    type === 'folder'
+      ? parentFolderId === null
+        ? await pool.query('SELECT name FROM archive_folders WHERE parent_id IS NULL')
+        : await pool.query('SELECT name FROM archive_folders WHERE parent_id = $1', [parentFolderId])
+      : parentFolderId === null
+        ? await pool.query(`SELECT name FROM archive_documents WHERE folder_id IS NULL AND status = 'active'`)
+        : await pool.query(`SELECT name FROM archive_documents WHERE folder_id = $1 AND status = 'active'`, [parentFolderId]);
+
+  const set = new Set();
+  for (const row of res.rows) {
+    if (row.name) set.add(String(row.name).trim().toLowerCase());
+  }
+  return set;
+}
+
+/**
+ * Returnează setul care conține folderId și toți descendenții săi direcți/indirecți (protecție cicluri).
+ */
+async function getDescendantFolderIds(pool, folderId) {
+  const res = await pool.query(
+    `WITH RECURSIVE descendants AS (
+       SELECT id FROM archive_folders WHERE id = $1
+       UNION ALL
+       SELECT f.id FROM archive_folders f JOIN descendants d ON f.parent_id = d.id
+     )
+     SELECT id FROM descendants`,
+    [folderId]
+  );
+  return new Set(res.rows.map((r) => r.id));
+}
+
+/**
+ * Verifică dacă utilizatorul poate plasa (muta sau copia) un folder în folderul părinte țintă.
+ */
+async function canPlaceFolderInParent(pool, user, targetParentId) {
+  if (user.role === 'admin') return true;
+  if (targetParentId === null) {
+    const rootPerms = await getEffectiveFolderPermissions(pool, user, null);
+    return Boolean(rootPerms && rootPerms.canManage);
+  }
+  const perms = await getEffectiveFolderPermissions(pool, user, targetParentId);
+  return Boolean(
+    perms && (perms.canManage || perms.canEdit || (user.role === 'coordonator' && perms.canUpload))
+  );
+}
+
+/**
+ * Mută un folder (împreună cu întregul său subarbore) într-un alt folder părinte sau în rădăcină.
+ */
+async function moveFolder(pool, userOrId, folderId, targetParentId, ip = null) {
+  const user = normalizeUser(userOrId);
+  const normalizedTargetId = normalizeOptionalFolderId(targetParentId);
+  const isAdmin = user.role === 'admin';
+
+  const folderRes = await pool.query('SELECT * FROM archive_folders WHERE id = $1', [folderId]);
+  if (folderRes.rows.length === 0) {
+    throw new FolderNotFoundError(folderId);
+  }
+  const folder = folderRes.rows[0];
+
+  if (folder.is_system_folder && !isAdmin) {
+    await logArchiveAccess(pool, {
+      folderId,
+      userId: user.userId,
+      action: ARCHIVE_ACTIONS.FOLDER_MOVE,
+      result: 'denied',
+      ip,
+      details: { reason: 'system_folder', targetParentId: normalizedTargetId },
+    });
+    throw new ArchivePermissionDeniedError('mutarea folderelor de sistem');
+  }
+
+  if (!isAdmin) {
+    const canEditSource = await checkFolderAccess(pool, user, folderId, 'edit');
+    if (!canEditSource) {
+      await logArchiveAccess(pool, {
+        folderId,
+        userId: user.userId,
+        action: ARCHIVE_ACTIONS.FOLDER_MOVE,
+        result: 'denied',
+        ip,
+        details: { reason: 'no_source_edit_permission', targetParentId: normalizedTargetId },
+      });
+      throw new ArchivePermissionDeniedError('mutarea acestui folder');
+    }
+  }
+
+  const currentParentId = folder.parent_id ?? null;
+  if (currentParentId === normalizedTargetId) {
+    return { folder, unchanged: true };
+  }
+
+  if (normalizedTargetId !== null) {
+    const descendants = await getDescendantFolderIds(pool, folderId);
+    if (descendants.has(normalizedTargetId)) {
+      const err = new Error('Nu poți muta un folder în el însuși sau într-un subdirector al său.');
+      err.statusCode = 400;
+      throw err;
+    }
+  }
+
+  const canPlaceTarget = await canPlaceFolderInParent(pool, user, normalizedTargetId);
+  if (!canPlaceTarget) {
+    await logArchiveAccess(pool, {
+      folderId,
+      userId: user.userId,
+      action: ARCHIVE_ACTIONS.FOLDER_MOVE,
+      result: 'denied',
+      ip,
+      details: { reason: 'no_target_permission', targetParentId: normalizedTargetId },
+    });
+    throw new ArchivePermissionDeniedError('mutarea folderului în destinația aleasă');
+  }
+
+  const config = getDriveConfig();
+  let targetParent = null;
+  let targetDriveFolderId = config.rootFolderId;
+  if (normalizedTargetId !== null) {
+    const targetRes = await pool.query('SELECT * FROM archive_folders WHERE id = $1', [normalizedTargetId]);
+    if (targetRes.rows.length === 0) {
+      throw new FolderNotFoundError(normalizedTargetId);
+    }
+    targetParent = targetRes.rows[0];
+    targetDriveFolderId = targetParent.drive_folder_id;
+  }
+
+  if (!isAdmin && folder.category === 'financial' && targetParent?.category !== 'financial') {
+    throw new ArchivePermissionDeniedError('mutarea unui folder financiar în afara secțiunii financiare');
+  }
+
+  let oldParentDriveId = config.rootFolderId;
+  if (currentParentId !== null) {
+    const oldParentRes = await pool.query('SELECT drive_folder_id FROM archive_folders WHERE id = $1', [currentParentId]);
+    if (oldParentRes.rowCount > 0) {
+      oldParentDriveId = oldParentRes.rows[0].drive_folder_id;
+    }
+  }
+
+  if (oldParentDriveId && targetDriveFolderId && oldParentDriveId !== targetDriveFolderId) {
+    try {
+      await googleDriveService.moveFile(folder.drive_folder_id, targetDriveFolderId, oldParentDriveId);
+    } catch (driveErr) {
+      await logArchiveAccess(pool, {
+        folderId,
+        userId: user.userId,
+        action: ARCHIVE_ACTIONS.FOLDER_MOVE,
+        result: 'error',
+        ip,
+        details: { targetParentId: normalizedTargetId, error: driveErr.message },
+      });
+      await logSystemError(pool, {
+        source: 'drive',
+        message: `[moveFolder] ${driveErr.message}`,
+        error: driveErr,
+        userId: user.userId,
+      });
+      throw driveErr;
+    }
+  }
+
+  const newLogicalPath = targetParent ? `${targetParent.logical_path}/${folder.name}` : `/${folder.name}`;
+  const client = await pool.connect();
+  let updatedFolder;
+  try {
+    await client.query('BEGIN');
+
+    const updateRes = await client.query(
+      `UPDATE archive_folders
+       SET parent_id = $1, logical_path = $2, updated_at = NOW()
+       WHERE id = $3
+       RETURNING *`,
+      [normalizedTargetId, newLogicalPath, folderId]
+    );
+    updatedFolder = updateRes.rows[0];
+
+    await client.query(
+      `WITH RECURSIVE tree AS (
+         SELECT id, logical_path FROM archive_folders WHERE id = $1
+         UNION ALL
+         SELECT f.id, t.logical_path || '/' || f.name
+         FROM archive_folders f
+         JOIN tree t ON f.parent_id = t.id
+       )
+       UPDATE archive_folders af
+       SET logical_path = tree.logical_path, updated_at = NOW()
+       FROM tree
+       WHERE af.id = tree.id AND af.id <> $1`,
+      [folderId]
+    );
+
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+
+  await logArchiveAccess(pool, {
+    folderId,
+    userId: user.userId,
+    action: ARCHIVE_ACTIONS.FOLDER_MOVE,
+    ip,
+    details: {
+      name: folder.name,
+      oldParentId: currentParentId,
+      newParentId: normalizedTargetId,
+      oldPath: folder.logical_path,
+      newPath: newLogicalPath,
+    },
+  });
+
+  return { folder: updatedFolder, unchanged: false };
+}
+
+/**
+ * Mută un document în alt folder sau în rădăcină.
+ */
+async function moveDocument(pool, userOrId, documentId, targetFolderId, ip = null) {
+  const user = normalizeUser(userOrId);
+  const normalizedTargetId = normalizeOptionalFolderId(targetFolderId);
+
+  const docRes = await pool.query(
+    `SELECT * FROM archive_documents WHERE id = $1 AND status = 'active'`,
+    [documentId]
+  );
+  if (docRes.rows.length === 0) {
+    throw new DocumentNotFoundError(documentId);
+  }
+  const doc = docRes.rows[0];
+
+  const isAdmin = user.role === 'admin';
+  const isOwner = doc.uploaded_by === user.userId;
+  const canEdit = isAdmin || isOwner || (await checkDocumentAccess(pool, user, doc, 'edit'));
+  if (!canEdit) {
+    await logArchiveAccess(pool, {
+      documentId: doc.id,
+      folderId: doc.folder_id,
+      userId: user.userId,
+      action: ARCHIVE_ACTIONS.DOCUMENT_MOVE,
+      result: 'denied',
+      ip,
+      details: { name: doc.name, targetFolderId: normalizedTargetId },
+    });
+    throw new ArchivePermissionDeniedError('mutarea acestui document');
+  }
+
+  const currentFolderId = doc.folder_id ?? null;
+  if (currentFolderId === normalizedTargetId) {
+    const cleanDoc = { ...doc };
+    if (!isAdmin) cleanDoc.drive_web_view_link = null;
+    return { document: cleanDoc, unchanged: true };
+  }
+
+  const canUploadTarget = await checkFolderAccess(pool, user, normalizedTargetId, 'upload');
+  if (!canUploadTarget) {
+    await logArchiveAccess(pool, {
+      documentId: doc.id,
+      folderId: normalizedTargetId,
+      userId: user.userId,
+      action: ARCHIVE_ACTIONS.DOCUMENT_MOVE,
+      result: 'denied',
+      ip,
+      details: { reason: 'no_target_upload_permission', targetFolderId: normalizedTargetId },
+    });
+    throw new ArchivePermissionDeniedError('mutarea documentului în folderul destinație');
+  }
+
+  const config = getDriveConfig();
+  let targetFolder = null;
+  let newParentDriveId = config.rootFolderId;
+  if (normalizedTargetId !== null) {
+    const targetRes = await pool.query('SELECT * FROM archive_folders WHERE id = $1', [normalizedTargetId]);
+    if (targetRes.rows.length === 0) {
+      throw new FolderNotFoundError(normalizedTargetId);
+    }
+    targetFolder = targetRes.rows[0];
+    newParentDriveId = targetFolder.drive_folder_id;
+  }
+
+  if (!isAdmin && doc.category === 'financial' && targetFolder?.category !== 'financial') {
+    throw new ArchivePermissionDeniedError('mutarea unui document financiar în afara unui folder financiar autorizat');
+  }
+
+  let oldParentDriveId = config.rootFolderId;
+  if (currentFolderId !== null) {
+    const oldF = await pool.query('SELECT drive_folder_id FROM archive_folders WHERE id = $1', [currentFolderId]);
+    if (oldF.rowCount > 0) oldParentDriveId = oldF.rows[0].drive_folder_id;
+  }
+
+  if (oldParentDriveId && newParentDriveId && oldParentDriveId !== newParentDriveId) {
+    try {
+      await googleDriveService.moveFile(doc.drive_file_id, newParentDriveId, oldParentDriveId);
+    } catch (driveErr) {
+      await logArchiveAccess(pool, {
+        documentId: doc.id,
+        folderId: normalizedTargetId,
+        userId: user.userId,
+        action: ARCHIVE_ACTIONS.DOCUMENT_MOVE,
+        result: 'error',
+        ip,
+        details: { targetFolderId: normalizedTargetId, error: driveErr.message },
+      });
+      await logSystemError(pool, {
+        source: 'drive',
+        message: `[moveDocument] ${driveErr.message}`,
+        error: driveErr,
+        userId: user.userId,
+      });
+      throw driveErr;
+    }
+  }
+
+  const updateRes = await pool.query(
+    `UPDATE archive_documents
+     SET folder_id = $1, updated_at = NOW()
+     WHERE id = $2
+     RETURNING *`,
+    [normalizedTargetId, doc.id]
+  );
+
+  await logArchiveAccess(pool, {
+    documentId: doc.id,
+    folderId: normalizedTargetId,
+    userId: user.userId,
+    action: ARCHIVE_ACTIONS.DOCUMENT_MOVE,
+    ip,
+    details: {
+      name: doc.name,
+      oldFolderId: currentFolderId,
+      newFolderId: normalizedTargetId,
+    },
+  });
+
+  const updated = updateRes.rows[0];
+  if (!isAdmin) updated.drive_web_view_link = null;
+  return { document: updated, unchanged: false };
+}
+
+/**
+ * Helper intern pentru copierea unui document deja verificat într-un folder destinație Drive + DB.
+ */
+async function copyVerifiedDocumentRow(pool, user, doc, targetFolderId, targetDriveFolderId, copyName, changeSummary) {
+  const driveCopy = await googleDriveService.copyFile(doc.drive_file_id, {
+    name: copyName,
+    parentFolderId: targetDriveFolderId,
+    description: doc.description || undefined,
+    properties: {
+      copiedFromDocumentId: String(doc.id),
+      copiedByUserId: String(user.userId),
+      originalName: doc.original_name || doc.name,
+    },
+  });
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    const sizeBytes = Number(driveCopy.size || doc.size_bytes || 0);
+    const docRes = await client.query(
+      `INSERT INTO archive_documents (
+        drive_file_id, folder_id, name, original_name, mime_type, file_extension,
+        size_bytes, checksum_sha256, category, department_id, event_id, academic_year,
+        status, version, uploaded_by, drive_web_view_link, description, tags
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'active', 1, $13, $14, $15, $16)
+      RETURNING *`,
+      [
+        driveCopy.id,
+        targetFolderId,
+        copyName,
+        doc.original_name || copyName,
+        driveCopy.mimeType || doc.mime_type,
+        doc.file_extension || path.extname(copyName).toLowerCase(),
+        sizeBytes,
+        doc.checksum_sha256 || null,
+        doc.category || 'general',
+        doc.department_id || null,
+        doc.event_id || null,
+        doc.academic_year || null,
+        user.userId,
+        driveCopy.webViewLink || null,
+        doc.description || null,
+        Array.isArray(doc.tags) ? doc.tags : [],
+      ]
+    );
+
+    const newDoc = docRes.rows[0];
+
+    await client.query(
+      `INSERT INTO archive_document_versions (document_id, version_number, drive_revision_id, uploaded_by, size_bytes, change_summary)
+       VALUES ($1, 1, $2, $3, $4, $5)`,
+      [newDoc.id, driveCopy.id, user.userId, sizeBytes, changeSummary || `Copied from document #${doc.id}`]
+    );
+
+    await client.query('COMMIT');
+    if (user.role !== 'admin') newDoc.drive_web_view_link = null;
+    return newDoc;
+  } catch (err) {
+    await client.query('ROLLBACK');
+    try {
+      await googleDriveService.deleteFile(driveCopy.id, true);
+    } catch (cleanupErr) {
+      console.error('[ArchiveService] Cleanup copied drive file failed:', cleanupErr.message);
+    }
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Copiază un document într-un folder destinație (sau îl duplică în același folder cu sufix "(copie)").
+ */
+async function copyDocument(pool, userOrId, documentId, targetFolderId, { name = null } = {}, ip = null, existingNamesCache = null) {
+  const user = normalizeUser(userOrId);
+  const normalizedTargetId = normalizeOptionalFolderId(targetFolderId);
+  const isAdmin = user.role === 'admin';
+
+  const docRes = await pool.query(
+    `SELECT * FROM archive_documents WHERE id = $1 AND status = 'active'`,
+    [documentId]
+  );
+  if (docRes.rows.length === 0) {
+    throw new DocumentNotFoundError(documentId);
+  }
+  const doc = docRes.rows[0];
+
+  const canView = await checkDocumentAccess(pool, user, doc, 'view');
+  if (!canView) {
+    await logArchiveAccess(pool, {
+      documentId: doc.id,
+      folderId: doc.folder_id,
+      userId: user.userId,
+      action: ARCHIVE_ACTIONS.DOCUMENT_COPY,
+      result: 'denied',
+      ip,
+      details: { reason: 'no_source_view_permission', targetFolderId: normalizedTargetId },
+    });
+    throw new ArchivePermissionDeniedError('copierea acestui document');
+  }
+
+  const canUploadTarget = await checkFolderAccess(pool, user, normalizedTargetId, 'upload');
+  if (!canUploadTarget) {
+    await logArchiveAccess(pool, {
+      documentId: doc.id,
+      folderId: normalizedTargetId,
+      userId: user.userId,
+      action: ARCHIVE_ACTIONS.DOCUMENT_COPY,
+      result: 'denied',
+      ip,
+      details: { reason: 'no_target_upload_permission', targetFolderId: normalizedTargetId },
+    });
+    throw new ArchivePermissionDeniedError('copierea documentului în folderul destinație');
+  }
+
+  const config = getDriveConfig();
+  let targetFolder = null;
+  let targetDriveFolderId = config.rootFolderId;
+  if (normalizedTargetId !== null) {
+    const targetRes = await pool.query('SELECT * FROM archive_folders WHERE id = $1', [normalizedTargetId]);
+    if (targetRes.rows.length === 0) {
+      throw new FolderNotFoundError(normalizedTargetId);
+    }
+    targetFolder = targetRes.rows[0];
+    targetDriveFolderId = targetFolder.drive_folder_id;
+  }
+
+  if (!isAdmin && doc.category === 'financial' && targetFolder?.category !== 'financial') {
+    throw new ArchivePermissionDeniedError('copierea unui document financiar în afara unui folder financiar autorizat');
+  }
+
+  const existingNames = existingNamesCache || (await getExistingSiblingNames(pool, normalizedTargetId, 'document'));
+  const desiredName = name && String(name).trim() ? String(name).trim() : doc.name;
+  const copyName = buildCopyName(desiredName, existingNames, false);
+
+  let newDoc;
+  try {
+    newDoc = await copyVerifiedDocumentRow(
+      pool,
+      user,
+      doc,
+      normalizedTargetId,
+      targetDriveFolderId,
+      copyName,
+      `Copied from document #${doc.id}`
+    );
+  } catch (err) {
+    await logArchiveAccess(pool, {
+      documentId: doc.id,
+      folderId: normalizedTargetId,
+      userId: user.userId,
+      action: ARCHIVE_ACTIONS.DOCUMENT_COPY,
+      result: 'error',
+      ip,
+      details: { targetFolderId: normalizedTargetId, error: err.message },
+    });
+    await logSystemError(pool, {
+      source: 'drive',
+      message: `[copyDocument] ${err.message}`,
+      error: err,
+      userId: user.userId,
+    });
+    throw err;
+  }
+
+  await logArchiveAccess(pool, {
+    documentId: newDoc.id,
+    folderId: normalizedTargetId,
+    userId: user.userId,
+    action: ARCHIVE_ACTIONS.DOCUMENT_COPY,
+    ip,
+    details: {
+      sourceDocumentId: doc.id,
+      sourceFolderId: doc.folder_id,
+      targetFolderId: normalizedTargetId,
+      name: newDoc.name,
+    },
+  });
+
+  return newDoc;
+}
+
+const MAX_FOLDER_COPY_ITEMS = 250;
+const MAX_FOLDER_COPY_DEPTH = 12;
+
+/**
+ * Copiază recursiv un folder (împreună cu subfolderele și documentele accesibile din el)
+ * într-un folder destinație sau în rădăcină.
+ */
+async function copyFolder(pool, userOrId, folderId, targetParentId, { name = null } = {}, ip = null, existingFolderNamesCache = null) {
+  const user = normalizeUser(userOrId);
+  const normalizedTargetId = normalizeOptionalFolderId(targetParentId);
+  const isAdmin = user.role === 'admin';
+
+  const sourceRes = await pool.query('SELECT * FROM archive_folders WHERE id = $1', [folderId]);
+  if (sourceRes.rows.length === 0) {
+    throw new FolderNotFoundError(folderId);
+  }
+  const sourceFolder = sourceRes.rows[0];
+
+  const canViewSource = await checkFolderAccess(pool, user, folderId, 'view');
+  if (!canViewSource) {
+    await logArchiveAccess(pool, {
+      folderId,
+      userId: user.userId,
+      action: ARCHIVE_ACTIONS.FOLDER_COPY,
+      result: 'denied',
+      ip,
+      details: { reason: 'no_source_view_permission', targetParentId: normalizedTargetId },
+    });
+    throw new ArchivePermissionDeniedError('copierea acestui folder');
+  }
+
+  if (normalizedTargetId !== null) {
+    const descendants = await getDescendantFolderIds(pool, folderId);
+    if (descendants.has(normalizedTargetId)) {
+      const err = new Error('Nu poți copia un folder în el însuși sau într-un subdirector al său.');
+      err.statusCode = 400;
+      throw err;
+    }
+  }
+
+  const canPlaceTarget = await canPlaceFolderInParent(pool, user, normalizedTargetId);
+  if (!canPlaceTarget) {
+    await logArchiveAccess(pool, {
+      folderId,
+      userId: user.userId,
+      action: ARCHIVE_ACTIONS.FOLDER_COPY,
+      result: 'denied',
+      ip,
+      details: { reason: 'no_target_permission', targetParentId: normalizedTargetId },
+    });
+    throw new ArchivePermissionDeniedError('copierea folderului în destinația aleasă');
+  }
+
+  const config = getDriveConfig();
+  let targetParent = null;
+  let targetParentDriveId = config.rootFolderId;
+  if (normalizedTargetId !== null) {
+    const targetRes = await pool.query('SELECT * FROM archive_folders WHERE id = $1', [normalizedTargetId]);
+    if (targetRes.rows.length === 0) {
+      throw new FolderNotFoundError(normalizedTargetId);
+    }
+    targetParent = targetRes.rows[0];
+    targetParentDriveId = targetParent.drive_folder_id;
+  }
+
+  if (!isAdmin && sourceFolder.category === 'financial' && targetParent?.category !== 'financial') {
+    throw new ArchivePermissionDeniedError('copierea unui folder financiar în afara secțiunii financiare');
+  }
+
+  // Snapshot al întregului subarbore înainte de copiere (previne bucle sau mutații concurente)
+  const subtreeRes = await pool.query(
+    `WITH RECURSIVE tree AS (
+       SELECT *, 0 AS depth FROM archive_folders WHERE id = $1
+       UNION ALL
+       SELECT f.*, t.depth + 1
+       FROM archive_folders f
+       JOIN tree t ON f.parent_id = t.id
+       WHERE t.depth < $2
+     )
+     SELECT * FROM tree ORDER BY depth ASC, sort_order ASC NULLS LAST, name ASC`,
+    [folderId, MAX_FOLDER_COPY_DEPTH]
+  );
+
+  const subtreeFolders = subtreeRes.rows;
+  const permMap = await batchFilterViewableFolders(
+    pool,
+    user,
+    subtreeFolders.map((f) => f.id)
+  );
+
+  // Păstrăm doar folderele accesibile al căror părinte este tot accesibil
+  const viewableFolderById = new Map();
+  for (const f of subtreeFolders) {
+    const perms = permMap.get(f.id);
+    if (!perms || !perms.canView) continue;
+    if (f.id !== folderId && !viewableFolderById.has(f.parent_id)) continue;
+    if (!isAdmin && f.category === 'financial' && targetParent?.category !== 'financial') continue;
+    viewableFolderById.set(f.id, f);
+  }
+
+  const viewableFolderIds = Array.from(viewableFolderById.keys());
+  const docsRes =
+    viewableFolderIds.length > 0
+      ? await pool.query(
+          `SELECT * FROM archive_documents
+           WHERE folder_id = ANY($1::int[]) AND status = 'active'
+           ORDER BY created_at ASC`,
+          [viewableFolderIds]
+        )
+      : { rows: [] };
+
+  const viewableDocs = docsRes.rows.filter((d) => {
+    if (!isAdmin && d.category === 'financial' && targetParent?.category !== 'financial') return false;
+    return true;
+  });
+
+  const totalItems = viewableFolderIds.length + viewableDocs.length;
+  if (totalItems > MAX_FOLDER_COPY_ITEMS) {
+    const err = new Error(
+      `Folderul conține prea multe elemente pentru copiere automată (${totalItems}; maxim ${MAX_FOLDER_COPY_ITEMS} fișiere și subfoldere per operațiune).`
+    );
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const existingSiblingFolders =
+    existingFolderNamesCache || (await getExistingSiblingNames(pool, normalizedTargetId, 'folder'));
+  const desiredRootName = name && String(name).trim() ? String(name).trim() : sourceFolder.name;
+  const rootCopyName = buildCopyName(desiredRootName, existingSiblingFolders, true);
+
+  // Grupăm subfolderele și documentele după folderul sursă
+  const docsBySourceFolder = new Map();
+  for (const d of viewableDocs) {
+    if (!docsBySourceFolder.has(d.folder_id)) docsBySourceFolder.set(d.folder_id, []);
+    docsBySourceFolder.get(d.folder_id).push(d);
+  }
+
+  const createdFolderBySourceId = new Map();
+  let copiedFoldersCount = 0;
+  let copiedDocumentsCount = 0;
+
+  try {
+    for (const srcFolder of subtreeFolders) {
+      if (!viewableFolderById.has(srcFolder.id)) continue;
+
+      const isRootCopy = srcFolder.id === folderId;
+      const newParentRow = isRootCopy ? targetParent : createdFolderBySourceId.get(srcFolder.parent_id);
+      const newParentId = isRootCopy ? normalizedTargetId : newParentRow.id;
+      const newParentDriveId = isRootCopy ? targetParentDriveId : newParentRow.drive_folder_id;
+      const newName = isRootCopy ? rootCopyName : srcFolder.name;
+      const newLogicalPath = newParentRow ? `${newParentRow.logical_path}/${newName}` : `/${newName}`;
+
+      const driveFolder = await googleDriveService.createFolder(newName, newParentDriveId);
+      const insertRes = await pool.query(
+        `INSERT INTO archive_folders (drive_folder_id, parent_id, name, logical_path, category, department_id, access_mode, status, is_system_folder, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, false, $9)
+         RETURNING *`,
+        [
+          driveFolder.id,
+          newParentId,
+          newName,
+          newLogicalPath,
+          srcFolder.category || (newParentRow ? newParentRow.category : 'general'),
+          srcFolder.department_id || (newParentRow ? newParentRow.department_id : null),
+          srcFolder.access_mode || 'verified_members',
+          srcFolder.status || null,
+          user.userId,
+        ]
+      );
+      const createdFolder = insertRes.rows[0];
+      createdFolderBySourceId.set(srcFolder.id, createdFolder);
+      copiedFoldersCount += 1;
+
+      // Copiem fișierele din acest folder în loturi mici de 3 pentru viteză + stabilitate Drive
+      const folderDocs = docsBySourceFolder.get(srcFolder.id) || [];
+      for (let i = 0; i < folderDocs.length; i += 3) {
+        const batch = folderDocs.slice(i, i + 3);
+        await Promise.all(
+          batch.map(async (srcDoc) => {
+            await copyVerifiedDocumentRow(
+              pool,
+              user,
+              srcDoc,
+              createdFolder.id,
+              createdFolder.drive_folder_id,
+              srcDoc.name,
+              `Copied with folder "${sourceFolder.name}"`
+            );
+            copiedDocumentsCount += 1;
+          })
+        );
+      }
+    }
+  } catch (err) {
+    await logArchiveAccess(pool, {
+      folderId,
+      userId: user.userId,
+      action: ARCHIVE_ACTIONS.FOLDER_COPY,
+      result: 'error',
+      ip,
+      details: {
+        targetParentId: normalizedTargetId,
+        copiedFoldersCount,
+        copiedDocumentsCount,
+        error: err.message,
+      },
+    });
+    await logSystemError(pool, {
+      source: 'drive',
+      message: `[copyFolder] ${err.message}`,
+      error: err,
+      userId: user.userId,
+    });
+    throw err;
+  }
+
+  const rootCreated = createdFolderBySourceId.get(folderId);
+  await logArchiveAccess(pool, {
+    folderId: rootCreated?.id || null,
+    userId: user.userId,
+    action: ARCHIVE_ACTIONS.FOLDER_COPY,
+    ip,
+    details: {
+      sourceFolderId: folderId,
+      sourceName: sourceFolder.name,
+      targetParentId: normalizedTargetId,
+      newName: rootCreated?.name,
+      copiedFoldersCount,
+      copiedDocumentsCount,
+    },
+  });
+
+  return {
+    folder: rootCreated,
+    copiedFoldersCount,
+    copiedDocumentsCount,
+  };
+}
+
+/**
+ * Transferă (mută sau copiază) un lot de foldere și/sau documente într-un folder destinație (sau rădăcină).
+ */
+async function batchTransferItems(
+  pool,
+  userOrId,
+  { mode = 'move', folderIds = [], documentIds = [], targetFolderId = null } = {},
+  ip = null
+) {
+  const user = normalizeUser(userOrId);
+  if (mode !== 'move' && mode !== 'copy') {
+    const err = new Error('Modul de transfer trebuie să fie "move" sau "copy".');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const normalizedTargetId = normalizeOptionalFolderId(targetFolderId);
+  const cleanFolderIds = [
+    ...new Set((Array.isArray(folderIds) ? folderIds : []).map((x) => parseInt(x, 10)).filter((n) => !Number.isNaN(n) && n > 0)),
+  ];
+  const cleanDocIds = [
+    ...new Set((Array.isArray(documentIds) ? documentIds : []).map((x) => parseInt(x, 10)).filter((n) => !Number.isNaN(n) && n > 0)),
+  ];
+
+  const totalRequested = cleanFolderIds.length + cleanDocIds.length;
+  if (totalRequested === 0) {
+    const err = new Error('Selectează cel puțin un fișier sau un folder.');
+    err.statusCode = 400;
+    throw err;
+  }
+  if (totalRequested > 100) {
+    const err = new Error('Poți transfera cel mult 100 de elemente per operațiune.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const succeededFolders = [];
+  const succeededDocs = [];
+  const failed = [];
+  let skippedCount = 0;
+
+  // Pentru copiere în lot, preîncărcăm seturile de nume existente ca să evităm coliziunile între elemente din același lot
+  const existingFolderNames =
+    mode === 'copy' && cleanFolderIds.length > 0
+      ? await getExistingSiblingNames(pool, normalizedTargetId, 'folder')
+      : null;
+  const existingDocNames =
+    mode === 'copy' && cleanDocIds.length > 0
+      ? await getExistingSiblingNames(pool, normalizedTargetId, 'document')
+      : null;
+
+  for (const fId of cleanFolderIds) {
+    try {
+      if (mode === 'move') {
+        const res = await moveFolder(pool, user, fId, normalizedTargetId, ip);
+        if (res.unchanged) skippedCount += 1;
+        else succeededFolders.push(res.folder);
+      } else {
+        const res = await copyFolder(pool, user, fId, normalizedTargetId, {}, ip, existingFolderNames);
+        succeededFolders.push(res.folder);
+      }
+    } catch (err) {
+      failed.push({ type: 'folder', id: fId, error: err.message || 'Eroare la transferul folderului.' });
+    }
+  }
+
+  for (let i = 0; i < cleanDocIds.length; i += 3) {
+    const batch = cleanDocIds.slice(i, i + 3);
+    await Promise.all(
+      batch.map(async (dId) => {
+        try {
+          if (mode === 'move') {
+            const res = await moveDocument(pool, user, dId, normalizedTargetId, ip);
+            if (res.unchanged) skippedCount += 1;
+            else succeededDocs.push(res.document);
+          } else {
+            const createdDoc = await copyDocument(pool, user, dId, normalizedTargetId, {}, ip, existingDocNames);
+            succeededDocs.push(createdDoc);
+          }
+        } catch (err) {
+          failed.push({ type: 'document', id: dId, error: err.message || 'Eroare la transferul documentului.' });
+        }
+      })
+    );
+  }
+
+  return {
+    mode,
+    targetFolderId: normalizedTargetId,
+    succeededCount: succeededFolders.length + succeededDocs.length,
+    failedCount: failed.length,
+    skippedCount,
+    folders: succeededFolders,
+    documents: succeededDocs,
+    failed,
+  };
+}
+
 module.exports = {
   logArchiveAccess,
+  buildCopyName,
   initDefaultFolderStructure,
   getFolders,
   getAllAccessibleFolders,
@@ -2992,6 +3969,9 @@ module.exports = {
   getFolderContents,
   createSubfolder,
   updateFolder,
+  updateFolderStatus,
+  moveFolder,
+  copyFolder,
   reorderFolders,
   deleteFolder,
   getUserUploadLimits,
@@ -3012,6 +3992,9 @@ module.exports = {
   downloadDocument,
   previewDocument,
   updateDocument,
+  moveDocument,
+  copyDocument,
+  batchTransferItems,
   getDocumentVersions,
   uploadDocumentVersion,
   deleteDocument,

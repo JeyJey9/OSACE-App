@@ -351,20 +351,80 @@ async function deleteFile(fileId, permanent = false) {
 }
 
 /**
- * Muta un fisier dintr-un folder in altul
- * @param {string} fileId - ID-ul fisierului
+ * Muta un fisier sau folder dintr-un parinte in altul.
+ * Daca oldParentId nu este furnizat sau nu corespunde parintelui real din Drive,
+ * preia parintii reali prin files.get si reincearca sigur.
+ * @param {string} fileId - ID-ul fisierului/folderului
  * @param {string} newParentId - ID-ul noului folder parinte
- * @param {string} oldParentId - ID-ul vechiului folder parinte
+ * @param {string} [oldParentId] - ID-ul vechiului folder parinte
  * @returns {Promise<Object>}
  */
 async function moveFile(fileId, newParentId, oldParentId) {
   const drive = ensureDrive();
 
-  const response = await drive.files.update({
+  const tryMove = async (removeParents) => {
+    const params = {
+      fileId,
+      addParents: newParentId,
+      fields: 'id, name, parents',
+      supportsAllDrives: true,
+    };
+    if (removeParents) {
+      params.removeParents = removeParents;
+    }
+    const response = await drive.files.update(params);
+    return response.data;
+  };
+
+  if (oldParentId && oldParentId !== newParentId) {
+    try {
+      return await tryMove(oldParentId);
+    } catch (err) {
+      // Fallback: parintii din Drive pot diferi de DB; citim parintii reali si re-executam
+      const meta = await getFileMetadata(fileId);
+      const currentParents = Array.isArray(meta?.parents) ? meta.parents : [];
+      const toRemove = currentParents.filter((p) => p && p !== newParentId);
+      if (currentParents.includes(newParentId) && toRemove.length === 0) {
+        return { id: meta.id, name: meta.name, parents: currentParents };
+      }
+      return await tryMove(toRemove.length > 0 ? toRemove.join(',') : undefined);
+    }
+  }
+
+  const meta = await getFileMetadata(fileId);
+  const currentParents = Array.isArray(meta?.parents) ? meta.parents : [];
+  const toRemove = currentParents.filter((p) => p && p !== newParentId);
+  if (currentParents.includes(newParentId) && toRemove.length === 0) {
+    return { id: meta.id, name: meta.name, parents: currentParents };
+  }
+  return await tryMove(toRemove.length > 0 ? toRemove.join(',') : undefined);
+}
+
+/**
+ * Copiaza un fisier server-side in Google Drive (fara a descarca continutul pe VPS).
+ * @param {string} fileId - ID-ul fisierului sursa din Drive
+ * @param {Object} [options]
+ * @param {string} [options.name] - Numele copiei
+ * @param {string} [options.parentFolderId] - ID-ul folderului destinatie din Drive
+ * @param {string} [options.description] - Descriere optionala
+ * @param {Object} [options.properties] - Metadata custom
+ * @returns {Promise<Object>}
+ */
+async function copyFile(fileId, { name, parentFolderId, description, properties } = {}) {
+  const drive = ensureDrive();
+  const config = getDriveConfig();
+  const targetParent = parentFolderId || config.rootFolderId;
+
+  const resource = {};
+  if (name) resource.name = name;
+  if (targetParent) resource.parents = [targetParent];
+  if (description !== undefined) resource.description = description;
+  if (properties !== undefined) resource.properties = properties;
+
+  const response = await drive.files.copy({
     fileId,
-    addParents: newParentId,
-    removeParents: oldParentId,
-    fields: 'id, name, parents',
+    resource,
+    fields: 'id, name, mimeType, size, md5Checksum, webViewLink, webContentLink, createdTime, modifiedTime, parents',
     supportsAllDrives: true,
   });
 
@@ -573,6 +633,7 @@ module.exports = {
   getFileThumbnail,
   deleteFile,
   moveFile,
+  copyFile,
   listFolder,
   renameFolder,
   renameFile,

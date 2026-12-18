@@ -5,6 +5,7 @@ const {
   ALLOWED_ARCHIVE_EXTENSIONS,
   DOCUMENT_CATEGORIES,
   ACCESS_MODES,
+  FOLDER_STATUSES,
   VALID_FOLDER_PERMISSIONS,
 } = require('./archive.constants');
 const { InvalidFileTypeError, FileSizeExceededError } = require('./archive.errors');
@@ -77,7 +78,7 @@ function validateUploadFile(file, options = {}) {
  * Valideaza crearea sau modificarea unui folder
  */
 function validateFolderInput(data, { isUpdate = false } = {}) {
-  const { name, category, accessMode } = data || {};
+  const { name, category, accessMode, status } = data || {};
 
   if (!isUpdate) {
     if (!name || typeof name !== 'string' || name.trim().length === 0) {
@@ -97,6 +98,10 @@ function validateFolderInput(data, { isUpdate = false } = {}) {
 
   if (accessMode && !ACCESS_MODES.includes(accessMode)) {
     return { valid: false, error: `Nivel de acces invalid. Valori permise: ${ACCESS_MODES.join(', ')}` };
+  }
+
+  if (status !== undefined && status !== null && status !== '' && !FOLDER_STATUSES.includes(status)) {
+    return { valid: false, error: `Status folder invalid. Valori permise: ${FOLDER_STATUSES.join(', ')}` };
   }
 
   return { valid: true };

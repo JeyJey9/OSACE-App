@@ -40,6 +40,7 @@ import DrivePreviewModal from '../components/DrivePreviewModal';
 import DriveShareModal from '../components/DriveShareModal';
 import DriveUploadModal from '../components/DriveUploadModal';
 import DrivePermissionsModal from '../components/DrivePermissionsModal';
+import DriveTransferModal from '../components/DriveTransferModal';
 
 const ListItemSeparator = () => <View style={{ height: 8 }} />;
 
@@ -48,6 +49,17 @@ const ACCESS_MODE_OPTIONS = [
   { key: 'managers_only', icon: 'shield-checkmark-outline', color: '#f59e0b' },
   { key: 'restricted', icon: 'lock-closed-outline', color: '#ef4444' },
 ];
+
+const FOLDER_STATUS_OPTIONS = [
+  { key: 'done', color: '#10b981', icon: 'checkmark-circle' },
+  { key: 'in_progress', color: '#f59e0b', icon: 'time' },
+  { key: 'unfinished', color: '#ef4444', icon: 'alert-circle' },
+  { key: 'dormant', color: '#64748b', icon: 'moon' },
+];
+
+const FOLDER_STATUS_MAP = Object.fromEntries(
+  FOLDER_STATUS_OPTIONS.map((opt) => [opt.key, opt])
+);
 
 export default function DriveScreen() {
   const { user } = useAuth();
@@ -101,12 +113,17 @@ export default function DriveScreen() {
   const [uploadVisible, setUploadVisible] = useState(false);
   const [shareState, setShareState] = useState(null); // { target, targetType }
   const [permissionsFolder, setPermissionsFolder] = useState(null);
+  const [transferState, setTransferState] = useState(null); // { mode: 'move'|'copy', folders: [], documents: [], canMove: boolean }
+  const [statusSheetFolder, setStatusSheetFolder] = useState(null);
+  const [savingStatus, setSavingStatus] = useState(false);
+  const [folderStatusFilter, setFolderStatusFilter] = useState('all');
   const [actionSheetItem, setActionSheetItem] = useState(null); // { type: 'folder'|'doc', item }
 
   // Name & settings dialog (new folder / edit folder / rename doc)
   const [nameDialog, setNameDialog] = useState(null); // { mode: 'newFolder'|'renameFolder'|'renameDoc', target, title, btnLabel }
   const [nameInput, setNameInput] = useState('');
   const [accessModeInput, setAccessModeInput] = useState('verified_members');
+  const [statusInput, setStatusInput] = useState(null);
   const [savingName, setSavingName] = useState(false);
 
   // Multi-select & bulk delete
@@ -177,9 +194,10 @@ export default function DriveScreen() {
     }, [loadFolder, currentFolderId])
   );
 
-  // Clear selection when navigating folders or changing search
+  // Clear selection and folder status filter when navigating folders or changing search
   useEffect(() => {
     exitSelectionMode();
+    setFolderStatusFilter('all');
   }, [currentFolderId, searchQuery, exitSelectionMode]);
 
   // Android Hardware Back navigates up folder hierarchy inside Drive (or exits selection mode)
@@ -402,6 +420,7 @@ export default function DriveScreen() {
   const openNewFolderDialog = () => {
     setNameInput('');
     setAccessModeInput('verified_members');
+    setStatusInput(null);
     setNameDialog({
       mode: 'newFolder',
       title: t('drive.modals.newFolderTitle'),
@@ -413,12 +432,44 @@ export default function DriveScreen() {
     if (!folder) return;
     setNameInput(folder.name || '');
     setAccessModeInput(folder.access_mode || folder.effective_access_mode || 'verified_members');
+    setStatusInput(folder.status || null);
     setNameDialog({
       mode: 'renameFolder',
       target: folder,
       title: t('drive.modals.editFolderTitle'),
       btnLabel: t('drive.modals.saveBtn'),
     });
+  };
+
+  const handleUpdateFolderStatus = async (folder, nextStatus) => {
+    if (!folder || savingStatus) return;
+    if ((folder.status || null) === (nextStatus || null)) {
+      setStatusSheetFolder(null);
+      return;
+    }
+    setSavingStatus(true);
+    try {
+      const res = await api.patch(`/api/archive/folders/${folder.id}/status`, {
+        status: nextStatus || null,
+      });
+      const updated = res?.data?.folder || { ...folder, status: nextStatus || null };
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      setFolders((prev) => prev.map((f) => (f.id === folder.id ? { ...f, status: updated.status } : f)));
+      if (currentFolder && currentFolder.id === folder.id) {
+        setCurrentFolder((prev) => (prev ? { ...prev, status: updated.status } : prev));
+      }
+      setStatusSheetFolder(null);
+      Toast.show({
+        type: 'success',
+        text1: updated.status
+          ? t('drive.folderStatuses.updatedToast', { status: t(`drive.folderStatuses.${updated.status}`) })
+          : t('drive.folderStatuses.clearedToast'),
+      });
+    } catch (err) {
+      Alert.alert(t('common.error'), err.response?.data?.error || err.message);
+    } finally {
+      setSavingStatus(false);
+    }
   };
 
   const handleConfirmNameDialog = async () => {
@@ -432,12 +483,14 @@ export default function DriveScreen() {
           name: clean,
           parentId: currentFolderId || null,
           accessMode: accessModeInput,
+          status: statusInput,
         });
         Toast.show({ type: 'success', text1: t('common.saved'), text2: t('drive.modals.folderCreated') });
       } else if (nameDialog.mode === 'renameFolder') {
         await api.put(`/api/archive/folders/${nameDialog.target.id}`, {
           name: clean,
           accessMode: accessModeInput,
+          status: statusInput,
         });
         Toast.show({ type: 'success', text1: t('common.saved'), text2: t('drive.modals.folderSaved') });
       } else if (nameDialog.mode === 'renameDoc') {
@@ -529,6 +582,41 @@ export default function DriveScreen() {
     [searchResults, user, isAdmin, effectivePerms]
   );
 
+  const canCopyItems = useMemo(
+    () =>
+      Boolean(
+        isAdmin ||
+          isManager ||
+          globalPerms.includes('CAN_UPLOAD_ARCHIVE') ||
+          globalPerms.includes('CAN_UPLOAD_LARGE_ARCHIVE') ||
+          effectivePerms?.canUpload ||
+          archiveProfile?.rootPermissions?.canUpload ||
+          folders.some((f) => f.effectivePermissions?.canUpload)
+      ),
+    [isAdmin, isManager, globalPerms, effectivePerms, archiveProfile, folders]
+  );
+
+  const canMoveFolder = useCallback(
+    (folder) => {
+      if (!folder) return false;
+      if (isAdmin) return true;
+      if (folder.is_system_folder) return false;
+      const fp = getFolderPerms(folder);
+      return Boolean(fp.canEdit || fp.canManage);
+    },
+    [isAdmin, getFolderPerms]
+  );
+
+  const canMoveDoc = useCallback(
+    (doc) => {
+      if (!doc) return false;
+      if (isAdmin) return true;
+      const dp = getDocPerms(doc);
+      return Boolean(dp.canEdit || dp.canManage);
+    },
+    [isAdmin, getDocPerms]
+  );
+
   const canDeleteFolder = useCallback(
     (folder) => Boolean(folder && getFolderPerms(folder).canDelete && !folder.is_system_folder),
     [getFolderPerms]
@@ -538,25 +626,81 @@ export default function DriveScreen() {
     [getDocPerms]
   );
 
-  const isSearching = searchResults !== null;
-  const deletableFolders = useMemo(
-    () => (isSearching ? [] : folders.filter(canDeleteFolder)),
-    [isSearching, folders, canDeleteFolder]
+  const canSelectFolder = useCallback(
+    (folder) => Boolean(folder && (canCopyItems || canMoveFolder(folder) || canDeleteFolder(folder))),
+    [canCopyItems, canMoveFolder, canDeleteFolder]
   );
-  const deletableDocs = useMemo(
-    () => activeDocs.filter(canDeleteDoc),
-    [activeDocs, canDeleteDoc]
+  const canSelectDoc = useCallback(
+    (doc) => Boolean(doc && (canCopyItems || canMoveDoc(doc) || canDeleteDoc(doc))),
+    [canCopyItems, canMoveDoc, canDeleteDoc]
   );
 
-  const totalDeletableCount = deletableFolders.length + deletableDocs.length;
+  const allowRootForTransfer = useCallback(
+    (hasFolders) => {
+      if (isAdmin) return true;
+      if (hasFolders) return Boolean(archiveProfile?.rootPermissions?.canManage);
+      return Boolean(archiveProfile?.rootPermissions?.canUpload);
+    },
+    [isAdmin, archiveProfile]
+  );
+
+  const isSearching = searchResults !== null;
+  const selectableFolders = useMemo(
+    () => (isSearching ? [] : folders.filter(canSelectFolder)),
+    [isSearching, folders, canSelectFolder]
+  );
+  const selectableDocs = useMemo(
+    () => activeDocs.filter(canSelectDoc),
+    [activeDocs, canSelectDoc]
+  );
+
+  const totalSelectableCount = selectableFolders.length + selectableDocs.length;
   const selectedFoldersCount = selectedFolderIds.size;
   const selectedDocsCount = selectedDocIds.size;
   const totalSelectedCount = selectedFoldersCount + selectedDocsCount;
-  const allDeletableSelected =
-    totalDeletableCount > 0 && totalSelectedCount === totalDeletableCount;
+  const allSelectableSelected =
+    totalSelectableCount > 0 && totalSelectedCount === totalSelectableCount;
+
+  const selectedFolderObjects = useMemo(
+    () => folders.filter((f) => selectedFolderIds.has(f.id)),
+    [folders, selectedFolderIds]
+  );
+  const selectedDocObjects = useMemo(
+    () => activeDocs.filter((d) => selectedDocIds.has(d.id)),
+    [activeDocs, selectedDocIds]
+  );
+
+  const canMoveSelected = useMemo(() => {
+    if (totalSelectedCount === 0) return false;
+    return (
+      selectedFolderObjects.every(canMoveFolder) &&
+      selectedDocObjects.every(canMoveDoc)
+    );
+  }, [totalSelectedCount, selectedFolderObjects, selectedDocObjects, canMoveFolder, canMoveDoc]);
+
+  const canDeleteSelected = useMemo(() => {
+    if (totalSelectedCount === 0) return false;
+    return (
+      selectedFolderObjects.some(canDeleteFolder) ||
+      selectedDocObjects.some(canDeleteDoc)
+    );
+  }, [totalSelectedCount, selectedFolderObjects, selectedDocObjects, canDeleteFolder, canDeleteDoc]);
+
+  const openTransferModal = useCallback(
+    ({ mode = 'move', folders: folderItems = [], documents: docItems = [], canMove = true }) => {
+      if (folderItems.length === 0 && docItems.length === 0) return;
+      setTransferState({
+        mode: mode === 'copy' || !canMove ? 'copy' : 'move',
+        folders: folderItems,
+        documents: docItems,
+        canMove: Boolean(canMove),
+      });
+    },
+    []
+  );
 
   const toggleFolderSelection = (folder) => {
-    if (!canDeleteFolder(folder)) {
+    if (!canSelectFolder(folder)) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
       Toast.show({ type: 'info', text1: t('drive.selection.cannotSelectHint') });
       return;
@@ -571,7 +715,7 @@ export default function DriveScreen() {
   };
 
   const toggleDocSelection = (doc) => {
-    if (!canDeleteDoc(doc)) {
+    if (!canSelectDoc(doc)) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
       Toast.show({ type: 'info', text1: t('drive.selection.cannotSelectHint') });
       return;
@@ -586,7 +730,7 @@ export default function DriveScreen() {
   };
 
   const enterSelectionWithFolder = (folder) => {
-    if (!canDeleteFolder(folder)) return;
+    if (!canSelectFolder(folder)) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     setSelectionMode(true);
     setSelectedFolderIds(new Set([folder.id]));
@@ -594,7 +738,7 @@ export default function DriveScreen() {
   };
 
   const enterSelectionWithDoc = (doc) => {
-    if (!canDeleteDoc(doc)) return;
+    if (!canSelectDoc(doc)) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     setSelectionMode(true);
     setSelectedFolderIds(new Set());
@@ -603,28 +747,32 @@ export default function DriveScreen() {
 
   const handleToggleSelectAll = () => {
     Haptics.selectionAsync().catch(() => {});
-    if (allDeletableSelected) {
+    if (allSelectableSelected) {
       setSelectedFolderIds(new Set());
       setSelectedDocIds(new Set());
     } else {
-      setSelectedFolderIds(new Set(deletableFolders.map((f) => f.id)));
-      setSelectedDocIds(new Set(deletableDocs.map((d) => d.id)));
+      setSelectedFolderIds(new Set(selectableFolders.map((f) => f.id)));
+      setSelectedDocIds(new Set(selectableDocs.map((d) => d.id)));
     }
   };
 
   const handleBulkDelete = () => {
-    if (totalSelectedCount === 0 || bulkDeleting) return;
+    const deletableSelectedDocIds = selectedDocObjects.filter(canDeleteDoc).map((d) => d.id);
+    const deletableSelectedFolderIds = selectedFolderObjects.filter(canDeleteFolder).map((f) => f.id);
+    const delFoldersCount = deletableSelectedFolderIds.length;
+    const delDocsCount = deletableSelectedDocIds.length;
+    if (delFoldersCount + delDocsCount === 0 || bulkDeleting) return;
 
     let bodyText;
-    if (selectedFoldersCount > 0 && selectedDocsCount > 0) {
+    if (delFoldersCount > 0 && delDocsCount > 0) {
       bodyText = t('drive.selection.confirmMixedBody', {
-        folders: selectedFoldersCount,
-        docs: selectedDocsCount,
+        folders: delFoldersCount,
+        docs: delDocsCount,
       });
-    } else if (selectedFoldersCount > 0) {
-      bodyText = t('drive.selection.confirmFoldersBody', { count: selectedFoldersCount });
+    } else if (delFoldersCount > 0) {
+      bodyText = t('drive.selection.confirmFoldersBody', { count: delFoldersCount });
     } else {
-      bodyText = t('drive.selection.confirmDocsBody', { count: selectedDocsCount });
+      bodyText = t('drive.selection.confirmDocsBody', { count: delDocsCount });
     }
 
     Alert.alert(t('drive.selection.confirmTitle'), bodyText, [
@@ -633,8 +781,8 @@ export default function DriveScreen() {
         text: t('drive.actions.delete'),
         style: 'destructive',
         onPress: async () => {
-          const docIds = Array.from(selectedDocIds);
-          const folderIds = Array.from(selectedFolderIds);
+          const docIds = deletableSelectedDocIds;
+          const folderIds = deletableSelectedFolderIds;
           const total = docIds.length + folderIds.length;
 
           setBulkDeleting(true);
@@ -726,6 +874,15 @@ export default function DriveScreen() {
   }
 
   const canManageCurrentFolder = Boolean(currentFolder && (effectivePerms?.canManage || isAdmin));
+  const canChangeCurrentFolderStatus = Boolean(
+    currentFolder && (isAdmin || effectivePerms?.canEdit || effectivePerms?.canManage)
+  );
+  const currentFolderStatusOpt = currentFolder?.status ? FOLDER_STATUS_MAP[currentFolder.status] : null;
+  const hasAnyFolderStatus = folders.some((f) => Boolean(f.status && FOLDER_STATUS_MAP[f.status]));
+  const displayedFolders =
+    folderStatusFilter === 'all'
+      ? folders
+      : folders.filter((f) => f.status === folderStatusFilter);
 
   let selectionSummaryText = t('drive.selection.count', { count: totalSelectedCount });
   if (selectedFoldersCount > 0 && selectedDocsCount > 0) {
@@ -778,15 +935,15 @@ export default function DriveScreen() {
               layout.isCompactScreen && styles.selectionToggleAllBtnCompact,
             ]}
             onPress={handleToggleSelectAll}
-            disabled={bulkDeleting || totalDeletableCount === 0}
+            disabled={bulkDeleting || totalSelectableCount === 0}
           >
             <Ionicons
-              name={allDeletableSelected ? 'square-outline' : 'checkmark-done-outline'}
+              name={allSelectableSelected ? 'square-outline' : 'checkmark-done-outline'}
               size={16}
               color={colors.primary}
             />
             <Text style={styles.selectionToggleAllText} numberOfLines={1}>
-              {allDeletableSelected ? t('drive.selection.deselectAll') : t('drive.selection.selectAll')}
+              {allSelectableSelected ? t('drive.selection.deselectAll') : t('drive.selection.selectAll')}
             </Text>
           </TouchableOpacity>
         </View>
@@ -875,10 +1032,10 @@ export default function DriveScreen() {
         </View>
       )}
 
-      {/* Action Buttons (Upload / New Folder / Folder Settings & Permissions / Select) */}
+      {/* Action Buttons (Upload / New Folder / Folder Status / Settings & Permissions / Select) */}
       {!selectionMode &&
-        ((!isSearching && (canUploadHere || canCreateFolderHere || canManageCurrentFolder)) ||
-          totalDeletableCount > 0) && (
+        ((!isSearching && (canUploadHere || canCreateFolderHere || canManageCurrentFolder || canChangeCurrentFolderStatus)) ||
+          totalSelectableCount > 0) && (
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -903,7 +1060,39 @@ export default function DriveScreen() {
                 <Text style={styles.secondaryActionText}>{t('drive.actions.newFolder')}</Text>
               </TouchableOpacity>
             )}
-            {totalDeletableCount > 0 && (
+            {!isSearching && canChangeCurrentFolderStatus && (
+              <TouchableOpacity
+                style={[
+                  styles.secondaryActionBtn,
+                  currentFolderStatusOpt && {
+                    borderColor: currentFolderStatusOpt.color + '80',
+                    backgroundColor: currentFolderStatusOpt.color + '18',
+                  },
+                ]}
+                onPress={() => {
+                  Haptics.selectionAsync().catch(() => {});
+                  setStatusSheetFolder(currentFolder);
+                }}
+              >
+                <View
+                  style={[
+                    styles.statusDotSmall,
+                    { backgroundColor: currentFolderStatusOpt ? currentFolderStatusOpt.color : colors.textSecondary },
+                  ]}
+                />
+                <Text
+                  style={[
+                    styles.secondaryActionText,
+                    currentFolderStatusOpt && { color: currentFolderStatusOpt.color },
+                  ]}
+                >
+                  {currentFolderStatusOpt
+                    ? t(`drive.folderStatuses.${currentFolderStatusOpt.key}`)
+                    : t('drive.actions.folderStatus')}
+                </Text>
+              </TouchableOpacity>
+            )}
+            {totalSelectableCount > 0 && (
               <TouchableOpacity
                 style={styles.secondaryActionBtn}
                 onPress={() => {
@@ -979,11 +1168,63 @@ export default function DriveScreen() {
             {!isSearching && folders.length > 0 && (
               <View style={styles.section}>
                 <Text style={styles.sectionTitle}>
-                  {t('drive.foldersSection', { count: folders.length })}
+                  {t('drive.foldersSection', { count: displayedFolders.length })}
                 </Text>
 
+                {hasAnyFolderStatus && (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.statusFilterRow}
+                    style={{ marginBottom: 10, flexGrow: 0 }}
+                  >
+                    <TouchableOpacity
+                      style={[
+                        styles.statusFilterChip,
+                        folderStatusFilter === 'all' && styles.statusFilterChipActive,
+                      ]}
+                      onPress={() => setFolderStatusFilter('all')}
+                    >
+                      <Text
+                        style={[
+                          styles.statusFilterChipText,
+                          folderStatusFilter === 'all' && { color: colors.primary },
+                        ]}
+                      >
+                        {t('drive.folderStatuses.all')}
+                      </Text>
+                    </TouchableOpacity>
+                    {FOLDER_STATUS_OPTIONS.map((opt) => {
+                      const active = folderStatusFilter === opt.key;
+                      return (
+                        <TouchableOpacity
+                          key={opt.key}
+                          style={[
+                            styles.statusFilterChip,
+                            active && {
+                              borderColor: opt.color,
+                              backgroundColor: opt.color + '1c',
+                            },
+                          ]}
+                          onPress={() => setFolderStatusFilter(active ? 'all' : opt.key)}
+                        >
+                          <View style={[styles.statusDotSmall, { backgroundColor: opt.color }]} />
+                          <Text
+                            style={[
+                              styles.statusFilterChipText,
+                              active && { color: opt.color },
+                            ]}
+                          >
+                            {t(`drive.folderStatuses.${opt.key}`)}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
+                )}
+
                 <View style={viewMode === 'grid' ? [styles.gridWrap, { gap: layout.gridGap }] : styles.listWrap}>
-                  {folders.map((folder) => {
+                  {displayedFolders.map((folder) => {
                     const modeKey = folder.effective_access_mode || folder.access_mode || 'verified_members';
                     const modeColor =
                       modeKey === 'restricted'
@@ -991,9 +1232,12 @@ export default function DriveScreen() {
                         : modeKey === 'managers_only'
                           ? '#f59e0b'
                           : '#2563eb';
+                    const fStatusOpt = folder.status ? FOLDER_STATUS_MAP[folder.status] : null;
                     const fPerms = getFolderPerms(folder);
-                    const hasMenu = Boolean(fPerms.canEdit || fPerms.canDelete || fPerms.canManage);
-                    const selectable = canDeleteFolder(folder);
+                    const hasMenu = Boolean(
+                      canCopyItems || canMoveFolder(folder) || fPerms.canEdit || fPerms.canDelete || fPerms.canManage
+                    );
+                    const selectable = canSelectFolder(folder);
                     const isSelected = selectedFolderIds.has(folder.id);
 
                     if (viewMode === 'grid') {
@@ -1003,6 +1247,7 @@ export default function DriveScreen() {
                           style={[
                             styles.gridFolderCard,
                             { width: layout.gridCardWidth },
+                            fStatusOpt && { borderLeftWidth: 3.5, borderLeftColor: fStatusOpt.color },
                             selectionMode && isSelected && styles.itemSelectedCard,
                             selectionMode && !selectable && styles.itemDisabledCard,
                           ]}
@@ -1052,6 +1297,25 @@ export default function DriveScreen() {
                           <Text style={styles.gridFolderName} numberOfLines={2}>
                             {folder.name}
                           </Text>
+                          {fStatusOpt && (
+                            <View
+                              style={[
+                                styles.statusBadgePill,
+                                {
+                                  backgroundColor: fStatusOpt.color + '1c',
+                                  borderColor: fStatusOpt.color + '55',
+                                },
+                              ]}
+                            >
+                              <View style={[styles.statusDotSmall, { backgroundColor: fStatusOpt.color }]} />
+                              <Text
+                                style={[styles.statusBadgeText, { color: fStatusOpt.color }]}
+                                numberOfLines={1}
+                              >
+                                {t(`drive.folderStatuses.${fStatusOpt.key}`)}
+                              </Text>
+                            </View>
+                          )}
                           <Text style={styles.gridFolderMeta} numberOfLines={1}>
                             {t('drive.folderMetaCount', {
                               folders: folder.subfolders_count || 0,
@@ -1067,6 +1331,7 @@ export default function DriveScreen() {
                         key={folder.id}
                         style={[
                           styles.listRow,
+                          fStatusOpt && { borderLeftWidth: 3.5, borderLeftColor: fStatusOpt.color },
                           selectionMode && isSelected && styles.itemSelectedCard,
                           selectionMode && !selectable && styles.itemDisabledCard,
                         ]}
@@ -1103,9 +1368,30 @@ export default function DriveScreen() {
                           <Ionicons name="folder" size={22} color={modeColor} />
                         </View>
                         <View style={{ flex: 1, minWidth: 0 }}>
-                          <Text style={styles.rowTitle} numberOfLines={1}>
-                            {folder.name}
-                          </Text>
+                          <View style={styles.rowTitleStatusWrap}>
+                            <Text style={[styles.rowTitle, { flexShrink: 1 }]} numberOfLines={1}>
+                              {folder.name}
+                            </Text>
+                            {fStatusOpt && (
+                              <View
+                                style={[
+                                  styles.statusBadgePill,
+                                  {
+                                    backgroundColor: fStatusOpt.color + '1c',
+                                    borderColor: fStatusOpt.color + '55',
+                                  },
+                                ]}
+                              >
+                                <View style={[styles.statusDotSmall, { backgroundColor: fStatusOpt.color }]} />
+                                <Text
+                                  style={[styles.statusBadgeText, { color: fStatusOpt.color }]}
+                                  numberOfLines={1}
+                                >
+                                  {t(`drive.folderStatuses.${fStatusOpt.key}`)}
+                                </Text>
+                              </View>
+                            )}
+                          </View>
                           <Text style={styles.rowSub} numberOfLines={1}>
                             {t('drive.folderMetaCount', {
                               folders: folder.subfolders_count || 0,
@@ -1145,7 +1431,7 @@ export default function DriveScreen() {
           const dateStr = doc.created_at
             ? format(new Date(String(doc.created_at).replace(' ', 'T')), 'dd MMM yyyy', { locale: dateLocale })
             : '';
-          const selectable = canDeleteDoc(doc);
+          const selectable = canSelectDoc(doc);
           const isSelected = selectedDocIds.has(doc.id);
 
           if (viewMode === 'grid') {
@@ -1303,36 +1589,84 @@ export default function DriveScreen() {
             },
           ]}
         >
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={styles.selectionSummaryText} numberOfLines={1} ellipsizeMode="tail">
-              {selectionSummaryText}
-            </Text>
-          </View>
-          <TouchableOpacity
-            style={[
-              styles.bulkDeleteBtn,
-              layout.isCompactScreen && styles.bulkDeleteBtnCompact,
-              (totalSelectedCount === 0 || bulkDeleting) && { opacity: 0.45 },
-            ]}
-            disabled={totalSelectedCount === 0 || bulkDeleting}
-            onPress={handleBulkDelete}
-          >
-            {bulkDeleting ? (
-              <>
-                <ActivityIndicator size="small" color="#fff" />
-                <Text style={styles.bulkDeleteBtnText} numberOfLines={1}>
-                  {t('drive.selection.deletingProgress', bulkProgress)}
+          <Text style={styles.selectionSummaryText} numberOfLines={1} ellipsizeMode="tail">
+            {selectionSummaryText}
+          </Text>
+          <View style={styles.selectionActionRow}>
+            {canCopyItems && (
+              <TouchableOpacity
+                style={[
+                  styles.bulkTransferBtn,
+                  (totalSelectedCount === 0 || bulkDeleting) && { opacity: 0.45 },
+                ]}
+                disabled={totalSelectedCount === 0 || bulkDeleting}
+                onPress={() =>
+                  openTransferModal({
+                    mode: 'copy',
+                    folders: selectedFolderObjects,
+                    documents: selectedDocObjects,
+                    canMove: canMoveSelected,
+                  })
+                }
+              >
+                <Ionicons name="copy-outline" size={16} color={colors.primary} />
+                <Text style={styles.bulkTransferBtnText} numberOfLines={1}>
+                  {t('drive.actions.copy')}
                 </Text>
-              </>
-            ) : (
-              <>
-                <Ionicons name="trash-outline" size={17} color="#fff" />
-                <Text style={styles.bulkDeleteBtnText} numberOfLines={1}>
-                  {t('drive.selection.deleteBtn', { count: totalSelectedCount })}
-                </Text>
-              </>
+              </TouchableOpacity>
             )}
-          </TouchableOpacity>
+
+            {canMoveSelected && (
+              <TouchableOpacity
+                style={[
+                  styles.bulkTransferBtn,
+                  (totalSelectedCount === 0 || bulkDeleting) && { opacity: 0.45 },
+                ]}
+                disabled={totalSelectedCount === 0 || bulkDeleting}
+                onPress={() =>
+                  openTransferModal({
+                    mode: 'move',
+                    folders: selectedFolderObjects,
+                    documents: selectedDocObjects,
+                    canMove: true,
+                  })
+                }
+              >
+                <Ionicons name="return-up-forward-outline" size={16} color={colors.primary} />
+                <Text style={styles.bulkTransferBtnText} numberOfLines={1}>
+                  {t('drive.actions.move')}
+                </Text>
+              </TouchableOpacity>
+            )}
+
+            {canDeleteSelected && (
+              <TouchableOpacity
+                style={[
+                  styles.bulkDeleteBtn,
+                  layout.isCompactScreen && styles.bulkDeleteBtnCompact,
+                  (totalSelectedCount === 0 || bulkDeleting) && { opacity: 0.45 },
+                ]}
+                disabled={totalSelectedCount === 0 || bulkDeleting}
+                onPress={handleBulkDelete}
+              >
+                {bulkDeleting ? (
+                  <>
+                    <ActivityIndicator size="small" color="#fff" />
+                    <Text style={styles.bulkDeleteBtnText} numberOfLines={1}>
+                      {t('drive.selection.deletingProgress', bulkProgress)}
+                    </Text>
+                  </>
+                ) : (
+                  <>
+                    <Ionicons name="trash-outline" size={16} color="#fff" />
+                    <Text style={styles.bulkDeleteBtnText} numberOfLines={1}>
+                      {t('drive.actions.delete')}
+                    </Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            )}
+          </View>
         </View>
       )}
 
@@ -1376,6 +1710,22 @@ export default function DriveScreen() {
         onUpdated={() => loadFolder(currentFolderId, true)}
       />
 
+      {/* Move / Copy Transfer Modal */}
+      <DriveTransferModal
+        visible={!!transferState}
+        mode={transferState?.mode || 'move'}
+        folders={transferState?.folders || []}
+        documents={transferState?.documents || []}
+        currentFolderId={currentFolderId}
+        canMove={Boolean(transferState?.canMove)}
+        allowRoot={allowRootForTransfer((transferState?.folders?.length || 0) > 0)}
+        onClose={() => setTransferState(null)}
+        onTransferred={() => {
+          exitSelectionMode();
+          loadFolder(currentFolderId, true);
+        }}
+      />
+
       {/* Action Sheet Modal for Folder / Document */}
       <Modal
         visible={!!actionSheetItem}
@@ -1408,6 +1758,63 @@ export default function DriveScreen() {
                     <Ionicons name="folder-open-outline" size={20} color={colors.primary} />
                     <Text style={styles.sheetRowText}>{t('drive.actions.open')}</Text>
                   </TouchableOpacity>
+
+                  {(fp.canEdit || fp.canManage || isAdmin) && (
+                    <TouchableOpacity
+                      style={styles.sheetRow}
+                      onPress={() => openAfterSheetDismiss(() => setStatusSheetFolder(folder))}
+                    >
+                      <Ionicons
+                        name="flag-outline"
+                        size={20}
+                        color={folder.status && FOLDER_STATUS_MAP[folder.status] ? FOLDER_STATUS_MAP[folder.status].color : colors.textPrimary}
+                      />
+                      <Text style={styles.sheetRowText}>
+                        {t('drive.actions.folderStatus')}
+                        {folder.status && FOLDER_STATUS_MAP[folder.status]
+                          ? ` • ${t(`drive.folderStatuses.${folder.status}`)}`
+                          : ''}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+
+                  {canCopyItems && (
+                    <TouchableOpacity
+                      style={styles.sheetRow}
+                      onPress={() =>
+                        openAfterSheetDismiss(() =>
+                          openTransferModal({
+                            mode: 'copy',
+                            folders: [folder],
+                            documents: [],
+                            canMove: canMoveFolder(folder),
+                          })
+                        )
+                      }
+                    >
+                      <Ionicons name="copy-outline" size={20} color={colors.textPrimary} />
+                      <Text style={styles.sheetRowText}>{t('drive.actions.copy')}</Text>
+                    </TouchableOpacity>
+                  )}
+
+                  {canMoveFolder(folder) && (
+                    <TouchableOpacity
+                      style={styles.sheetRow}
+                      onPress={() =>
+                        openAfterSheetDismiss(() =>
+                          openTransferModal({
+                            mode: 'move',
+                            folders: [folder],
+                            documents: [],
+                            canMove: true,
+                          })
+                        )
+                      }
+                    >
+                      <Ionicons name="return-up-forward-outline" size={20} color={colors.textPrimary} />
+                      <Text style={styles.sheetRowText}>{t('drive.actions.move')}</Text>
+                    </TouchableOpacity>
+                  )}
 
                   {(fp.canEdit || fp.canManage) && (
                     <TouchableOpacity
@@ -1480,6 +1887,63 @@ export default function DriveScreen() {
                     <Text style={styles.sheetRowText}>{t('drive.actions.download')}</Text>
                   </TouchableOpacity>
 
+                  {(fp.canEdit || fp.canManage || isAdmin) && (
+                    <TouchableOpacity
+                      style={styles.sheetRow}
+                      onPress={() => openAfterSheetDismiss(() => setStatusSheetFolder(folder))}
+                    >
+                      <Ionicons
+                        name="flag-outline"
+                        size={20}
+                        color={folder.status && FOLDER_STATUS_MAP[folder.status] ? FOLDER_STATUS_MAP[folder.status].color : colors.textPrimary}
+                      />
+                      <Text style={styles.sheetRowText}>
+                        {t('drive.actions.folderStatus')}
+                        {folder.status && FOLDER_STATUS_MAP[folder.status]
+                          ? ` • ${t(`drive.folderStatuses.${folder.status}`)}`
+                          : ''}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+
+                  {canCopyItems && (
+                    <TouchableOpacity
+                      style={styles.sheetRow}
+                      onPress={() =>
+                        openAfterSheetDismiss(() =>
+                          openTransferModal({
+                            mode: 'copy',
+                            folders: [],
+                            documents: [doc],
+                            canMove: canMoveDoc(doc),
+                          })
+                        )
+                      }
+                    >
+                      <Ionicons name="copy-outline" size={20} color={colors.textPrimary} />
+                      <Text style={styles.sheetRowText}>{t('drive.actions.copy')}</Text>
+                    </TouchableOpacity>
+                  )}
+
+                  {canMoveDoc(doc) && (
+                    <TouchableOpacity
+                      style={styles.sheetRow}
+                      onPress={() =>
+                        openAfterSheetDismiss(() =>
+                          openTransferModal({
+                            mode: 'move',
+                            folders: [],
+                            documents: [doc],
+                            canMove: true,
+                          })
+                        )
+                      }
+                    >
+                      <Ionicons name="return-up-forward-outline" size={20} color={colors.textPrimary} />
+                      <Text style={styles.sheetRowText}>{t('drive.actions.move')}</Text>
+                    </TouchableOpacity>
+                  )}
+
                   {(dp.canEdit || dp.canManage) && (
                     <TouchableOpacity
                       style={styles.sheetRow}
@@ -1530,6 +1994,70 @@ export default function DriveScreen() {
         </TouchableOpacity>
       </Modal>
 
+      {/* Quick Folder Status Picker Modal */}
+      <Modal
+        visible={!!statusSheetFolder}
+        transparent
+        animationType="fade"
+        onRequestClose={() => !savingStatus && setStatusSheetFolder(null)}
+      >
+        <TouchableOpacity
+          style={styles.sheetOverlay}
+          activeOpacity={1}
+          onPress={() => !savingStatus && setStatusSheetFolder(null)}
+        >
+          <View style={[styles.sheetCard, { paddingBottom: Math.max(insets.bottom + 14, 28) }]}>
+            <Text style={styles.sheetTitle} numberOfLines={1}>
+              {t('drive.folderStatuses.label')} • {statusSheetFolder?.name}
+            </Text>
+
+            {FOLDER_STATUS_OPTIONS.map((opt) => {
+              const active = statusSheetFolder?.status === opt.key;
+              return (
+                <TouchableOpacity
+                  key={opt.key}
+                  style={[
+                    styles.statusSheetRow,
+                    active && {
+                      backgroundColor: opt.color + '1c',
+                      borderColor: opt.color + '66',
+                    },
+                  ]}
+                  disabled={savingStatus}
+                  onPress={() => handleUpdateFolderStatus(statusSheetFolder, opt.key)}
+                >
+                  <View style={[styles.statusDotLarge, { backgroundColor: opt.color }]} />
+                  <Text style={[styles.statusSheetRowText, { color: opt.color }]}>
+                    {t(`drive.folderStatuses.${opt.key}`)}
+                  </Text>
+                  {active && <Ionicons name="checkmark-circle" size={20} color={opt.color} />}
+                </TouchableOpacity>
+              );
+            })}
+
+            <TouchableOpacity
+              style={[
+                styles.statusSheetRow,
+                !statusSheetFolder?.status && {
+                  backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#f1f5f9',
+                  borderColor: colors.border || '#cbd5e1',
+                },
+              ]}
+              disabled={savingStatus}
+              onPress={() => handleUpdateFolderStatus(statusSheetFolder, null)}
+            >
+              <View style={[styles.statusDotLarge, styles.statusDotEmpty]} />
+              <Text style={[styles.statusSheetRowText, { color: colors.textSecondary }]}>
+                {t('drive.folderStatuses.none')}
+              </Text>
+              {!statusSheetFolder?.status && (
+                <Ionicons name="checkmark-circle" size={20} color={colors.textSecondary} />
+              )}
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
       {/* New Folder / Folder Settings / Rename Modal */}
       <Modal
         visible={!!nameDialog}
@@ -1553,7 +2081,59 @@ export default function DriveScreen() {
 
               {(nameDialog?.mode === 'newFolder' || nameDialog?.mode === 'renameFolder') && (
                 <View style={styles.accessSection}>
-                  <Text style={styles.dialogLabel}>{t('drive.modals.accessModeLabel')}</Text>
+                  <Text style={styles.dialogLabel}>{t('drive.folderStatuses.label')}</Text>
+                  <View style={styles.dialogStatusPills}>
+                    <TouchableOpacity
+                      style={[
+                        styles.dialogStatusPill,
+                        statusInput === null && styles.dialogStatusPillActive,
+                      ]}
+                      onPress={() => {
+                        Haptics.selectionAsync().catch(() => {});
+                        setStatusInput(null);
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.dialogStatusPillText,
+                          statusInput === null && { color: colors.primary },
+                        ]}
+                      >
+                        {t('drive.folderStatuses.none')}
+                      </Text>
+                    </TouchableOpacity>
+                    {FOLDER_STATUS_OPTIONS.map((opt) => {
+                      const active = statusInput === opt.key;
+                      return (
+                        <TouchableOpacity
+                          key={opt.key}
+                          style={[
+                            styles.dialogStatusPill,
+                            active && {
+                              borderColor: opt.color,
+                              backgroundColor: opt.color + '20',
+                            },
+                          ]}
+                          onPress={() => {
+                            Haptics.selectionAsync().catch(() => {});
+                            setStatusInput(opt.key);
+                          }}
+                        >
+                          <View style={[styles.statusDotSmall, { backgroundColor: opt.color }]} />
+                          <Text
+                            style={[
+                              styles.dialogStatusPillText,
+                              active && { color: opt.color },
+                            ]}
+                          >
+                            {t(`drive.folderStatuses.${opt.key}`)}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+
+                  <Text style={[styles.dialogLabel, { marginTop: 10 }]}>{t('drive.modals.accessModeLabel')}</Text>
                   <View style={styles.accessList}>
                     {ACCESS_MODE_OPTIONS.map((opt) => {
                       const selected = accessModeInput === opt.key;
@@ -2044,10 +2624,9 @@ const createStyles = (colors, isDark) =>
       backgroundColor: 'rgba(15,23,42,0.45)',
     },
     selectionBottomBar: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 12,
-      paddingTop: 12,
+      flexDirection: 'column',
+      gap: 9,
+      paddingTop: 10,
       backgroundColor: colors.card,
       borderTopWidth: 1,
       borderTopColor: isDark ? 'rgba(255,255,255,0.09)' : '#e2e8f0',
@@ -2058,27 +2637,153 @@ const createStyles = (colors, isDark) =>
       elevation: 10,
     },
     selectionSummaryText: {
-      fontSize: 13.5,
+      fontSize: 12.5,
       fontWeight: '700',
-      color: colors.textPrimary,
+      color: colors.textSecondary,
     },
-    bulkDeleteBtn: {
+    selectionActionRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    bulkTransferBtn: {
+      flex: 1,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
-      gap: 7,
-      backgroundColor: '#ef4444',
-      paddingHorizontal: 16,
-      paddingVertical: 11,
-      borderRadius: 12,
+      gap: 6,
+      backgroundColor: isDark ? 'rgba(37,99,235,0.18)' : '#dbeafe',
+      paddingHorizontal: 10,
+      paddingVertical: 10,
+      borderRadius: 11,
     },
-    bulkDeleteBtnCompact: {
+    bulkTransferBtnText: {
+      color: colors.primary,
+      fontSize: 13,
+      fontWeight: '800',
+    },
+    bulkDeleteBtn: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      backgroundColor: '#ef4444',
       paddingHorizontal: 12,
       paddingVertical: 10,
+      borderRadius: 11,
+    },
+    bulkDeleteBtnCompact: {
+      paddingHorizontal: 9,
+      paddingVertical: 9,
     },
     bulkDeleteBtnText: {
       color: '#fff',
-      fontSize: 13.5,
+      fontSize: 13,
       fontWeight: '800',
+    },
+    statusDotSmall: {
+      width: 7,
+      height: 7,
+      borderRadius: 3.5,
+    },
+    statusDotLarge: {
+      width: 11,
+      height: 11,
+      borderRadius: 5.5,
+    },
+    statusDotEmpty: {
+      backgroundColor: 'transparent',
+      borderWidth: 1.5,
+      borderColor: colors.textSecondary,
+    },
+    statusFilterRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 7,
+      paddingVertical: 2,
+    },
+    statusFilterChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 11,
+      paddingVertical: 6,
+      borderRadius: 999,
+      backgroundColor: colors.card,
+      borderWidth: 1,
+      borderColor: isDark ? 'rgba(255,255,255,0.09)' : '#e2e8f0',
+    },
+    statusFilterChipActive: {
+      borderColor: colors.primary,
+      backgroundColor: isDark ? 'rgba(37,99,235,0.18)' : '#dbeafe',
+    },
+    statusFilterChipText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.textSecondary,
+    },
+    rowTitleStatusWrap: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 7,
+    },
+    statusBadgePill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      alignSelf: 'flex-start',
+      gap: 5,
+      paddingHorizontal: 7,
+      paddingVertical: 2,
+      borderRadius: 999,
+      borderWidth: 1,
+      marginTop: 2,
+      marginBottom: 2,
+    },
+    statusBadgeText: {
+      fontSize: 10.5,
+      fontWeight: '800',
+    },
+    dialogStatusPills: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 6,
+      marginTop: 4,
+    },
+    dialogStatusPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: isDark ? 'rgba(255,255,255,0.1)' : '#cbd5e1',
+      backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : '#f8fafc',
+    },
+    dialogStatusPillActive: {
+      borderColor: colors.primary,
+      backgroundColor: isDark ? 'rgba(37,99,235,0.18)' : '#dbeafe',
+    },
+    dialogStatusPillText: {
+      fontSize: 12,
+      fontWeight: '700',
+      color: colors.textSecondary,
+    },
+    statusSheetRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 11,
+      paddingVertical: 12,
+      paddingHorizontal: 14,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: isDark ? 'rgba(255,255,255,0.08)' : '#e2e8f0',
+      marginBottom: 8,
+    },
+    statusSheetRowText: {
+      flex: 1,
+      fontSize: 14.5,
+      fontWeight: '700',
     },
   });

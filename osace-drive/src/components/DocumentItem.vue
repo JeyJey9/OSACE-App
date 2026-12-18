@@ -71,7 +71,20 @@
             <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
           </svg>
         </button>
-        <button v-if="canEdit" class="btn btn-ghost btn-sm btn-icon-only" title="Editează / Mută" @click="$emit('edit', doc)">
+        <button v-if="canCopy" class="btn btn-ghost btn-sm btn-icon-only" title="Copiază în folder" @click="$emit('copy', doc)">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+          </svg>
+        </button>
+        <button v-if="canMove" class="btn btn-ghost btn-sm btn-icon-only" title="Mută în folder" @click="$emit('move', doc)">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+            <path d="M12 11l3 3-3 3"></path>
+            <path d="M9 14h6"></path>
+          </svg>
+        </button>
+        <button v-if="canEdit" class="btn btn-ghost btn-sm btn-icon-only" title="Editează Document" @click="$emit('edit', doc)">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
             <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
@@ -174,9 +187,34 @@
         </button>
 
         <button
+          v-if="canCopy"
+          class="btn btn-ghost btn-sm btn-icon-only"
+          title="Copiază în folder"
+          @click.stop="$emit('copy', doc)"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+          </svg>
+        </button>
+
+        <button
+          v-if="canMove"
+          class="btn btn-ghost btn-sm btn-icon-only"
+          title="Mută în folder"
+          @click.stop="$emit('move', doc)"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+            <path d="M12 11l3 3-3 3"></path>
+            <path d="M9 14h6"></path>
+          </svg>
+        </button>
+
+        <button
           v-if="canEdit"
           class="btn btn-ghost btn-sm btn-icon-only"
-          title="Editează / Mută Document"
+          title="Editează Document"
           @click.stop="$emit('edit', doc)"
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -241,6 +279,8 @@ const props = defineProps({
   doc: { type: Object, required: true },
   canDelete: { type: Boolean, default: false },
   canEdit: { type: Boolean, default: false },
+  canMove: { type: Boolean, default: false },
+  canCopy: { type: Boolean, default: false },
   canShare: { type: Boolean, default: false },
   viewMode: { type: String, default: 'list' },
   selectable: { type: Boolean, default: false },
@@ -249,7 +289,7 @@ const props = defineProps({
   draggableDoc: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(['inspect', 'preview', 'share', 'delete', 'edit', 'toggle-select', 'doc-drag-start', 'doc-drag-end']);
+const emit = defineEmits(['inspect', 'preview', 'share', 'delete', 'edit', 'move', 'copy', 'toggle-select', 'doc-drag-start', 'doc-drag-end']);
 
 const { isAdmin } = useAuth();
 const isDownloading = ref(false);

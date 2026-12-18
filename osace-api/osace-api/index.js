@@ -489,6 +489,15 @@ async function runStartupMigrations() {
       ALTER TABLE archive_documents ADD COLUMN IF NOT EXISTS deleted_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
       ALTER TABLE archive_documents ADD COLUMN IF NOT EXISTS metadata JSONB DEFAULT '{}'::jsonb;
       ALTER TABLE archive_folders ADD COLUMN IF NOT EXISTS sort_order INTEGER;
+      ALTER TABLE archive_folders ADD COLUMN IF NOT EXISTS status VARCHAR(30) DEFAULT NULL;
+      DO $$
+      BEGIN
+        ALTER TABLE archive_folders
+          ADD CONSTRAINT archive_folders_status_check
+          CHECK (status IS NULL OR status IN ('done', 'in_progress', 'unfinished', 'dormant'));
+      EXCEPTION
+        WHEN duplicate_object THEN NULL;
+      END $$;
     `);
 
     const migratedRes = await pool.query(

@@ -82,6 +82,31 @@
           <div class="hero-meta">
             <div class="hero-title-row">
               <h2 class="hero-title">{{ currentFolder.name }}</h2>
+              <button
+                v-if="currentFolderStatusMeta"
+                type="button"
+                class="hero-status-pill"
+                :class="{ 'is-clickable': canChangeCurrentFolderStatus }"
+                :style="{
+                  background: currentFolderStatusMeta.bg,
+                  borderColor: currentFolderStatusMeta.border,
+                  color: currentFolderStatusMeta.textColor,
+                }"
+                :title="canChangeCurrentFolderStatus ? 'Schimbă statusul directorului' : `Status: ${currentFolderStatusMeta.label}`"
+                @click="canChangeCurrentFolderStatus && (statusFolder = currentFolder)"
+              >
+                <span class="hero-status-dot" :style="{ background: currentFolderStatusMeta.color }"></span>
+                <span>{{ currentFolderStatusMeta.label }}</span>
+              </button>
+              <button
+                v-else-if="canChangeCurrentFolderStatus"
+                type="button"
+                class="hero-status-pill hero-status-empty is-clickable"
+                title="Adaugă un status acestui director"
+                @click="statusFolder = currentFolder"
+              >
+                <span>+ Status</span>
+              </button>
               <span class="badge" :class="accessBadgeClass(currentFolder.effective_access_mode || currentFolder.access_mode)">
                 {{ formatAccessMode(currentFolder.effective_access_mode || currentFolder.access_mode) }}
               </span>
@@ -91,9 +116,32 @@
           </div>
         </div>
 
-        <div class="hero-actions" v-if="effectivePermissions?.canManage || isAdmin">
+        <div class="hero-actions" v-if="canCopyItems || canMoveCurrentFolder || effectivePermissions?.canManage || isAdmin">
           <button
-            v-if="currentFolder.category !== 'financial' || isAdmin"
+            v-if="canCopyItems"
+            class="btn btn-secondary btn-sm"
+            @click="openTransferModal({ mode: 'copy', folders: [currentFolder], documents: [], canMove: canMoveCurrentFolder })"
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+            </svg>
+            <span>Copiază</span>
+          </button>
+          <button
+            v-if="canMoveCurrentFolder"
+            class="btn btn-secondary btn-sm"
+            @click="openTransferModal({ mode: 'move', folders: [currentFolder], documents: [], canMove: true })"
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+              <path d="M12 11l3 3-3 3"></path>
+              <path d="M9 14h6"></path>
+            </svg>
+            <span>Mută</span>
+          </button>
+          <button
+            v-if="(effectivePermissions?.canManage || isAdmin) && (currentFolder.category !== 'financial' || isAdmin)"
             class="btn btn-secondary btn-sm"
             @click="openShareModal('folder', currentFolder)"
           >
@@ -106,14 +154,14 @@
             </svg>
             <span>Partajează</span>
           </button>
-          <button class="btn btn-secondary btn-sm" @click="permissionsFolder = currentFolder">
+          <button v-if="effectivePermissions?.canManage || isAdmin" class="btn btn-secondary btn-sm" @click="permissionsFolder = currentFolder">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
               <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
             </svg>
             <span>Permisiuni</span>
           </button>
-          <button class="btn btn-secondary btn-sm" @click="editingFolder = currentFolder">
+          <button v-if="effectivePermissions?.canManage || isAdmin" class="btn btn-secondary btn-sm" @click="editingFolder = currentFolder">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
               <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
@@ -152,10 +200,41 @@
         <div v-if="!searchQuery && folders.length > 0" class="section-block">
           <div class="section-head section-head-between">
             <div class="section-head-left">
-              <span class="section-title">{{ isRoot ? 'Directoare' : 'Subdirectoare' }}</span>
-              <span class="section-count">{{ folders.length }}</span>
+              <label v-if="hasSelectableFolders" class="select-all-label" title="Selectează toate directoarele">
+                <input
+                  type="checkbox"
+                  :checked="allFoldersSelected"
+                  @change="toggleSelectAllFolders"
+                />
+                <span>{{ isRoot ? 'Directoare' : 'Subdirectoare' }}</span>
+              </label>
+              <span v-else class="section-title">{{ isRoot ? 'Directoare' : 'Subdirectoare' }}</span>
+              <span class="section-count">{{ displayedFolders.length }}</span>
+
+              <div v-if="hasAnyFolderStatus" class="type-pills folder-status-filters">
+                <button
+                  type="button"
+                  class="type-pill"
+                  :class="{ active: folderStatusFilter === 'all' }"
+                  @click="folderStatusFilter = 'all'"
+                >
+                  Toate
+                </button>
+                <button
+                  v-for="opt in FOLDER_STATUS_OPTIONS"
+                  :key="opt.key"
+                  type="button"
+                  class="type-pill status-filter-pill"
+                  :class="{ active: folderStatusFilter === opt.key }"
+                  :style="folderStatusFilter === opt.key ? { background: opt.bg, borderColor: opt.border, color: opt.textColor } : {}"
+                  @click="folderStatusFilter = opt.key"
+                >
+                  <span class="filter-dot" :style="{ background: opt.color }"></span>
+                  <span>{{ opt.label }}</span>
+                </button>
+              </div>
             </div>
-            <div v-if="canReorderFolders" class="section-head-right">
+            <div v-if="canReorderFolders && folderStatusFilter === 'all'" class="section-head-right">
               <span class="reorder-hint">Trage pentru a reordona</span>
               <button
                 type="button"
@@ -168,18 +247,32 @@
               </button>
             </div>
           </div>
-          <TransitionGroup name="folder-move" tag="div" class="folders-grid">
+          <div v-if="displayedFolders.length === 0" class="empty-placeholder panel">
+            <h4>Niciun director cu acest status</h4>
+            <p>Schimbă filtrul de status pentru a vedea celelalte directoare.</p>
+            <button class="btn btn-secondary btn-sm" @click="folderStatusFilter = 'all'">Arată toate</button>
+          </div>
+          <TransitionGroup v-else name="folder-move" tag="div" class="folders-grid">
             <FolderCard
-              v-for="folder in folders"
+              v-for="folder in displayedFolders"
               :key="folder.id"
               :folder="folder"
+              :selectable="canSelectFolder(folder)"
+              :selected="selectedFolderIds.includes(folder.id)"
               :can-edit="Boolean(folder.effectivePermissions?.canManage || isAdmin)"
-              :draggable="canReorderFolders"
+              :can-change-status="canChangeFolderStatus(folder)"
+              :can-move="canMoveFolder(folder)"
+              :can-copy="canCopyItems"
+              :draggable="canReorderFolders && folderStatusFilter === 'all'"
               :is-dragging="draggingFolderId === folder.id"
               :is-drag-over="dragOverFolderId === folder.id && draggingFolderId !== folder.id"
               :is-file-drop-target="docDropFolderId === folder.id"
               @open="openFolder(folder)"
               @edit="editingFolder = folder"
+              @status="statusFolder = folder"
+              @move="openTransferModal({ mode: 'move', folders: [folder], documents: [], canMove: true })"
+              @copy="openTransferModal({ mode: 'copy', folders: [folder], documents: [], canMove: canMoveFolder(folder) })"
+              @toggle-select="toggleFolderSelection"
               @dragstart="onFolderDragStart($event, folder)"
               @dragover.prevent="onFolderDragOver($event, folder)"
               @dragleave="onFolderDragLeave(folder)"
@@ -279,12 +372,16 @@
               :can-share="(searchQuery ? canEditSearchDoc(doc) : canEditDocument(doc)) && (doc.category !== 'financial' || isAdmin)"
               :draggable-doc="searchQuery ? canEditSearchDoc(doc) : canEditDocument(doc)"
               :can-edit="searchQuery ? canEditSearchDoc(doc) : canEditDocument(doc)"
+              :can-move="searchQuery ? canEditSearchDoc(doc) : canEditDocument(doc)"
+              :can-copy="canCopyItems"
               :can-delete="searchQuery ? canDeleteSearchDoc(doc) : canDeleteDocument(doc)"
               @toggle-select="toggleDocSelection"
               @preview="previewDocument(doc)"
               @inspect="inspectDocument(doc)"
               @share="openShareModal('document', doc)"
               @edit="editingDoc = doc"
+              @move="openTransferModal({ mode: 'move', folders: [], documents: [doc], canMove: true })"
+              @copy="openTransferModal({ mode: 'copy', folders: [], documents: [doc], canMove: searchQuery ? canEditSearchDoc(doc) : canEditDocument(doc) })"
               @delete="deleteDocument(doc)"
               @doc-drag-start="onDocDragStart"
               @doc-drag-end="onDocDragEnd"
@@ -321,14 +418,32 @@
       </div>
 
       <!-- Floating Batch Action Bar -->
-      <div v-if="selectedDocIds.length > 0" class="batch-bar panel animate-fade-in">
-        <span class="batch-count"><strong>{{ selectedDocIds.length }}</strong> selectate</span>
+      <div v-if="totalSelectedCount > 0" class="batch-bar panel animate-fade-in">
+        <span class="batch-count"><strong>{{ totalSelectedCount }}</strong> selectate</span>
         <div class="batch-actions">
-          <button class="btn btn-secondary btn-sm" @click="handleBatchDownloadZip" :disabled="isBatchBusy">
+          <button
+            v-if="selectedDocIds.length > 0 && selectedFolderIds.length === 0"
+            class="btn btn-secondary btn-sm"
+            @click="handleBatchDownloadZip"
+            :disabled="isBatchBusy"
+          >
             Descarcă (.zip)
           </button>
-          <button class="btn btn-secondary btn-sm" @click="openBatchMoveModal" :disabled="isBatchBusy">
-            Mută în folder
+          <button
+            v-if="canCopyItems"
+            class="btn btn-secondary btn-sm"
+            @click="openBatchTransferModal('copy')"
+            :disabled="isBatchBusy"
+          >
+            Copiază în...
+          </button>
+          <button
+            v-if="canMoveSelected"
+            class="btn btn-secondary btn-sm"
+            @click="openBatchTransferModal('move')"
+            :disabled="isBatchBusy"
+          >
+            Mută în...
           </button>
           <button
             v-if="canDeleteSelected"
@@ -338,40 +453,24 @@
           >
             {{ isBatchBusy ? 'Se procesează...' : 'Șterge selectate' }}
           </button>
-          <button class="btn btn-ghost btn-sm" @click="selectedDocIds = []" :disabled="isBatchBusy">
+          <button class="btn btn-ghost btn-sm" @click="clearSelection" :disabled="isBatchBusy">
             Anulează
           </button>
         </div>
       </div>
 
-      <!-- Batch Move Modal -->
-      <div v-if="showBatchMoveModal" class="modal-overlay" @click.self="showBatchMoveModal = false">
-        <div class="modal-dialog panel animate-fade-in">
-          <div class="modal-head">
-            <h3>Mută {{ selectedDocIds.length }} documente</h3>
-            <button class="btn btn-ghost btn-sm" @click="showBatchMoveModal = false">&times;</button>
-          </div>
-          <form @submit.prevent="confirmBatchMove" class="modal-body">
-            <div class="form-field">
-              <label>Director Destinație</label>
-              <FolderPicker
-                v-model="batchTargetFolderId"
-                :folders="moveTargetFolders"
-                :current-folder-id="currentFolderId"
-                :loading="isLoadingMoveFolders"
-              />
-            </div>
-            <div class="modal-actions">
-              <button type="button" class="btn btn-secondary" @click="showBatchMoveModal = false" :disabled="isBatchBusy">
-                Anulează
-              </button>
-              <button type="submit" class="btn btn-primary" :disabled="isBatchBusy">
-                {{ isBatchBusy ? 'Se mută...' : 'Mută Documentele' }}
-              </button>
-            </div>
-          </form>
-        </div>
-      </div>
+      <!-- Unified Move / Copy Modal (Single & Bulk, Folders & Documents) -->
+      <TransferModal
+        v-if="transferState"
+        :mode="transferState.mode"
+        :folders="transferState.folders"
+        :documents="transferState.documents"
+        :current-folder-id="currentFolderId"
+        :can-move="transferState.canMove"
+        :allow-root="allowRootForTransfer(transferState.folders.length > 0)"
+        @close="transferState = null"
+        @transferred="handleTransferred"
+      />
 
       <!-- Modals -->
       <UploadModal
@@ -438,6 +537,13 @@
         @close="permissionsFolder = null"
         @updated="loadData"
       />
+
+      <FolderStatusModal
+        v-if="statusFolder"
+        :folder="statusFolder"
+        @close="statusFolder = null"
+        @updated="handleFolderUpdated"
+      />
     </div>
   </AppShell>
 </template>
@@ -448,7 +554,7 @@ import { useRoute, useRouter } from 'vue-router';
 import AppShell from '../components/AppShell.vue';
 import Breadcrumbs from '../components/Breadcrumbs.vue';
 import FolderCard from '../components/FolderCard.vue';
-import FolderPicker from '../components/FolderPicker.vue';
+import TransferModal from '../components/TransferModal.vue';
 import DocumentItem from '../components/DocumentItem.vue';
 import UploadModal from '../components/UploadModal.vue';
 import NewFolderModal from '../components/NewFolderModal.vue';
@@ -457,15 +563,17 @@ import EditDocumentModal from '../components/EditDocumentModal.vue';
 import DocumentDetailsModal from '../components/DocumentDetailsModal.vue';
 import DocumentPreviewModal from '../components/DocumentPreviewModal.vue';
 import FolderPermissionsModal from '../components/FolderPermissionsModal.vue';
+import FolderStatusModal from '../components/FolderStatusModal.vue';
 import ShareModal from '../components/ShareModal.vue';
 import api from '../services/api';
 import { useAuth } from '../stores/auth';
 import { showToast } from '../stores/toast';
 import { downloadDocumentsAsZip, readDroppedFilesWithPaths } from '../utils/formatters';
+import { FOLDER_STATUS_OPTIONS, getFolderStatusMeta } from '../utils/folderStatus';
 
 const route = useRoute();
 const router = useRouter();
-const { user, isAdmin, isManager, isVerified } = useAuth();
+const { user, isAdmin, isManager, isVerified, rootPermissions, hasGlobalPerm } = useAuth();
 
 const shellRef = ref(null);
 const isLoading = ref(true);
@@ -480,6 +588,7 @@ const searchQuery = ref('');
 const searchResults = ref([]);
 
 const typeFilter = ref('all');
+const folderStatusFilter = ref('all');
 const sortBy = ref('newest');
 const viewMode = ref(localStorage.getItem('driveViewMode') === 'grid' ? 'grid' : 'list');
 
@@ -512,11 +621,9 @@ const canReorderFolders = computed(
   () => !searchQuery.value && folders.value.length > 1 && (isAdmin.value || Boolean(effectivePermissions.value?.canManage))
 );
 
+const selectedFolderIds = ref([]);
 const selectedDocIds = ref([]);
-const showBatchMoveModal = ref(false);
-const batchTargetFolderId = ref(null);
-const moveTargetFolders = ref([]);
-const isLoadingMoveFolders = ref(false);
+const transferState = ref(null); // { mode: 'move'|'copy', folders: [], documents: [], canMove: boolean }
 const isBatchBusy = ref(false);
 
 const thumbnailUrls = ref({});
@@ -528,6 +635,7 @@ const editingDoc = ref(null);
 const inspectedDoc = ref(null);
 const previewingDoc = ref(null);
 const permissionsFolder = ref(null);
+const statusFolder = ref(null);
 const shareTarget = ref(null);
 
 const currentFolderId = computed(() => (route.params.id ? parseInt(route.params.id, 10) : null));
@@ -563,6 +671,65 @@ const canCreateSubfolder = computed(() => {
   );
 });
 
+const canCopyItems = computed(() => {
+  if (isAdmin.value || isManager.value) return true;
+  if (hasGlobalPerm('CAN_UPLOAD_ARCHIVE') || hasGlobalPerm('CAN_UPLOAD_LARGE_ARCHIVE')) return true;
+  if (effectivePermissions.value?.canUpload || rootPermissions.value?.canUpload) return true;
+  return folders.value.some((f) => f.effectivePermissions?.canUpload);
+});
+
+const currentFolderStatusMeta = computed(() => getFolderStatusMeta(currentFolder.value?.status));
+
+const canChangeCurrentFolderStatus = computed(() => {
+  if (!currentFolder.value) return false;
+  if (isAdmin.value) return true;
+  return Boolean(effectivePermissions.value?.canEdit || effectivePermissions.value?.canManage);
+});
+
+function canChangeFolderStatus(folder) {
+  if (!folder) return false;
+  if (isAdmin.value) return true;
+  return Boolean(folder.effectivePermissions?.canEdit || folder.effectivePermissions?.canManage);
+}
+
+const hasAnyFolderStatus = computed(() => folders.value.some((f) => Boolean(f.status)));
+
+const displayedFolders = computed(() => {
+  if (folderStatusFilter.value === 'all') return folders.value;
+  return folders.value.filter((f) => f.status === folderStatusFilter.value);
+});
+
+const canMoveCurrentFolder = computed(() => {
+  if (!currentFolder.value) return false;
+  if (isAdmin.value) return true;
+  if (currentFolder.value.is_system_folder) return false;
+  return Boolean(effectivePermissions.value?.canEdit || effectivePermissions.value?.canManage);
+});
+
+function canMoveFolder(folder) {
+  if (!folder) return false;
+  if (isAdmin.value) return true;
+  if (folder.is_system_folder) return false;
+  return Boolean(folder.effectivePermissions?.canEdit || folder.effectivePermissions?.canManage);
+}
+
+function canDeleteFolder(folder) {
+  if (!folder) return false;
+  if (isAdmin.value) return true;
+  if (folder.is_system_folder) return false;
+  return Boolean(folder.effectivePermissions?.canManage);
+}
+
+function canSelectFolder(folder) {
+  return canCopyItems.value || canMoveFolder(folder) || canDeleteFolder(folder);
+}
+
+function allowRootForTransfer(hasFolders) {
+  if (isAdmin.value) return true;
+  if (hasFolders) return Boolean(rootPermissions.value?.canManage);
+  return Boolean(rootPermissions.value?.canUpload);
+}
+
 function canEditDocument(doc) {
   if (!doc) return false;
   if (isAdmin.value) return true;
@@ -586,6 +753,7 @@ function canDeleteSearchDoc(doc) {
 }
 
 function canSelectDoc(doc) {
+  if (canCopyItems.value) return true;
   return searchQuery.value
     ? canEditSearchDoc(doc) || canDeleteSearchDoc(doc)
     : canEditDocument(doc) || canDeleteDocument(doc);
@@ -623,6 +791,13 @@ const displayedDocuments = computed(() => {
   return list;
 });
 
+const hasSelectableFolders = computed(() => !searchQuery.value && folders.value.some((f) => canSelectFolder(f)));
+
+const allFoldersSelected = computed(() => {
+  const selectable = folders.value.filter((f) => canSelectFolder(f));
+  return selectable.length > 0 && selectable.every((f) => selectedFolderIds.value.includes(f.id));
+});
+
 const hasSelectableDocs = computed(() => displayedDocuments.value.some((d) => canSelectDoc(d)));
 
 const allDisplayedSelected = computed(() => {
@@ -630,12 +805,52 @@ const allDisplayedSelected = computed(() => {
   return selectable.length > 0 && selectable.every((d) => selectedDocIds.value.includes(d.id));
 });
 
+const totalSelectedCount = computed(() => selectedFolderIds.value.length + selectedDocIds.value.length);
+
+const canMoveSelected = computed(() => {
+  if (totalSelectedCount.value === 0) return false;
+  const foldersOk = selectedFolderIds.value.every((id) => {
+    const f = folders.value.find((item) => item.id === id);
+    return f && canMoveFolder(f);
+  });
+  const docsOk = selectedDocIds.value.every((id) => {
+    const d = rawDocumentsList.value.find((item) => item.id === id);
+    return d && (searchQuery.value ? canEditSearchDoc(d) : canEditDocument(d));
+  });
+  return foldersOk && docsOk;
+});
+
 const canDeleteSelected = computed(() => {
-  return selectedDocIds.value.some((id) => {
+  const anyDoc = selectedDocIds.value.some((id) => {
     const doc = rawDocumentsList.value.find((d) => d.id === id);
     return doc && (searchQuery.value ? canDeleteSearchDoc(doc) : canDeleteDocument(doc));
   });
+  const anyFolder = selectedFolderIds.value.some((id) => {
+    const f = folders.value.find((item) => item.id === id);
+    return f && canDeleteFolder(f);
+  });
+  return anyDoc || anyFolder;
 });
+
+function clearSelection() {
+  selectedFolderIds.value = [];
+  selectedDocIds.value = [];
+}
+
+function toggleFolderSelection(folder) {
+  const idx = selectedFolderIds.value.indexOf(folder.id);
+  if (idx === -1) selectedFolderIds.value.push(folder.id);
+  else selectedFolderIds.value.splice(idx, 1);
+}
+
+function toggleSelectAllFolders() {
+  const selectable = folders.value.filter((f) => canSelectFolder(f));
+  if (allFoldersSelected.value) {
+    selectedFolderIds.value = [];
+  } else {
+    selectedFolderIds.value = selectable.map((f) => f.id);
+  }
+}
 
 function toggleDocSelection(doc) {
   const idx = selectedDocIds.value.indexOf(doc.id);
@@ -861,19 +1076,37 @@ function handleSidebarFoldersReordered(nextFolders) {
   }
 }
 
-async function openBatchMoveModal() {
-  batchTargetFolderId.value = currentFolderId.value;
-  moveTargetFolders.value = [];
-  isLoadingMoveFolders.value = true;
-  showBatchMoveModal.value = true;
-  try {
-    const res = await api.get('/archive/folders', { params: { all: 'true', uploadable: 'true' } });
-    moveTargetFolders.value = Array.isArray(res.data) ? res.data : [];
-  } catch {
-    moveTargetFolders.value = [...folders.value];
-  } finally {
-    isLoadingMoveFolders.value = false;
+function openTransferModal({ mode = 'move', folders: folderItems = [], documents: docItems = [], canMove = true }) {
+  if (folderItems.length === 0 && docItems.length === 0) return;
+  transferState.value = {
+    mode: mode === 'copy' || !canMove ? 'copy' : 'move',
+    folders: folderItems,
+    documents: docItems,
+    canMove: Boolean(canMove),
+  };
+}
+
+function openBatchTransferModal(mode) {
+  const selectedFolders = folders.value.filter((f) => selectedFolderIds.value.includes(f.id));
+  const selectedDocs = rawDocumentsList.value.filter((d) => selectedDocIds.value.includes(d.id));
+  if (selectedFolders.length === 0 && selectedDocs.length === 0) return;
+  openTransferModal({
+    mode,
+    folders: selectedFolders,
+    documents: selectedDocs,
+    canMove: canMoveSelected.value,
+  });
+}
+
+async function handleTransferred(result) {
+  clearSelection();
+  shellRef.value?.refreshShellData(true);
+  // Dacă am mutat chiar folderul curent în care ne aflăm, reîncărcăm breadcrumbs-urile și datele
+  if (result?.mode === 'move' && currentFolder.value && result.folders?.some((f) => f.id === currentFolder.value.id)) {
+    await loadData();
+    return;
   }
+  await loadData();
 }
 
 async function handleBatchDownloadZip() {
@@ -890,32 +1123,32 @@ async function handleBatchDownloadZip() {
   }
 }
 
-async function confirmBatchMove() {
-  isBatchBusy.value = true;
-  let moved = 0;
-  let failed = 0;
-  for (const id of [...selectedDocIds.value]) {
-    try {
-      const res = await api.put(`/archive/documents/${id}`, { folderId: batchTargetFolderId.value });
-      handleDocumentUpdated(res.data.document);
-      moved += 1;
-    } catch {
-      failed += 1;
-    }
-  }
-  isBatchBusy.value = false;
-  showBatchMoveModal.value = false;
-  selectedDocIds.value = [];
-  if (moved > 0) showToast(`${moved} documente mutate cu succes.`, 'success');
-  if (failed > 0) showToast(`${failed} documente nu au putut fi mutate.`, 'error');
-}
-
 async function handleBatchDelete() {
-  if (!confirm(`Sigur dorești să muți cele ${selectedDocIds.value.length} documente selectate în Coșul de Reciclare?`)) return;
+  const deletableDocIds = selectedDocIds.value.filter((id) => {
+    const doc = rawDocumentsList.value.find((d) => d.id === id);
+    return doc && (searchQuery.value ? canDeleteSearchDoc(doc) : canDeleteDocument(doc));
+  });
+  const deletableFolderIds = selectedFolderIds.value.filter((id) => {
+    const f = folders.value.find((item) => item.id === id);
+    return f && canDeleteFolder(f);
+  });
+  const docCount = deletableDocIds.length;
+  const folderCount = deletableFolderIds.length;
+  const total = docCount + folderCount;
+  if (total === 0) return;
+  const promptMsg =
+    folderCount > 0 && docCount > 0
+      ? `Sigur dorești să ștergi ${folderCount} directoare și ${docCount} documente? Documentele ajung în Coșul de Reciclare.`
+      : folderCount > 0
+        ? `Sigur dorești să ștergi cele ${folderCount} directoare selectate? Documentele din interior ajung în Coșul de Reciclare.`
+        : `Sigur dorești să muți cele ${docCount} documente selectate în Coșul de Reciclare?`;
+  if (!confirm(promptMsg)) return;
+
   isBatchBusy.value = true;
   let deleted = 0;
   let failed = 0;
-  for (const id of [...selectedDocIds.value]) {
+
+  for (const id of deletableDocIds) {
     try {
       await api.delete(`/archive/documents/${id}`);
       documents.value = documents.value.filter((d) => d.id !== id);
@@ -925,18 +1158,30 @@ async function handleBatchDelete() {
       failed += 1;
     }
   }
+
+  for (const id of deletableFolderIds) {
+    try {
+      await api.delete(`/archive/folders/${id}`);
+      folders.value = folders.value.filter((f) => f.id !== id);
+      deleted += 1;
+    } catch {
+      failed += 1;
+    }
+  }
+
   isBatchBusy.value = false;
-  selectedDocIds.value = [];
+  clearSelection();
   shellRef.value?.refreshShellData(true);
-  if (deleted > 0) showToast(`${deleted} documente mutate în Coș.`, 'success');
-  if (failed > 0) showToast(`${failed} documente nu au putut fi șterse.`, 'error');
+  if (deleted > 0) showToast(`${deleted} ${deleted === 1 ? 'element șters' : 'elemente șterse'} cu succes.`, 'success');
+  if (failed > 0) showToast(`${failed} ${failed === 1 ? 'element nu a putut fi șters' : 'elemente nu au putut fi șterse'}.`, 'error');
 }
 
 async function loadData() {
   isLoading.value = true;
   loadError.value = '';
-  selectedDocIds.value = [];
+  clearSelection();
   typeFilter.value = 'all';
+  folderStatusFilter.value = 'all';
   try {
     if (currentFolderId.value) {
       const folderRes = await api.get(`/archive/folders/${currentFolderId.value}`);
@@ -1067,7 +1312,7 @@ function handleFolderDeleted(deletedId) {
 
 async function handleSearch(q) {
   searchQuery.value = q;
-  selectedDocIds.value = [];
+  clearSelection();
   if (!q || !q.trim()) {
     searchResults.value = [];
     return;
@@ -1083,7 +1328,7 @@ async function handleSearch(q) {
 function clearSearch() {
   searchQuery.value = '';
   searchResults.value = [];
-  selectedDocIds.value = [];
+  clearSelection();
   if (route.query.q) {
     router.replace({ query: {} });
   }
@@ -1121,7 +1366,7 @@ async function fetchThumbnailsForVisibleDocs() {
 
 function onWindowPaste(e) {
   if (!canUploadHere.value) return;
-  if (showUploadModal.value || showNewFolderModal.value || editingFolder.value || editingDoc.value || inspectedDoc.value || previewingDoc.value || permissionsFolder.value || shareTarget.value || showBatchMoveModal.value) {
+  if (showUploadModal.value || showNewFolderModal.value || editingFolder.value || editingDoc.value || inspectedDoc.value || previewingDoc.value || permissionsFolder.value || statusFolder.value || shareTarget.value || transferState.value) {
     return;
   }
   const tag = (document.activeElement?.tagName || '').toLowerCase();
@@ -1259,6 +1504,34 @@ onUnmounted(() => {
 
 .hero-meta { min-width: 0; }
 .hero-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.hero-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: default;
+  transition: filter 0.15s ease;
+}
+.hero-status-pill.is-clickable { cursor: pointer; }
+.hero-status-pill.is-clickable:hover { filter: brightness(1.12); }
+.hero-status-empty {
+  background: var(--bg-surface-elevated);
+  border-color: var(--border-default);
+  color: var(--text-muted);
+}
+.hero-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.folder-status-filters { margin-left: 6px; }
+.status-filter-pill { display: inline-flex; align-items: center; gap: 5px; }
+.filter-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
 .hero-title { font-size: 1.05rem; font-weight: 700; word-break: break-word; }
 .hero-stats { font-size: 0.74rem; color: var(--text-muted); }
 .hero-actions { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -1276,7 +1549,7 @@ onUnmounted(() => {
 .section-block { margin-bottom: 24px; }
 .section-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .section-head-between { justify-content: space-between; flex-wrap: wrap; }
-.section-head-left { display: flex; align-items: center; gap: 8px; }
+.section-head-left { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .section-head-right { display: flex; align-items: center; gap: 8px; }
 .reorder-hint { font-size: 0.7rem; color: var(--text-muted); }
 .sort-az-btn { font-size: 0.7rem; padding: 3px 8px; color: var(--text-secondary); }

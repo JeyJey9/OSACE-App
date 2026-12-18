@@ -67,6 +67,33 @@
           </select>
         </div>
 
+        <div class="form-field">
+          <label>Status Director (Opțional)</label>
+          <div class="status-pills-grid">
+            <button
+              type="button"
+              class="status-choice-pill"
+              :class="{ active: status === null }"
+              @click="status = null"
+            >
+              <span class="choice-dot choice-dot-none"></span>
+              <span>Fără status</span>
+            </button>
+            <button
+              v-for="opt in FOLDER_STATUS_OPTIONS"
+              :key="opt.key"
+              type="button"
+              class="status-choice-pill"
+              :class="{ active: status === opt.key }"
+              :style="status === opt.key ? { background: opt.bg, borderColor: opt.border, color: opt.textColor } : {}"
+              @click="status = opt.key"
+            >
+              <span class="choice-dot" :style="{ background: opt.color }"></span>
+              <span>{{ opt.label }}</span>
+            </button>
+          </div>
+        </div>
+
         <div class="modal-actions">
           <button type="button" class="btn btn-secondary" @click="$emit('close')" :disabled="isSubmitting">
             Anulează
@@ -85,6 +112,7 @@
 import { ref, watch } from 'vue';
 import api from '../services/api';
 import { showToast } from '../stores/toast';
+import { FOLDER_STATUS_OPTIONS } from '../utils/folderStatus';
 
 const props = defineProps({
   parentId: {
@@ -103,6 +131,7 @@ const name = ref('');
 const category = ref('project');
 const departmentId = ref('');
 const accessMode = ref(props.defaultAccessMode || 'verified_members');
+const status = ref(null);
 const isSubmitting = ref(false);
 
 watch(category, (val) => {
@@ -122,6 +151,7 @@ async function handleSubmit() {
       category: category.value,
       departmentId: departmentId.value || null,
       accessMode: accessMode.value,
+      status: status.value,
     });
 
     showToast('Directorul a fost creat cu succes.', 'success');
@@ -212,5 +242,48 @@ async function handleSubmit() {
   justify-content: flex-end;
   gap: 8px;
   margin-top: 6px;
+}
+
+.status-pills-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.status-choice-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface-elevated);
+  color: var(--text-secondary);
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.status-choice-pill:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.status-choice-pill.active {
+  border-color: var(--primary);
+  color: var(--text-primary);
+}
+
+.choice-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.choice-dot-none {
+  border: 1.5px dashed var(--text-muted);
 }
 </style>

@@ -37,9 +37,13 @@
           :key="folder.id"
           type="button"
           class="picker-row"
-          :class="{ 'is-selected': modelValue === folder.id }"
+          :class="{
+            'is-selected': modelValue === folder.id,
+            'is-disabled': disabledSet.has(folder.id),
+          }"
+          :disabled="disabledSet.has(folder.id)"
           :style="{ paddingLeft: query.trim() ? '10px' : `${10 + (folder.depth || 0) * 18}px` }"
-          @click="$emit('update:modelValue', folder.id)"
+          @click="!disabledSet.has(folder.id) && $emit('update:modelValue', folder.id)"
         >
           <span v-if="!query.trim() && (folder.depth || 0) > 0" class="branch-glyph" aria-hidden="true">└</span>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" class="folder-svg" :class="'cat-' + (folder.category || 'general')">
@@ -49,8 +53,9 @@
             <span class="picker-name" :title="folder.logical_path || folder.name">{{ folder.name }}</span>
             <span v-if="query.trim() && folder.logical_path" class="picker-path">{{ folder.logical_path }}</span>
           </span>
-          <span v-if="folder.id === currentFolderId" class="badge badge-general">Actual</span>
-          <span v-if="modelValue === folder.id" class="selected-mark">✓</span>
+          <span v-if="disabledSet.has(folder.id)" class="badge badge-general">Indisponibil</span>
+          <span v-else-if="folder.id === currentFolderId" class="badge badge-general">Actual</span>
+          <span v-if="modelValue === folder.id && !disabledSet.has(folder.id)" class="selected-mark">✓</span>
         </button>
 
         <div v-if="!showRootOption && filteredFolders.length === 0" class="picker-empty">
@@ -85,11 +90,17 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  disabledIds: {
+    type: Array,
+    default: () => [],
+  },
 });
 
 defineEmits(['update:modelValue']);
 
 const query = ref('');
+
+const disabledSet = computed(() => new Set((props.disabledIds || []).map((id) => Number(id))));
 
 const showRootOption = computed(() => {
   if (!props.allowRoot) return false;
@@ -173,6 +184,16 @@ const filteredFolders = computed(() => {
   border-color: var(--primary-border);
   color: var(--primary);
   font-weight: 600;
+}
+
+.picker-row.is-disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.picker-row.is-disabled:hover {
+  background: transparent;
+  color: var(--text-secondary);
 }
 
 .branch-glyph {

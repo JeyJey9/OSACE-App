@@ -67,6 +67,33 @@
           </select>
         </div>
 
+        <div class="form-field">
+          <label>Status Director</label>
+          <div class="status-pills-grid">
+            <button
+              type="button"
+              class="status-choice-pill"
+              :class="{ active: status === null }"
+              @click="status = null"
+            >
+              <span class="choice-dot choice-dot-none"></span>
+              <span>Fără status</span>
+            </button>
+            <button
+              v-for="opt in FOLDER_STATUS_OPTIONS"
+              :key="opt.key"
+              type="button"
+              class="status-choice-pill"
+              :class="{ active: status === opt.key }"
+              :style="status === opt.key ? { background: opt.bg, borderColor: opt.border, color: opt.textColor } : {}"
+              @click="status = opt.key"
+            >
+              <span class="choice-dot" :style="{ background: opt.color }"></span>
+              <span>{{ opt.label }}</span>
+            </button>
+          </div>
+        </div>
+
         <div class="modal-actions">
           <div class="left-actions">
             <button
@@ -116,6 +143,7 @@ import { ref, computed, onMounted } from 'vue';
 import api from '../services/api';
 import { useAuth } from '../stores/auth';
 import { showToast } from '../stores/toast';
+import { FOLDER_STATUS_OPTIONS } from '../utils/folderStatus';
 
 const props = defineProps({
   folder: {
@@ -135,6 +163,7 @@ const name = ref(props.folder.name || '');
 const category = ref(props.folder.category || 'project');
 const departmentId = ref(props.folder.department_id || '');
 const accessMode = ref(props.folder.access_mode || 'verified_members');
+const status = ref(props.folder.status || null);
 const isSubmitting = ref(false);
 
 onMounted(() => {
@@ -143,6 +172,7 @@ onMounted(() => {
     category.value = props.folder.category || 'project';
     departmentId.value = props.folder.department_id || '';
     accessMode.value = props.folder.access_mode || 'verified_members';
+    status.value = props.folder.status || null;
   }
 });
 
@@ -156,6 +186,7 @@ async function handleSubmit() {
       category: category.value,
       departmentId: departmentId.value || null,
       accessMode: accessMode.value,
+      status: status.value,
     });
 
     showToast('Directorul a fost actualizat.', 'success');
@@ -273,5 +304,48 @@ async function handleDelete() {
   display: flex;
   gap: 8px;
   align-items: center;
+}
+
+.status-pills-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.status-choice-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface-elevated);
+  color: var(--text-secondary);
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.status-choice-pill:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.status-choice-pill.active {
+  border-color: var(--primary);
+  color: var(--text-primary);
+}
+
+.choice-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.choice-dot-none {
+  border: 1.5px dashed var(--text-muted);
 }
 </style>
