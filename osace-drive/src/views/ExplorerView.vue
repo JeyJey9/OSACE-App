@@ -617,7 +617,7 @@ import ShareModal from '../components/ShareModal.vue';
 import api from '../services/api';
 import { useAuth } from '../stores/auth';
 import { showToast } from '../stores/toast';
-import { downloadDocumentsAsZip, readDroppedFilesWithPaths } from '../utils/formatters';
+import { downloadDocumentsAsZip, formatBytes, readDroppedFilesWithPaths } from '../utils/formatters';
 import { FOLDER_STATUS_OPTIONS, getFolderStatusMeta } from '../utils/folderStatus';
 
 const route = useRoute();
@@ -1164,8 +1164,10 @@ async function handleBatchDownloadZip() {
   isBatchBusy.value = true;
   try {
     const baseName = currentFolder.value?.name ? `${currentFolder.value.name}.zip` : 'osace-arhiva-selectie.zip';
-    await downloadDocumentsAsZip(selectedDocIds.value, baseName);
-    showToast('Descărcarea arhivei ZIP a pornit.', 'success');
+    const meta = await downloadDocumentsAsZip(selectedDocIds.value, baseName);
+    const sizeInfo = meta?.totalBytes ? ` • ${formatBytes(meta.totalBytes)}` : '';
+    const countInfo = meta?.count ? `${meta.count} fișiere${sizeInfo}` : '';
+    showToast(countInfo ? `Descărcarea arhivei ZIP a pornit (${countInfo}).` : 'Descărcarea arhivei ZIP a pornit.', 'success');
   } catch (err) {
     showToast(err.response?.data?.error || 'Nu s-a putut genera arhiva ZIP.', 'error');
   } finally {

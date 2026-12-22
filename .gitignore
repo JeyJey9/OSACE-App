@@ -34,6 +34,7 @@ yarn-error.*
 # Adaugă aici fișiere specifice de backend, de ex:
 # /osace-api/build/
 # /osace-api/dist/
+**/.video-preview-cache/
 
 ## 4. Reguli Specifice Frontend (osace-mobile)
 #######################################################

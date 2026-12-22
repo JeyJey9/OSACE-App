@@ -95,7 +95,7 @@ export async function downloadDocument(doc) {
 }
 
 export async function downloadDocumentsAsZip(documentIds, zipName = 'osace-arhiva.zip') {
-  if (!Array.isArray(documentIds) || documentIds.length === 0) return;
+  if (!Array.isArray(documentIds) || documentIds.length === 0) return null;
   const res = await api.post('/archive/documents/bulk-zip-ticket', {
     documentIds,
     zipName,
@@ -103,6 +103,7 @@ export async function downloadDocumentsAsZip(documentIds, zipName = 'osace-arhiv
   if (res.data?.url) {
     triggerUrlDownload(buildApiUrl(res.data.url), zipName);
   }
+  return res.data || null;
 }
 
 async function readAllDirectoryEntries(reader) {

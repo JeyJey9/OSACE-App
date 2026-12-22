@@ -1,12 +1,14 @@
 // src/features/Archive/archive.routes.js
 const express = require('express');
 const router = express.Router();
+const crypto = require('crypto');
 const multer = require('multer');
 const jwt = require('jsonwebtoken');
 const rateLimit = require('express-rate-limit');
 const { checkDriveConnection, getDriveConfig } = require('../../config/googleDrive');
 const archiveService = require('./archive.service');
 const googleDriveService = require('../../services/googleDriveService');
+const videoPreviewService = require('../../services/videoPreviewService');
 const { StreamingZipWriter } = require('../../utils/zipStream');
 const { ARCHIVE_PERMISSIONS, ARCHIVE_ACTIONS } = require('./archive.constants');
 const {
@@ -110,6 +112,197 @@ function verifyArchiveTicket(token, expectedPurpose) {
   }
 }
 
+const STREAM_EXT_MIME_MAP = {
+  '.mp4': 'video/mp4',
+  '.m4v': 'video/mp4',
+  '.mov': 'video/quicktime',
+  '.webm': 'video/webm',
+  '.mkv': 'video/x-matroska',
+  '.avi': 'video/x-msvideo',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.m4a': 'audio/mp4',
+  '.aac': 'audio/aac',
+  '.ogg': 'audio/ogg',
+  '.flac': 'audio/flac',
+  '.pdf': 'application/pdf',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.svg': 'image/svg+xml',
+};
+
+function readHeader(headers, name) {
+  if (!headers || !name) return null;
+  const target = String(name).toLowerCase();
+  if (typeof headers.get === 'function') {
+    const val = headers.get(target);
+    return val !== null && val !== undefined ? String(val) : null;
+  }
+  if (headers[target] !== undefined && headers[target] !== null) {
+    return Array.isArray(headers[target]) ? headers[target].join(', ') : String(headers[target]);
+  }
+  for (const [k, v] of Object.entries(headers)) {
+    if (String(k).toLowerCase() === target && v !== undefined && v !== null) {
+      return Array.isArray(v) ? v.join(', ') : String(v);
+    }
+  }
+  return null;
+}
+
+function extractFileExt(doc) {
+  const rawExt = String(doc?.file_extension || '').trim().toLowerCase();
+  if (rawExt) return rawExt.startsWith('.') ? rawExt : `.${rawExt}`;
+  const rawName = String(doc?.original_name || doc?.name || '').trim().toLowerCase();
+  const dotIdx = rawName.lastIndexOf('.');
+  return dotIdx > 0 ? rawName.slice(dotIdx) : '';
+}
+
+const VIDEO_EXTS = new Set(['.mp4', '.m4v', '.mov', '.webm', '.mkv', '.avi']);
+
+function isVideoDocument(doc) {
+  const ext = extractFileExt(doc);
+  const mime = String(doc?.mime_type || '').toLowerCase();
+  return VIDEO_EXTS.has(ext) || mime.startsWith('video/');
+}
+
+const VIDEO_RANGE_CHUNK_BYTES = 4 * 1024 * 1024; // 4 MB chunks pentru streaming rapid fără fetch-uri de 500 MB
+
+function capOpenEndedVideoRange(rangeHeader, totalSizeBytes) {
+  if (!rangeHeader) return rangeHeader;
+  const total = Number(totalSizeBytes || 0);
+  if (!total || total <= VIDEO_RANGE_CHUNK_BYTES) return rangeHeader;
+  const match = /^bytes=(\d+)-$/i.exec(String(rangeHeader).trim());
+  if (!match) return rangeHeader;
+  const start = parseInt(match[1], 10);
+  if (Number.isNaN(start) || start < 0 || start >= total) return rangeHeader;
+  const end = Math.min(start + VIDEO_RANGE_CHUNK_BYTES - 1, total - 1);
+  return `bytes=${start}-${end}`;
+}
+
+function resolveStreamContentType(doc, upstreamContentType = null, userAgent = '') {
+  const ext = extractFileExt(doc);
+  const rawMime = String(doc?.mime_type || '').split(';')[0].trim().toLowerCase();
+  const upMime = String(upstreamContentType || '').split(';')[0].trim().toLowerCase();
+  const isGeneric = (m) => !m || m === 'application/octet-stream' || m === 'binary/octet-stream';
+
+  let resolved = !isGeneric(rawMime)
+    ? rawMime
+    : (STREAM_EXT_MIME_MAP[ext] || (!isGeneric(upMime) ? upMime : 'application/octet-stream'));
+
+  // Chrome, Edge și Firefox resping <video> servit ca video/quicktime cu X-Content-Type-Options: nosniff,
+  // dar redau nativ fișierele .mov H.264/AAC dacă primesc Content-Type: video/mp4. Safari păstrează video/quicktime.
+  if (resolved === 'video/quicktime' || ext === '.mov') {
+    const ua = String(userAgent || '');
+    const isSafariOnly = /Safari/i.test(ua) && !/Chrome|Chromium|CriOS|Edg|FxiOS|Firefox|OPR/i.test(ua);
+    resolved = isSafariOnly ? 'video/quicktime' : 'video/mp4';
+  }
+
+  return resolved;
+}
+
+// Compact range encoding pentru liste mari de documentIds în ticket-urile ZIP (evită HTTP 414 pe 800+ fișiere)
+const ZIP_JOB_TTL_MS = 15 * 60 * 1000;
+const ZIP_JOB_MAX_ENTRIES = 500;
+const zipJobStore = new Map();
+
+function encodeIdRanges(ids) {
+  const sorted = [...new Set((Array.isArray(ids) ? ids : []).map((x) => parseInt(x, 10)).filter((n) => !Number.isNaN(n) && n > 0))].sort((a, b) => a - b);
+  if (sorted.length === 0) return [];
+  const ranges = [];
+  let start = sorted[0];
+  let end = sorted[0];
+  for (let i = 1; i < sorted.length; i += 1) {
+    if (sorted[i] === end + 1) {
+      end = sorted[i];
+    } else {
+      ranges.push(start === end ? start : [start, end]);
+      start = sorted[i];
+      end = sorted[i];
+    }
+  }
+  ranges.push(start === end ? start : [start, end]);
+  return ranges;
+}
+
+function decodeIdRanges(ranges, maxIds = 5000) {
+  if (!Array.isArray(ranges)) return [];
+  const out = [];
+  for (const item of ranges) {
+    if (out.length >= maxIds) break;
+    if (typeof item === 'number' && Number.isInteger(item) && item > 0) {
+      out.push(item);
+    } else if (Array.isArray(item) && item.length === 2) {
+      const a = parseInt(item[0], 10);
+      const b = parseInt(item[1], 10);
+      if (!Number.isNaN(a) && !Number.isNaN(b) && a > 0 && b >= a) {
+        const limit = Math.min(b, a + (maxIds - out.length) - 1);
+        for (let id = a; id <= limit; id += 1) {
+          out.push(id);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+function storeZipJobIds(ids) {
+  const now = Date.now();
+  for (const [k, v] of zipJobStore.entries()) {
+    if (v.expiresAt <= now) zipJobStore.delete(k);
+  }
+  while (zipJobStore.size >= ZIP_JOB_MAX_ENTRIES) {
+    const oldestKey = zipJobStore.keys().next().value;
+    if (!oldestKey) break;
+    zipJobStore.delete(oldestKey);
+  }
+  const jobId = crypto.randomBytes(16).toString('hex');
+  zipJobStore.set(jobId, { ids, expiresAt: now + ZIP_JOB_TTL_MS });
+  return jobId;
+}
+
+function packZipDocumentIds(ids) {
+  const ranges = encodeIdRanges(ids);
+  if (ranges.length <= 120) {
+    return { idRanges: ranges };
+  }
+  return { jobId: storeZipJobIds(ids) };
+}
+
+function unpackZipDocumentIds(decoded) {
+  if (decoded?.jobId) {
+    const entry = zipJobStore.get(decoded.jobId);
+    if (!entry || entry.expiresAt <= Date.now()) {
+      zipJobStore.delete(decoded.jobId);
+      const err = new Error('Sesiunea de descărcare ZIP a expirat. Te rugăm să reîncerci.');
+      err.statusCode = 410;
+      throw err;
+    }
+    return entry.ids;
+  }
+  if (Array.isArray(decoded?.idRanges)) {
+    return decodeIdRanges(decoded.idRanges, 5000);
+  }
+  if (Array.isArray(decoded?.documentIds)) {
+    return decoded.documentIds.map((x) => parseInt(x, 10)).filter((n) => !Number.isNaN(n) && n > 0);
+  }
+  return [];
+}
+
+function shouldUseZip64(docs) {
+  const ZIP64_SAFE_THRESHOLD = 3.5 * 1024 * 1024 * 1024;
+  let total = 0;
+  let maxSingle = 0;
+  for (const d of docs) {
+    const sz = Number(d?.size_bytes || 0);
+    total += sz;
+    if (sz > maxSingle) maxSingle = sz;
+  }
+  return total >= ZIP64_SAFE_THRESHOLD || maxSingle >= ZIP64_SAFE_THRESHOLD || docs.length >= 65000;
+}
+
 async function streamDocumentModeResponse({ pool, req, res, doc, mode, actorUserId = null, ip = null, extraAuditDetails = {} }) {
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
 
@@ -147,34 +340,101 @@ async function streamDocumentModeResponse({ pool, req, res, doc, mode, actorUser
   }
 
   const safeFilename = sanitizeFileName(doc.original_name || doc.name || `document-${doc.id}`);
+  const userAgent = req.headers['user-agent'] || '';
+
+  if (mode === 'video_preview') {
+    const served = videoPreviewService.streamCachedPreview(req, res, doc.drive_file_id, safeFilename);
+    if (served) {
+      const rangeHeader = req.headers.range;
+      if (req.method !== 'HEAD' && (!rangeHeader || rangeHeader.startsWith('bytes=0-'))) {
+        archiveService.logArchiveAccess(pool, {
+          documentId: doc.id,
+          folderId: doc.folder_id || null,
+          userId: actorUserId,
+          action: ARCHIVE_ACTIONS.DOCUMENT_PREVIEW,
+          ip,
+          details: { name: doc.name, mode: 'video-preview-480p', ...extraAuditDetails },
+        });
+      }
+      return;
+    }
+    // Dacă preview-ul 480p a fost evacuat între timp din cache, facem fallback transparent pe stream original
+    mode = 'stream';
+  }
 
   if (mode === 'stream') {
-    const rangeHeader = req.headers.range;
-    const driveRes = await googleDriveService.downloadFileStream(doc.drive_file_id, {
-      headers: rangeHeader ? { Range: rangeHeader } : undefined,
-      fullResponse: true,
-    });
+    if (typeof req.setTimeout === 'function') req.setTimeout(0);
+    if (typeof res.setTimeout === 'function') res.setTimeout(0);
 
-    const status = driveRes.status === 206 ? 206 : 200;
+    const initialContentType = resolveStreamContentType(doc, null, userAgent);
+    const isMediaDoc =
+      initialContentType.startsWith('image/') ||
+      initialContentType.startsWith('video/') ||
+      initialContentType.startsWith('audio/');
+
+    // Răspuns rapid pentru cereri HEAD (folosite de browsere/Safari/iOS pentru a verifica Accept-Ranges și Content-Length)
+    if (req.method === 'HEAD') {
+      res.status(200);
+      res.setHeader('Content-Type', initialContentType);
+      res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(safeFilename)}"`);
+      res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', isMediaDoc ? 'private, max-age=300' : 'private, no-store, max-age=0');
+      if (doc.size_bytes) {
+        res.setHeader('Content-Length', String(doc.size_bytes));
+      }
+      return res.end();
+    }
+
+    const rangeHeader = req.headers.range;
+    const effectiveRangeHeader = isVideoDocument(doc)
+      ? capOpenEndedVideoRange(rangeHeader, doc.size_bytes)
+      : rangeHeader;
+    let driveRes;
+    try {
+      driveRes = await googleDriveService.downloadFileStream(doc.drive_file_id, {
+        headers: effectiveRangeHeader ? { Range: effectiveRangeHeader } : undefined,
+        fullResponse: true,
+      });
+    } catch (driveErr) {
+      const errStatus = driveErr?.status || driveErr?.code || driveErr?.response?.status;
+      if (Number(errStatus) === 416) {
+        if (doc.size_bytes) {
+          res.setHeader('Content-Range', `bytes */${doc.size_bytes}`);
+        }
+        return res.status(416).end();
+      }
+      throw driveErr;
+    }
+
     const upstreamHeaders = driveRes.headers || {};
+    const upstreamContentRange = readHeader(upstreamHeaders, 'content-range');
+    const upstreamContentLength = readHeader(upstreamHeaders, 'content-length');
+    const upstreamContentType = readHeader(upstreamHeaders, 'content-type');
+
+    // RFC 9110: nu emitem niciodată 206 Partial Content fără un header Content-Range valid (altfel <video> eșuează imediat în browser)
+    const isPartial = driveRes.status === 206 && Boolean(upstreamContentRange);
+    const status = isPartial ? 206 : 200;
+    const finalContentType = resolveStreamContentType(doc, upstreamContentType, userAgent);
+
     res.status(status);
-    res.setHeader('Content-Type', doc.mime_type || upstreamHeaders['content-type'] || 'application/octet-stream');
+    res.setHeader('Content-Type', finalContentType);
     res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(safeFilename)}"`);
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    const isImageDoc = String(doc.mime_type || '').toLowerCase().startsWith('image/');
-    res.setHeader('Cache-Control', isImageDoc ? 'private, max-age=300' : 'private, no-store, max-age=0');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.setHeader('Cache-Control', isMediaDoc ? 'private, max-age=300' : 'private, no-store, max-age=0');
     res.removeHeader('X-Frame-Options');
     res.setHeader(
       'Content-Security-Policy',
       "frame-ancestors 'self' https://drive.osace.ro https://app.osace.ro https://osace.ro http://localhost:5174 http://localhost:5173"
     );
 
-    if (upstreamHeaders['content-range']) {
-      res.setHeader('Content-Range', upstreamHeaders['content-range']);
+    if (isPartial && upstreamContentRange) {
+      res.setHeader('Content-Range', upstreamContentRange);
     }
-    if (upstreamHeaders['content-length']) {
-      res.setHeader('Content-Length', upstreamHeaders['content-length']);
+    if (upstreamContentLength) {
+      res.setHeader('Content-Length', upstreamContentLength);
     } else if (status === 200 && doc.size_bytes) {
       res.setHeader('Content-Length', String(doc.size_bytes));
     }
@@ -199,12 +459,16 @@ async function streamDocumentModeResponse({ pool, req, res, doc, mode, actorUser
       console.error('[ArchiveRoute] Stream error:', streamErr.message);
       if (!res.headersSent) {
         res.status(500).json({ error: 'Eroare la transmiterea fluxului media.' });
+      } else if (!res.writableEnded) {
+        res.destroy();
       }
     });
     return driveRes.stream.pipe(res);
   }
 
   // Default: 'download' (native streaming download with 0 MB browser RAM)
+  if (typeof req.setTimeout === 'function') req.setTimeout(0);
+  if (typeof res.setTimeout === 'function') res.setTimeout(0);
   const fileStream = await googleDriveService.downloadFileStream(doc.drive_file_id);
   res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(safeFilename)}"`);
   res.setHeader('Content-Type', doc.mime_type || 'application/octet-stream');
@@ -212,6 +476,7 @@ async function streamDocumentModeResponse({ pool, req, res, doc, mode, actorUser
     res.setHeader('Content-Length', String(doc.size_bytes));
   }
   res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Accel-Buffering', 'no');
   res.setHeader('Cache-Control', 'private, no-cache, no-store, must-revalidate');
 
   archiveService.logArchiveAccess(pool, {
@@ -232,6 +497,8 @@ async function streamDocumentModeResponse({ pool, req, res, doc, mode, actorUser
     console.error('[ArchiveRoute] Download ticket stream error:', streamErr.message);
     if (!res.headersSent) {
       res.status(500).json({ error: 'Eroare la descărcarea fluxului.' });
+    } else if (!res.writableEnded) {
+      res.destroy();
     }
   });
   return fileStream.pipe(res);
@@ -1335,10 +1602,10 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
       if (isNaN(documentId)) {
         return res.status(400).json({ error: 'ID document invalid.' });
       }
-      const mode = ['download', 'stream', 'thumbnail', 'preview'].includes(req.body?.mode) ? req.body.mode : 'download';
+      const mode = ['download', 'stream', 'thumbnail', 'preview', 'video_preview'].includes(req.body?.mode) ? req.body.mode : 'download';
       const doc = await archiveService.getAccessibleDocument(pool, req.user, documentId, 'view');
 
-      const ttl = mode === 'stream' || mode === 'preview' ? '20m' : (mode === 'thumbnail' ? '15m' : '2m');
+      const ttl = mode === 'stream' || mode === 'video_preview' ? '2h' : (mode === 'preview' ? '30m' : (mode === 'thumbnail' ? '15m' : '5m'));
       const ticket = signArchiveTicket(
         {
           purpose: 'archive_stream_ticket',
@@ -1358,6 +1625,75 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
       }
       console.error('[ArchiveRoute] Error in POST /documents/:id/ticket:', err);
       return res.status(500).json({ error: 'Eroare la generarea ticketului de acces.' });
+    }
+  });
+
+  // =========================================================================
+  // 12B. PREVIEW VIDEO RAPID 480p (On-Demand cu cache LRU pe VPS)
+  // =========================================================================
+  const buildVideoPreviewTicketUrl = (doc, reqUser) => {
+    const ticket = signArchiveTicket(
+      {
+        purpose: 'archive_stream_ticket',
+        documentId: doc.id,
+        userId: reqUser.userId,
+        role: reqUser.role,
+        studentVerificationStatus: reqUser.studentVerificationStatus || 'unverified',
+        mode: 'video_preview',
+      },
+      '2h'
+    );
+    return `/archive/stream/${ticket}`;
+  };
+
+  router.get('/documents/:id/video-preview/status', verifyToken, async (req, res) => {
+    try {
+      const documentId = parseInt(req.params.id, 10);
+      if (isNaN(documentId)) {
+        return res.status(400).json({ error: 'ID document invalid.' });
+      }
+      const doc = await archiveService.getAccessibleDocument(pool, req.user, documentId, 'view');
+      const info = videoPreviewService.getPreviewStatus(doc.drive_file_id);
+      return res.json({
+        ...info,
+        url: info.status === 'ready' ? buildVideoPreviewTicketUrl(doc, req.user) : null,
+      });
+    } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      console.error('[ArchiveRoute] Error in GET /documents/:id/video-preview/status:', err);
+      return res.status(500).json({ error: 'Eroare la verificarea preview-ului video.' });
+    }
+  });
+
+  router.post('/documents/:id/video-preview/prepare', verifyToken, async (req, res) => {
+    try {
+      const documentId = parseInt(req.params.id, 10);
+      if (isNaN(documentId)) {
+        return res.status(400).json({ error: 'ID document invalid.' });
+      }
+      const doc = await archiveService.getAccessibleDocument(pool, req.user, documentId, 'view');
+      if (!isVideoDocument(doc)) {
+        return res.status(400).json({ error: 'Acest document nu este un fișier video.' });
+      }
+
+      const info = videoPreviewService.enqueueVideoPreview({
+        driveFileId: doc.drive_file_id,
+        sizeBytes: doc.size_bytes,
+        downloadStreamFn: () => googleDriveService.downloadFileStream(doc.drive_file_id),
+      });
+
+      return res.status(info.status === 'ready' ? 200 : 202).json({
+        ...info,
+        url: info.status === 'ready' ? buildVideoPreviewTicketUrl(doc, req.user) : null,
+      });
+    } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      console.error('[ArchiveRoute] Error in POST /documents/:id/video-preview/prepare:', err);
+      return res.status(500).json({ error: 'Eroare la pregătirea preview-ului video 480p.' });
     }
   });
 
@@ -1421,30 +1757,34 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
   router.post('/documents/bulk-zip-ticket', verifyToken, async (req, res) => {
     try {
       const { documentIds = [], zipName = 'osace-arhiva.zip' } = req.body || {};
-      const docs = await archiveService.getAccessibleDocumentsBatch(pool, req.user, documentIds);
+      const docs = await archiveService.getAccessibleDocumentsBatch(pool, req.user, documentIds, { maxCount: 2000 });
       if (docs.length === 0) {
         return res.status(400).json({ error: 'Niciun document accesibil selectat pentru arhivare.' });
       }
 
+      const bulkZipMaxGb = Number(process.env.ARCHIVE_BULK_ZIP_MAX_GB) || 100;
       const totalBytes = docs.reduce((sum, d) => sum + Number(d.size_bytes || 0), 0);
-      if (totalBytes > 2 * 1024 * 1024 * 1024) {
-        return res.status(413).json({ error: 'Arhiva ZIP depășește limita de 2 GB per descărcare grupată.' });
+      if (bulkZipMaxGb > 0 && totalBytes > bulkZipMaxGb * 1024 * 1024 * 1024) {
+        return res.status(413).json({
+          error: `Arhiva ZIP depășește limita de ${bulkZipMaxGb} GB per descărcare grupată.`,
+        });
       }
 
       const cleanZipName = sanitizeFileName(String(zipName || 'osace-arhiva.zip').replace(/\.zip$/i, '')) + '.zip';
+      const packedIds = packZipDocumentIds(docs.map((d) => d.id));
       const ticket = signArchiveTicket(
         {
           purpose: 'archive_zip_ticket',
-          documentIds: docs.map((d) => d.id),
+          ...packedIds,
           userId: req.user.userId,
           role: req.user.role,
           studentVerificationStatus: req.user.studentVerificationStatus || 'unverified',
           zipName: cleanZipName,
         },
-        '3m'
+        '10m'
       );
 
-      return res.json({ ticket, url: `/archive/zip/${ticket}`, count: docs.length });
+      return res.json({ ticket, url: `/archive/zip/${ticket}`, count: docs.length, totalBytes });
     } catch (err) {
       console.error('[ArchiveRoute] Error in POST /documents/bulk-zip-ticket:', err);
       return res.status(500).json({ error: 'Eroare la pregătirea arhivei ZIP.' });
@@ -1453,17 +1793,26 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
 
   router.get('/zip/:ticket', async (req, res) => {
     let clientClosed = false;
+    let activeDocStream = null;
     req.on('close', () => {
       clientClosed = true;
+      if (activeDocStream && typeof activeDocStream.destroy === 'function') {
+        activeDocStream.destroy();
+      }
     });
 
     try {
+      if (typeof req.setTimeout === 'function') req.setTimeout(0);
+      if (typeof res.setTimeout === 'function') res.setTimeout(0);
+
       const decoded = verifyArchiveTicket(req.params.ticket, 'archive_zip_ticket');
       const ticketUser = await resolveTicketUser(decoded);
+      const targetDocIds = unpackZipDocumentIds(decoded);
       const docs = await archiveService.getAccessibleDocumentsBatch(
         pool,
         ticketUser,
-        decoded.documentIds
+        targetDocIds,
+        { maxCount: 2000 }
       );
 
       if (docs.length === 0) {
@@ -1475,12 +1824,19 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
       res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(zipFilename)}"`);
       res.setHeader('Cache-Control', 'private, no-cache, no-store, must-revalidate');
       res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('X-Accel-Buffering', 'no');
 
-      const zipWriter = new StreamingZipWriter(res);
+      const zipWriter = new StreamingZipWriter(res, { forceZip64: shouldUseZip64(docs) });
       for (const doc of docs) {
         if (clientClosed) break;
-        const docStream = await googleDriveService.downloadFileStream(doc.drive_file_id);
-        await zipWriter.addStream(doc.original_name || doc.name || `document-${doc.id}`, docStream, doc.created_at);
+        activeDocStream = await googleDriveService.downloadFileStream(doc.drive_file_id);
+        await zipWriter.addStream(
+          doc.original_name || doc.name || `document-${doc.id}`,
+          activeDocStream,
+          doc.created_at,
+          { expectedSize: Number(doc.size_bytes || 0) }
+        );
+        activeDocStream = null;
       }
 
       if (!clientClosed) {
@@ -1494,6 +1850,7 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
         details: { bulkZip: true, count: docs.length, documentIds: docs.map((d) => d.id) },
       });
     } catch (err) {
+      if (clientClosed) return;
       console.error('[ArchiveRoute] Error in GET /zip/:ticket:', err);
       if (!res.headersSent) {
         return res.status(err.statusCode || 500).json({ error: err.message || 'Eroare la generarea arhivei ZIP.' });
@@ -1564,6 +1921,10 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
         };
         const streamTicket = signArchiveTicket({ ...basePayload, mode: 'stream' }, '2h');
         const thumbTicket = signArchiveTicket({ ...basePayload, mode: 'thumbnail' }, '2h');
+        const fastStreamTicket =
+          isVideoDocument(doc) && videoPreviewService.hasCachedPreview(doc.drive_file_id)
+            ? signArchiveTicket({ ...basePayload, mode: 'video_preview' }, '2h')
+            : null;
         const downloadTicket = result.share.allowDownload
           ? signArchiveTicket({ ...basePayload, mode: 'download' }, '2h')
           : null;
@@ -1571,6 +1932,7 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
         return {
           ...doc,
           streamUrl: `/archive/public/share-file/${streamTicket}`,
+          fastStreamUrl: fastStreamTicket ? `/archive/public/share-file/${fastStreamTicket}` : null,
           thumbnailUrl: `/archive/public/share-file/${thumbTicket}`,
           downloadUrl: downloadTicket ? `/archive/public/share-file/${downloadTicket}` : null,
         };
@@ -1595,7 +1957,7 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
   router.get('/public/share-file/:ticket', publicShareFileLimiter, async (req, res) => {
     try {
       const decoded = verifyArchiveTicket(req.params.ticket, 'archive_share_file');
-      const mode = ['download', 'stream', 'thumbnail'].includes(decoded.mode) ? decoded.mode : 'stream';
+      const mode = ['download', 'stream', 'thumbnail', 'video_preview'].includes(decoded.mode) ? decoded.mode : 'stream';
 
       const shareRes = await pool.query('SELECT * FROM archive_share_links WHERE id = $1 AND token = $2', [
         decoded.shareId,
@@ -1683,6 +2045,8 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
       const cleanZipName =
         sanitizeFileName(String(req.body?.zipName || targetFolder.name || 'osace-share').replace(/\.zip$/i, '')) +
         '.zip';
+      const totalBytes = docs.reduce((sum, d) => sum + Number(d.size_bytes || 0), 0);
+      const packedIds = packZipDocumentIds(docs.map((d) => d.id));
 
       const ticket = signArchiveTicket(
         {
@@ -1690,16 +2054,17 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
           shareId: share.id,
           shareToken: req.params.token,
           folderId: targetFolder.id,
-          documentIds: docs.map((d) => d.id),
+          ...packedIds,
           zipName: cleanZipName,
         },
-        '5m'
+        '10m'
       );
 
       return res.json({
         ticket,
         url: `/archive/public/share-zip/${ticket}`,
         count: docs.length,
+        totalBytes,
         zipName: cleanZipName,
       });
     } catch (err) {
@@ -1713,11 +2078,18 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
 
   router.get('/public/share-zip/:ticket', publicShareFileLimiter, async (req, res) => {
     let clientClosed = false;
+    let activeDocStream = null;
     req.on('close', () => {
       clientClosed = true;
+      if (activeDocStream && typeof activeDocStream.destroy === 'function') {
+        activeDocStream.destroy();
+      }
     });
 
     try {
+      if (typeof req.setTimeout === 'function') req.setTimeout(0);
+      if (typeof res.setTimeout === 'function') res.setTimeout(0);
+
       const decoded = verifyArchiveTicket(req.params.ticket, 'archive_public_zip_ticket');
       const shareRes = await pool.query('SELECT * FROM archive_share_links WHERE id = $1 AND token = $2', [
         decoded.shareId,
@@ -1749,9 +2121,7 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
         return res.status(403).json({ error: 'Folderul nu aparține resursei partajate.' });
       }
 
-      const cleanIds = Array.isArray(decoded.documentIds)
-        ? decoded.documentIds.map((x) => parseInt(x, 10)).filter((n) => !isNaN(n) && n > 0)
-        : [];
+      const cleanIds = unpackZipDocumentIds(decoded);
       if (cleanIds.length === 0) {
         return res.status(400).json({ error: 'Niciun fișier selectat.' });
       }
@@ -1775,13 +2145,20 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
       res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(zipFilename)}"`);
       res.setHeader('Cache-Control', 'private, no-cache, no-store, must-revalidate');
       res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('X-Accel-Buffering', 'no');
       res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
 
-      const zipWriter = new StreamingZipWriter(res);
+      const zipWriter = new StreamingZipWriter(res, { forceZip64: shouldUseZip64(docs) });
       for (const doc of docs) {
         if (clientClosed) break;
-        const docStream = await googleDriveService.downloadFileStream(doc.drive_file_id);
-        await zipWriter.addStream(doc.original_name || doc.name || `document-${doc.id}`, docStream, doc.created_at);
+        activeDocStream = await googleDriveService.downloadFileStream(doc.drive_file_id);
+        await zipWriter.addStream(
+          doc.original_name || doc.name || `document-${doc.id}`,
+          activeDocStream,
+          doc.created_at,
+          { expectedSize: Number(doc.size_bytes || 0) }
+        );
+        activeDocStream = null;
       }
 
       if (!clientClosed) {
@@ -1796,6 +2173,7 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
         details: { bulkZip: true, viaShareId: share.id, count: docs.length, documentIds: docs.map((d) => d.id) },
       });
     } catch (err) {
+      if (clientClosed) return;
       if (err.statusCode && !res.headersSent) {
         return res.status(err.statusCode).json({ error: err.message, code: err.code });
       }

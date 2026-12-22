@@ -369,7 +369,8 @@ async function downloadZip({ documentIds = [], zipName }) {
       zipName,
     });
     triggerUrlDownload(buildApiUrl(res.data.url), res.data.zipName || 'osace-share.zip');
-    showToast(`Se descarcă arhiva ZIP (${res.data.count} fișiere)...`, 'success');
+    const sizeInfo = res.data?.totalBytes ? ` • ${formatBytes(res.data.totalBytes)}` : '';
+    showToast(`Se descarcă arhiva ZIP (${res.data.count} fișiere${sizeInfo})...`, 'success');
   } catch (err) {
     showToast(err.response?.data?.error || 'Nu s-a putut pregăti arhiva ZIP.', 'error');
   } finally {

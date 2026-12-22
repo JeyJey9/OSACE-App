@@ -2320,11 +2320,12 @@ async function getAccessibleDocument(pool, userOrId, documentId, requiredAction 
 }
 
 /**
- * Returnează o listă de documente active accesibile pentru un set de ID-uri (max 100).
+ * Returnează o listă de documente active accesibile pentru un set de ID-uri (implicit max 2000).
  */
-async function getAccessibleDocumentsBatch(pool, userOrId, documentIds = []) {
+async function getAccessibleDocumentsBatch(pool, userOrId, documentIds = [], options = {}) {
   const user = normalizeUser(userOrId);
-  const ids = [...new Set((Array.isArray(documentIds) ? documentIds : []).map((id) => parseInt(id, 10)).filter((id) => !Number.isNaN(id) && id > 0))].slice(0, 100);
+  const maxCount = Math.min(Math.max(parseInt(options?.maxCount, 10) || 2000, 1), 5000);
+  const ids = [...new Set((Array.isArray(documentIds) ? documentIds : []).map((id) => parseInt(id, 10)).filter((id) => !Number.isNaN(id) && id > 0))].slice(0, maxCount);
   if (ids.length === 0) return [];
 
   const res = await pool.query(
@@ -3000,7 +3001,7 @@ async function resolvePublicShareZipDocs(pool, token, { password = null, folderI
 
   let docsRes;
   if (Array.isArray(documentIds) && documentIds.length > 0) {
-    const cleanIds = [...new Set(documentIds.map((x) => parseInt(x, 10)).filter((n) => !isNaN(n) && n > 0))].slice(0, 200);
+    const cleanIds = [...new Set(documentIds.map((x) => parseInt(x, 10)).filter((n) => !isNaN(n) && n > 0))].slice(0, 2000);
     if (cleanIds.length === 0) {
       const err = new Error('Niciun fișier valid selectat.');
       err.statusCode = 400;
@@ -3019,7 +3020,7 @@ async function resolvePublicShareZipDocs(pool, token, { password = null, folderI
        FROM archive_documents
        WHERE folder_id = $1 AND status = 'active'
        ORDER BY created_at DESC
-       LIMIT 200`,
+       LIMIT 2000`,
       [targetFolderId]
     );
   }
@@ -3030,9 +3031,10 @@ async function resolvePublicShareZipDocs(pool, token, { password = null, folderI
     throw err;
   }
 
+  const publicZipMaxGb = Number(process.env.ARCHIVE_PUBLIC_ZIP_MAX_GB) || 25;
   const totalBytes = docsRes.rows.reduce((sum, d) => sum + Number(d.size_bytes || 0), 0);
-  if (totalBytes > 2 * 1024 * 1024 * 1024) {
-    const err = new Error('Arhiva ZIP depășește limita de 2 GB per descărcare grupată.');
+  if (publicZipMaxGb > 0 && totalBytes > publicZipMaxGb * 1024 * 1024 * 1024) {
+    const err = new Error(`Arhiva ZIP depășește limita de ${publicZipMaxGb} GB per descărcare publică grupată.`);
     err.statusCode = 413;
     throw err;
   }

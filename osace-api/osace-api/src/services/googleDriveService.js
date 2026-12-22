@@ -292,6 +292,37 @@ async function getFileMetadata(fileId) {
 }
 
 /**
+ * Normalizeaza headerele returnate de gaxios/googleapis (poate fi Web Fetch Headers sau plain object)
+ * intr-un obiect simplu cu chei lowercase.
+ * @param {Headers|Object|null|undefined} rawHeaders
+ * @returns {Record<string, string>}
+ */
+function normalizeResponseHeaders(rawHeaders) {
+  const normalized = {};
+  if (!rawHeaders) return normalized;
+  if (typeof rawHeaders.forEach === 'function') {
+    rawHeaders.forEach((value, key) => {
+      if (key) normalized[String(key).toLowerCase()] = String(value);
+    });
+    return normalized;
+  }
+  if (typeof rawHeaders.entries === 'function') {
+    for (const [key, value] of rawHeaders.entries()) {
+      if (key) normalized[String(key).toLowerCase()] = String(value);
+    }
+    return normalized;
+  }
+  if (typeof rawHeaders === 'object') {
+    for (const [key, value] of Object.entries(rawHeaders)) {
+      if (value !== undefined && value !== null) {
+        normalized[String(key).toLowerCase()] = Array.isArray(value) ? value.join(', ') : String(value);
+      }
+    }
+  }
+  return normalized;
+}
+
+/**
  * Descarca un fisier ca stream din Google Drive
  * @param {string} fileId - ID-ul fisierului din Drive
  * @param {Object} [options] - Optiuni suplimentare (headers pentru Range requests, fullResponse)
@@ -319,7 +350,7 @@ async function downloadFileStream(fileId, options = {}) {
   if (options.fullResponse) {
     return {
       stream: response.data,
-      headers: response.headers,
+      headers: normalizeResponseHeaders(response.headers),
       status: response.status,
     };
   }

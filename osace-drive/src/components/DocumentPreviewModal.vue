@@ -16,6 +16,48 @@
         </div>
 
         <div class="preview-actions">
+          <div
+            v-if="fileType === 'video' && !isLoading && fastPreviewUrl"
+            class="quality-switch"
+            title="Comută între preview-ul rapid 480p (cache server) și fișierul original"
+          >
+            <button
+              type="button"
+              class="quality-pill"
+              :class="{ active: videoQuality === 'fast' }"
+              @click="switchVideoQuality('fast')"
+            >
+              480p Rapid
+            </button>
+            <button
+              type="button"
+              class="quality-pill"
+              :class="{ active: videoQuality === 'original' }"
+              @click="switchVideoQuality('original')"
+            >
+              Original
+            </button>
+          </div>
+
+          <button
+            v-else-if="fileType === 'video' && !isLoading && !isPublicMode && fastPreviewAvailable"
+            type="button"
+            class="btn btn-ghost btn-sm fast-preview-btn"
+            :disabled="fastPreviewStatus === 'queued' || fastPreviewStatus === 'processing'"
+            @click="requestFastVideoPreview"
+            title="Generează o versiune comprimată 480p (se salvează în cache pe server pentru încărcare instant)"
+          >
+            <span v-if="fastPreviewStatus === 'processing'" class="btn-inline-status">
+              <span class="spinner spinner-xs"></span>
+              <span>Se generează 480p...</span>
+            </span>
+            <span v-else-if="fastPreviewStatus === 'queued'" class="btn-inline-status">
+              <span class="spinner spinner-xs"></span>
+              <span>În coadă ({{ fastQueuePosition ? `#${fastQueuePosition}` : '...' }})</span>
+            </span>
+            <span v-else>Preview 480p (Rapid)</span>
+          </button>
+
           <button
             v-if="fileType === 'image' && !isLoading && !errorMessage"
             type="button"
@@ -103,7 +145,24 @@
           </svg>
           <h4>Nu s-a putut genera previzualizarea</h4>
           <p>{{ errorMessage }}</p>
-          <button v-if="canDownloadDoc" class="btn btn-primary btn-sm" @click="handleDownload">Descarcă Fișierul Direct</button>
+          <div class="preview-error-actions">
+            <button
+              v-if="fileType === 'video' && !isPublicMode && fastPreviewAvailable && !fastPreviewUrl"
+              type="button"
+              class="btn btn-secondary btn-sm"
+              :disabled="fastPreviewStatus === 'queued' || fastPreviewStatus === 'processing'"
+              @click="requestFastVideoPreview"
+            >
+              {{
+                fastPreviewStatus === 'processing'
+                  ? 'Se generează 480p...'
+                  : fastPreviewStatus === 'queued'
+                    ? `În coadă (#${fastQueuePosition || 1})...`
+                    : 'Generează Preview 480p (Compatibil Browser)'
+              }}
+            </button>
+            <button v-if="canDownloadDoc" class="btn btn-primary btn-sm" @click="handleDownload">Descarcă Fișierul Direct</button>
+          </div>
         </div>
 
         <div v-else-if="fileType === 'pdf' && !isMobile" class="preview-container pdf-container">
@@ -139,13 +198,23 @@
         </div>
 
         <div v-else-if="fileType === 'video'" class="preview-container video-container">
+          <div v-if="isVideoLoading" class="video-buffering-badge">
+            <div class="spinner spinner-sm"></div>
+            <span>{{ videoQuality === 'fast' ? 'Se încarcă preview 480p...' : 'Se încarcă fluxul video...' }}</span>
+          </div>
           <video
-            :key="streamUrl"
-            :src="streamUrl"
+            ref="videoEl"
+            :key="activeVideoSrc"
+            :src="activeVideoSrc"
+            :poster="videoPosterUrl || undefined"
             controls
             playsinline
             preload="metadata"
             class="preview-video"
+            @loadedmetadata="onVideoMetadataLoaded"
+            @canplay="isVideoLoading = false"
+            @waiting="isVideoLoading = true"
+            @playing="isVideoLoading = false"
             @error="onMediaError"
           >
             Browserul tău nu suportă redarea acestui format video.
@@ -208,10 +277,26 @@ const isLoading = ref(true);
 const errorMessage = ref('');
 const blobUrl = ref(null);
 const streamUrl = ref(null);
+const fastPreviewUrl = ref(null);
+const fastPreviewAvailable = ref(false);
+const fastPreviewStatus = ref('idle'); // 'idle' | 'queued' | 'processing' | 'ready' | 'failed'
+const fastQueuePosition = ref(0);
+const videoQuality = ref('original'); // 'fast' | 'original'
+const videoEl = ref(null);
+const videoPosterUrl = ref(null);
+const isVideoLoading = ref(false);
 const textContent = ref('');
 const fileType = ref('unsupported');
 const isZoomed = ref(false);
 
+let fastPollTimer = null;
+let pendingSeekTime = null;
+let pendingAutoResume = false;
+let activeLoadToken = 0;
+
+const activeVideoSrc = computed(() =>
+  videoQuality.value === 'fast' && fastPreviewUrl.value ? fastPreviewUrl.value : streamUrl.value
+);
 const mediaSrc = computed(() => streamUrl.value || blobUrl.value);
 const canDownloadDoc = computed(() => !props.isPublicMode || Boolean(props.doc?.downloadUrl));
 
@@ -265,17 +350,139 @@ function onKeyDown(e) {
   }
 }
 
-function onMediaError() {
+function stopFastPreviewPolling() {
+  if (fastPollTimer) {
+    clearInterval(fastPollTimer);
+    fastPollTimer = null;
+  }
+}
+
+function onVideoMetadataLoaded() {
+  isVideoLoading.value = false;
+  if (pendingSeekTime !== null && videoEl.value) {
+    try {
+      const target = Math.min(pendingSeekTime, Number(videoEl.value.duration || pendingSeekTime));
+      if (!Number.isNaN(target) && target > 0) {
+        videoEl.value.currentTime = target;
+      }
+      if (pendingAutoResume) {
+        videoEl.value.play().catch(() => {});
+      }
+    } catch {}
+  }
+  pendingSeekTime = null;
+  pendingAutoResume = false;
+}
+
+function switchVideoQuality(targetQuality) {
+  if (targetQuality === videoQuality.value) return;
+  if (targetQuality === 'fast' && !fastPreviewUrl.value) return;
+  if (videoEl.value) {
+    pendingSeekTime = Number(videoEl.value.currentTime || 0);
+    pendingAutoResume = !videoEl.value.paused;
+  }
+  errorMessage.value = '';
+  isVideoLoading.value = true;
+  videoQuality.value = targetQuality;
+}
+
+function startFastPreviewPolling(docId, loadToken) {
+  stopFastPreviewPolling();
+  fastPollTimer = setInterval(async () => {
+    if (loadToken !== activeLoadToken) {
+      stopFastPreviewPolling();
+      return;
+    }
+    try {
+      const res = await api.get(`/archive/documents/${docId}/video-preview/status`);
+      if (loadToken !== activeLoadToken) return;
+      const data = res.data || {};
+      fastPreviewAvailable.value = Boolean(data.available);
+      fastPreviewStatus.value = data.status || 'idle';
+      fastQueuePosition.value = Number(data.queuePosition || 0);
+
+      if (data.status === 'ready' && data.url) {
+        stopFastPreviewPolling();
+        fastPreviewUrl.value = buildApiUrl(data.url);
+        errorMessage.value = '';
+        switchVideoQuality('fast');
+        showToast('Preview-ul rapid 480p este gata!', 'success');
+      } else if (data.status === 'failed') {
+        stopFastPreviewPolling();
+        showToast(data.error || 'Nu s-a putut genera preview-ul rapid 480p.', 'error');
+      }
+    } catch {
+      // Ignorăm erorile temporare de rețea în timpul polling-ului
+    }
+  }, 3000);
+}
+
+async function requestFastVideoPreview() {
+  if (!props.doc?.id || props.isPublicMode) return;
+  const loadToken = activeLoadToken;
+  try {
+    fastPreviewStatus.value = 'processing';
+    const res = await api.post(`/archive/documents/${props.doc.id}/video-preview/prepare`);
+    if (loadToken !== activeLoadToken) return;
+    const data = res.data || {};
+    fastPreviewStatus.value = data.status || 'queued';
+    fastQueuePosition.value = Number(data.queuePosition || 0);
+
+    if (data.status === 'ready' && data.url) {
+      fastPreviewUrl.value = buildApiUrl(data.url);
+      errorMessage.value = '';
+      switchVideoQuality('fast');
+      return;
+    }
+
+    showToast('Generăm versiunea rapidă 480p pe server (va comuta automat când e gata)...', 'info');
+    startFastPreviewPolling(props.doc.id, loadToken);
+  } catch (err) {
+    if (loadToken !== activeLoadToken) return;
+    fastPreviewStatus.value = 'idle';
+    showToast(err.response?.data?.error || 'Nu s-a putut porni generarea preview-ului 480p.', 'error');
+  }
+}
+
+function onMediaError(e) {
+  isVideoLoading.value = false;
+  const mediaErr = e?.target?.error;
+  if (mediaErr?.code === 1) {
+    // MEDIA_ERR_ABORTED (ex. utilizatorul a schimbat fișierul înainte de încărcare)
+    return;
+  }
+  if (mediaErr?.code === 2) {
+    errorMessage.value = 'Conexiunea la fluxul video a fost întreruptă. Reîncearcă sau descarcă fișierul direct.';
+    return;
+  }
+  if (mediaErr?.code === 3 || mediaErr?.code === 4) {
+    errorMessage.value =
+      'Codec-ul acestui fișier video (ex. HEVC/H.265 10-bit sau ProRes) nu poate fi decodat direct în browser. Poți genera un preview compatibil 480p sau descărca fișierul direct.';
+    return;
+  }
   errorMessage.value = 'Formatul nu poate fi redat direct în acest browser. Poți descărca fișierul pe dispozitiv.';
 }
 
 async function loadPreview() {
   if (!props.doc) return;
+  activeLoadToken += 1;
+  const loadToken = activeLoadToken;
+  stopFastPreviewPolling();
+  pendingSeekTime = null;
+  pendingAutoResume = false;
+
   if (blobUrl.value) {
     window.URL.revokeObjectURL(blobUrl.value);
     blobUrl.value = null;
   }
   streamUrl.value = null;
+  fastPreviewUrl.value = null;
+  fastPreviewAvailable.value = false;
+  fastPreviewStatus.value = 'idle';
+  fastQueuePosition.value = 0;
+  videoQuality.value = 'original';
+  videoPosterUrl.value = null;
+  isVideoLoading.value = false;
   textContent.value = '';
   isZoomed.value = false;
   isLoading.value = true;
@@ -311,6 +518,16 @@ async function loadPreview() {
         const detectedMime = res.headers['content-type'] || 'application/pdf';
         blobUrl.value = window.URL.createObjectURL(new Blob([res.data], { type: detectedMime }));
       } else {
+        if (fileType.value === 'video') {
+          isVideoLoading.value = true;
+          if (props.doc.thumbnailUrl) {
+            videoPosterUrl.value = buildApiUrl(props.doc.thumbnailUrl);
+          }
+          if (props.doc.fastStreamUrl) {
+            fastPreviewUrl.value = buildApiUrl(props.doc.fastStreamUrl);
+            videoQuality.value = 'fast';
+          }
+        }
         streamUrl.value = buildApiUrl(props.doc.streamUrl);
       }
       isLoading.value = false;
@@ -319,8 +536,38 @@ async function loadPreview() {
 
     // Video / Audio always use HTTP Range ticket streaming (0 MB RAM)
     if (fileType.value === 'video' || fileType.value === 'audio') {
-      const ticketRes = await api.post(`/archive/documents/${props.doc.id}/ticket`, { mode: 'stream' });
-      streamUrl.value = buildApiUrl(ticketRes.data.url);
+      if (fileType.value === 'video') {
+        isVideoLoading.value = true;
+        const [ticketRes, posterRes, fastStatusRes] = await Promise.allSettled([
+          api.post(`/archive/documents/${props.doc.id}/ticket`, { mode: 'stream' }),
+          api.post(`/archive/documents/${props.doc.id}/ticket`, { mode: 'thumbnail' }),
+          api.get(`/archive/documents/${props.doc.id}/video-preview/status`),
+        ]);
+        if (loadToken !== activeLoadToken) return;
+        if (ticketRes.status !== 'fulfilled') {
+          throw ticketRes.reason;
+        }
+        streamUrl.value = buildApiUrl(ticketRes.value.data.url);
+        if (posterRes.status === 'fulfilled' && posterRes.value?.data?.url) {
+          videoPosterUrl.value = buildApiUrl(posterRes.value.data.url);
+        }
+        if (fastStatusRes.status === 'fulfilled' && fastStatusRes.value?.data) {
+          const fastData = fastStatusRes.value.data;
+          fastPreviewAvailable.value = Boolean(fastData.available);
+          fastPreviewStatus.value = fastData.status || 'idle';
+          fastQueuePosition.value = Number(fastData.queuePosition || 0);
+          if (fastData.status === 'ready' && fastData.url) {
+            fastPreviewUrl.value = buildApiUrl(fastData.url);
+            videoQuality.value = 'fast';
+          } else if (fastData.status === 'queued' || fastData.status === 'processing') {
+            startFastPreviewPolling(props.doc.id, loadToken);
+          }
+        }
+      } else {
+        const ticketRes = await api.post(`/archive/documents/${props.doc.id}/ticket`, { mode: 'stream' });
+        if (loadToken !== activeLoadToken) return;
+        streamUrl.value = buildApiUrl(ticketRes.data.url);
+      }
       isLoading.value = false;
       return;
     }
@@ -380,6 +627,8 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  activeLoadToken += 1;
+  stopFastPreviewPolling();
   window.removeEventListener('keydown', onKeyDown);
   if (blobUrl.value) window.URL.revokeObjectURL(blobUrl.value);
 });
@@ -507,8 +756,84 @@ onUnmounted(() => {
 .preview-img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: var(--radius-sm); cursor: zoom-in; }
 .preview-img.is-zoomed { max-width: none; max-height: none; cursor: zoom-out; }
 
-.video-container { padding: 16px 54px; }
+.video-container { position: relative; padding: 16px 54px; }
 .preview-video { max-width: 100%; max-height: 100%; border-radius: var(--radius-sm); outline: none; background: #000; }
+.video-buffering-badge {
+  position: absolute;
+  top: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(9, 9, 11, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #e4e4e7;
+  font-size: 0.78rem;
+  pointer-events: none;
+}
+.spinner-sm { width: 14px; height: 14px; border-width: 2px; }
+.spinner-xs { width: 12px; height: 12px; border-width: 2px; display: inline-block; }
+
+.quality-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border-default);
+  gap: 2px;
+}
+
+.quality-pill {
+  padding: 4px 10px;
+  border: none;
+  border-radius: calc(var(--radius-sm) - 2px);
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.quality-pill:hover {
+  color: var(--text-primary);
+}
+
+.quality-pill.active {
+  background: rgba(59, 130, 246, 0.22);
+  color: #93c5fd;
+  box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.45);
+}
+
+.fast-preview-btn {
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  background: rgba(59, 130, 246, 0.12);
+  color: #93c5fd;
+  font-size: 0.74rem;
+}
+
+.fast-preview-btn:hover:not(:disabled) {
+  background: rgba(59, 130, 246, 0.22);
+}
+
+.btn-inline-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.preview-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
 
 .audio-container { padding: 24px; }
 .audio-card {
