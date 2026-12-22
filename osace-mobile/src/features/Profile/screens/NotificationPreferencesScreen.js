@@ -23,6 +23,7 @@ export default function NotificationPreferencesScreen() {
   const [prefs, setPrefs] = useState({
     event_announcements: true,
     verification_updates: true,
+    faculty_news: false,
   });
 
   useLayoutEffect(() => {
@@ -47,7 +48,11 @@ export default function NotificationPreferencesScreen() {
   const fetchPrefs = async () => {
     try {
       const res = await api.get('/api/profile/notification-preferences');
-      setPrefs(res.data);
+      setPrefs({
+        event_announcements: res.data?.event_announcements !== false,
+        verification_updates: res.data?.verification_updates !== false,
+        faculty_news: res.data?.faculty_news === true,
+      });
     } catch (err) {
       console.error('[NotifPrefs] Eroare la preluare:', err);
     } finally {
@@ -126,6 +131,16 @@ export default function NotificationPreferencesScreen() {
               title={t('profile.notifPrefs.verificationTitle')}
               subtitle={t('profile.notifPrefs.verificationSub')}
               prefKey="verification_updates"
+            />
+
+            <View style={s.divider} />
+
+            <PrefRow
+              icon="school-outline"
+              title={t('profile.notifPrefs.facultyNewsTitle')}
+              subtitle={t('profile.notifPrefs.facultyNewsSub')}
+              prefKey="faculty_news"
+              color="#0284c7"
             />
           </View>
 

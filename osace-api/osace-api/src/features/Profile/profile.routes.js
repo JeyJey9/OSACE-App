@@ -588,6 +588,7 @@ router.get('/:id/badges', verifyToken, async (req, res) => {
       res.json({
         event_announcements: prefs.event_announcements !== false,
         verification_updates: prefs.verification_updates !== false,
+        faculty_news: prefs.faculty_news === true, // OFF by default (opt-in)
       });
     } catch (err) {
       console.error('[NotifPrefs] Eroare:', err);
@@ -598,13 +599,30 @@ router.get('/:id/badges', verifyToken, async (req, res) => {
   // PUT /notification-preferences
   router.put('/notification-preferences', verifyToken, async (req, res) => {
     const userId = req.user.userId;
-    const { event_announcements = true, verification_updates = true } = req.body;
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const patch = {};
+    for (const key of ['event_announcements', 'verification_updates', 'faculty_news']) {
+      if (typeof body[key] === 'boolean') {
+        patch[key] = body[key];
+      }
+    }
     try {
-      await pool.query(
-        `UPDATE users SET notification_preferences = $1::jsonb WHERE id = $2`,
-        [JSON.stringify({ event_announcements, verification_updates }), userId]
+      const result = await pool.query(
+        `UPDATE users
+         SET notification_preferences = COALESCE(notification_preferences, '{}'::jsonb) || $1::jsonb
+         WHERE id = $2
+         RETURNING notification_preferences`,
+        [JSON.stringify(patch), userId]
       );
-      res.json({ success: true });
+      const prefs = result.rows[0]?.notification_preferences || {};
+      res.json({
+        success: true,
+        preferences: {
+          event_announcements: prefs.event_announcements !== false,
+          verification_updates: prefs.verification_updates !== false,
+          faculty_news: prefs.faculty_news === true,
+        },
+      });
     } catch (err) {
       console.error('[NotifPrefs] Eroare:', err);
       res.status(500).json({ error: 'Eroare server.' });

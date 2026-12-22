@@ -119,6 +119,8 @@ export default {
     newEventsSub: 'Get notified when coordinators or admins post new activities',
     verificationTitle: 'Student Verification Status',
     verificationSub: 'Get notified when your student verification request is reviewed',
+    facultyNewsTitle: 'Faculty News (ACE)',
+    facultyNewsSub: 'Get notified when new announcements are posted on ace.ucv.ro/media',
     systemNotePrefix: 'You can disable all OSACE notifications in your device Settings → ',
     systemNoteBold: 'Notifications → OSACE',
   },

@@ -331,6 +331,42 @@ export default function AppTabs() {
     setupPushNotifications();
   }, [currentUserId]);
 
+  const handledNotifIdRef = useRef(null);
+  useEffect(() => {
+    const handleResponse = (response) => {
+      if (!response) return;
+      const notifId = response?.notification?.request?.identifier || null;
+      if (notifId && handledNotifIdRef.current === notifId) return;
+
+      const data = response?.notification?.request?.content?.data;
+      if (data?.type === 'faculty_news') {
+        if (notifId) handledNotifIdRef.current = notifId;
+        const drawerNav = navigation.getParent?.('MainDrawer') || navigation.getParent?.();
+        const params = data.externalId ? { openExternalId: Number(data.externalId) } : undefined;
+        try {
+          if (drawerNav?.navigate) {
+            drawerNav.navigate('FacultyNews', params);
+          } else {
+            navigation.navigate('FacultyNews', params);
+          }
+        } catch (err) {
+          console.warn('[Push Tap] Nu s-a putut deschide FacultyNews:', err?.message);
+        }
+      }
+    };
+
+    const sub = Notifications.addNotificationResponseReceivedListener(handleResponse);
+    Notifications.getLastNotificationResponseAsync()
+      .then((last) => {
+        if (last) handleResponse(last);
+      })
+      .catch(() => {});
+
+    return () => {
+      sub?.remove?.();
+    };
+  }, [navigation]);
+
   return (
     <HeaderHeightContext.Provider value={headerHeight}>
       <View style={{ flex: 1 }}>

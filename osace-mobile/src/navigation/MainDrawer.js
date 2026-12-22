@@ -24,6 +24,7 @@ import MapScreen from '../features/Map/screens/MapScreen';
 import SecretSantaScreen from '../features/SecretSanta/screens/SecretSantaScreen';
 import PointsShopScreen from '../features/Merch/screens/PointsShopScreen';
 import DriveScreen from '../features/Drive/screens/DriveScreen';
+import FacultyNewsScreen from '../features/FacultyNews/screens/FacultyNewsScreen';
 import CustomHeader from '../components/layout/CustomHeader';
 import TutorialOverlay from '../features/Tutorial/components/TutorialOverlay';
 
@@ -216,6 +217,18 @@ export default function MainDrawer() {
         component={DriveScreen}
         options={{
           title: t('navigation.screens.drive'),
+          headerShown: true,
+          swipeEnabled: true,
+          drawerItemStyle: { height: 0 },
+        }}
+      />
+
+      {/* 5.8. Noutăți Facultate (ACE UCV) */}
+      <Drawer.Screen
+        name="FacultyNews"
+        component={FacultyNewsScreen}
+        options={{
+          title: t('navigation.screens.facultyNews'),
           headerShown: true,
           swipeEnabled: true,
           drawerItemStyle: { height: 0 },

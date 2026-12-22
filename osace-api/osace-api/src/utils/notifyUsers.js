@@ -1,14 +1,40 @@
 const { sendExpoPush } = require('./expoPush');
 
+const PREFERENCE_DEFAULTS = {
+  event_announcements: true,
+  verification_updates: true,
+  faculty_news: false, // Opt-in implicit OFF
+};
+
 /**
  * Insereaza o notificare in baza de date si trimite push prin Expo catre
  * utilizatorii tinta (specificati prin userIds sau toti membrii activi).
  */
 async function notifyUsers(
   pool,
-  { title, body, userIds = null, data = {}, respectEventPreference = false }
+  {
+    title,
+    body,
+    userIds = null,
+    data = {},
+    respectEventPreference = false,
+    preferenceKey = null,
+    respectPreferenceForInApp = false,
+  }
 ) {
   try {
+    const effectivePrefKey =
+      preferenceKey && Object.prototype.hasOwnProperty.call(PREFERENCE_DEFAULTS, preferenceKey)
+        ? preferenceKey
+        : respectEventPreference
+          ? 'event_announcements'
+          : null;
+
+    const defaultAllowed = effectivePrefKey ? PREFERENCE_DEFAULTS[effectivePrefKey] : true;
+    const prefExpr = effectivePrefKey
+      ? `COALESCE((u.notification_preferences->>'${effectivePrefKey}')::boolean, ${defaultAllowed ? 'true' : 'false'}) AS allow_pref`
+      : 'true AS allow_pref';
+
     let query;
     let params = [];
 
@@ -18,8 +44,7 @@ async function notifyUsers(
         return { usersNotified: 0, pushSent: 0 };
       }
       query = `
-        SELECT u.id, pt.token,
-               COALESCE((u.notification_preferences->>'event_announcements')::boolean, true) AS allow_event_push
+        SELECT u.id, pt.token, ${prefExpr}
         FROM users u
         LEFT JOIN push_tokens pt ON u.id = pt.user_id
         WHERE u.id = ANY($1::int[])
@@ -27,8 +52,7 @@ async function notifyUsers(
       params = [cleanIds];
     } else {
       query = `
-        SELECT u.id, pt.token,
-               COALESCE((u.notification_preferences->>'event_announcements')::boolean, true) AS allow_event_push
+        SELECT u.id, pt.token, ${prefExpr}
         FROM users u
         LEFT JOIN push_tokens pt ON u.id = pt.user_id
         WHERE u.role IN ('voluntar', 'coordonator', 'user', 'admin')
@@ -40,13 +64,22 @@ async function notifyUsers(
       return { usersNotified: 0, pushSent: 0 };
     }
 
+    const eligibleRows =
+      effectivePrefKey && respectPreferenceForInApp
+        ? usersResult.rows.filter((r) => r.allow_pref === true)
+        : usersResult.rows;
+
+    const targetUserIds = [...new Set(eligibleRows.map((r) => r.id))];
+    if (targetUserIds.length === 0) {
+      return { usersNotified: 0, pushSent: 0 };
+    }
+
     const notifRes = await pool.query(
       'INSERT INTO notifications (title, body) VALUES ($1, $2) RETURNING id',
       [title, body]
     );
     const notificationId = notifRes.rows[0].id;
 
-    const targetUserIds = [...new Set(usersResult.rows.map((r) => r.id))];
     const placeholders = targetUserIds.map((_, i) => `($${i * 2 + 1}, $${i * 2 + 2})`).join(', ');
     const flatParams = targetUserIds.flatMap((uid) => [uid, notificationId]);
 
@@ -58,7 +91,7 @@ async function notifyUsers(
     const pushTokens = [
       ...new Set(
         usersResult.rows
-          .filter((r) => r.token && (!respectEventPreference || r.allow_event_push !== false))
+          .filter((r) => r.token && (!effectivePrefKey || r.allow_pref === true))
           .map((r) => r.token)
       ),
     ];
@@ -78,4 +111,4 @@ async function notifyUsers(
   }
 }
 
-module.exports = { notifyUsers };
+module.exports = { notifyUsers, PREFERENCE_DEFAULTS };

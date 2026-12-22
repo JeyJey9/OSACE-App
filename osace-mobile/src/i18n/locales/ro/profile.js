@@ -119,6 +119,8 @@ export default {
     newEventsSub: 'Notificări când administratorii publică activități noi',
     verificationTitle: 'Status verificare student',
     verificationSub: 'Notificări la aprobarea sau respingerea cererii de verificare',
+    facultyNewsTitle: 'Noutăți Facultate (ACE)',
+    facultyNewsSub: 'Notificări când apar anunțuri noi pe site-ul ace.ucv.ro/media',
     systemNotePrefix: 'Poți dezactiva complet notificările OSACE din Setările sistemului → ',
     systemNoteBold: 'Notificări → OSACE',
   },

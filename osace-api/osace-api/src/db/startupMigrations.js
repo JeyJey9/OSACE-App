@@ -4,7 +4,7 @@
 
 const { ensureCosmeticsSchemaAndSeed } = require('../features/Cosmetics/cosmetics.service');
 
-const CURRENT_SCHEMA_VERSION = 12;
+const CURRENT_SCHEMA_VERSION = 13;
 
 async function runStartupMigrations(pool) {
   // 1. Ne asigurăm că există tabela app_settings și citim versiunea curentă a schemei
@@ -587,6 +587,32 @@ async function runStartupMigrations(pool) {
     await pool.query(`
       ALTER TABLE events
         ADD COLUMN IF NOT EXISTS hours_multiplier NUMERIC(4,2) NOT NULL DEFAULT 1.0;
+    `);
+  });
+
+  await runStep('faculty_news', async () => {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS faculty_news (
+        id SERIAL PRIMARY KEY,
+        external_id INTEGER NOT NULL UNIQUE,
+        title TEXT NOT NULL,
+        summary TEXT NOT NULL DEFAULT '',
+        content_text TEXT NOT NULL DEFAULT '',
+        content_segments JSONB NOT NULL DEFAULT '[]'::jsonb,
+        links JSONB NOT NULL DEFAULT '[]'::jsonb,
+        image_url TEXT,
+        category VARCHAR(40) NOT NULL DEFAULT 'Știri',
+        published_date DATE,
+        published_label VARCHAR(40),
+        source_url TEXT NOT NULL,
+        notified_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      ALTER TABLE faculty_news
+        ADD COLUMN IF NOT EXISTS content_segments JSONB NOT NULL DEFAULT '[]'::jsonb;
+      CREATE INDEX IF NOT EXISTS idx_faculty_news_published
+        ON faculty_news (published_date DESC NULLS LAST, external_id DESC);
     `);
   });
 

@@ -37,10 +37,12 @@ const secretSantaRoutes = require('./src/features/SecretSanta/secretSanta.routes
 const pollsRoutes = require('./src/features/Polls/polls.routes');
 const merchRoutes = require('./src/features/Merch/merch.routes');
 const cosmeticsRoutes = require('./src/features/Cosmetics/cosmetics.routes');
+const facultyNewsRoutes = require('./src/features/FacultyNews/facultyNews.routes');
 const { runStartupMigrations } = require('./src/db/startupMigrations');
 const { startCheckoutWorker } = require('./src/scripts/checkoutWorker');
 const { startBadgeWorker } = require('./src/scripts/badgeWorker');
 const { startInstagramTokenWorker } = require('./src/services/instagramTokenService');
+const { startFacultyNewsWorker } = require('./src/scripts/facultyNewsWorker');
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -199,6 +201,7 @@ app.use('/api/secret-santa', secretSantaRoutes(pool, verifyToken, verifyAdmin));
 app.use('/api/polls', pollsRoutes(pool, verifyToken, verifyManager));
 app.use('/api/merch', merchRoutes(pool, verifyToken, verifyAdmin));
 app.use('/api/cosmetics', cosmeticsRoutes(pool, verifyToken, verifyAdmin));
+app.use('/api/faculty-news', facultyNewsRoutes(pool, verifyToken, verifyManager));
 
 // Ruta rădăcină
 app.get('/', (req, res) => {
@@ -298,6 +301,7 @@ async function startServer() {
     startCheckoutWorker(pool);
     startInstagramTokenWorker(pool);
     startBadgeWorker(pool);
+    startFacultyNewsWorker(pool);
     console.log(`Serverul a pornit la http://localhost:${port}`);
   });
 
