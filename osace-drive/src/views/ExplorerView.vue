@@ -355,7 +355,9 @@
 
             <div class="docs-controls-right">
               <select v-model="sortBy" class="input-control sort-select" aria-label="Sortare documente">
-                <option value="newest">Cele mai noi</option>
+                <option value="newest">Cele mai noi (upload)</option>
+                <option value="captured_asc">Cronologic — data pozei (Vechi → Noi)</option>
+                <option value="captured_desc">Cronologic — data pozei (Noi → Vechi)</option>
                 <option value="name_asc">Nume (A–Z)</option>
                 <option value="size_desc">Dimensiune (Desc)</option>
                 <option value="type">Tip fișier</option>
@@ -830,15 +832,59 @@ const displayedDocuments = computed(() => {
     list = list.filter((d) => classifyDocFilter(d) === typeFilter.value);
   }
   if (sortBy.value === 'name_asc') {
-    list.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'ro'));
+    list.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'ro', { numeric: true }));
   } else if (sortBy.value === 'size_desc') {
     list.sort((a, b) => (Number(b.size_bytes) || 0) - (Number(a.size_bytes) || 0));
   } else if (sortBy.value === 'type') {
     list.sort((a, b) => (a.file_extension || '').localeCompare(b.file_extension || ''));
+  } else if (sortBy.value === 'captured_asc' || sortBy.value === 'captured_desc') {
+    const dir = sortBy.value === 'captured_asc' ? 1 : -1;
+    list.sort((a, b) => {
+      const ta = new Date(a.captured_at || a.created_at || 0).getTime();
+      const tb = new Date(b.captured_at || b.created_at || 0).getTime();
+      if (ta !== tb) return (ta - tb) * dir;
+      return (a.name || '').localeCompare(b.name || '', 'ro', { numeric: true }) * dir;
+    });
   } else {
     list.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
   }
   return list;
+});
+
+const syncedExifFolders = new Set();
+const isSyncingExif = ref(false);
+
+async function maybeSyncFolderExif() {
+  if (sortBy.value !== 'captured_asc' && sortBy.value !== 'captured_desc') return;
+  if (searchQuery.value || !currentFolderId.value || isSyncingExif.value) return;
+  const folderId = Number(currentFolderId.value);
+  if (!folderId || syncedExifFolders.has(folderId)) return;
+  const hasMissing = documents.value.some((d) => !d.captured_at);
+  if (!hasMissing) {
+    syncedExifFolders.add(folderId);
+    return;
+  }
+
+  syncedExifFolders.add(folderId);
+  isSyncingExif.value = true;
+  try {
+    const res = await api.post(`/archive/folders/${folderId}/sync-exif`);
+    const capturedMap = res.data?.capturedMap || {};
+    if (Object.keys(capturedMap).length > 0 && Number(currentFolderId.value) === folderId) {
+      documents.value = documents.value.map((d) =>
+        capturedMap[d.id] ? { ...d, captured_at: capturedMap[d.id] } : d
+      );
+      showToast(`S-a citit data realizării pentru ${res.data.updated} fișiere.`, 'success');
+    }
+  } catch (err) {
+    console.warn('Nu s-au putut sincroniza datele EXIF:', err);
+  } finally {
+    isSyncingExif.value = false;
+  }
+}
+
+watch([sortBy, currentFolderId], () => {
+  maybeSyncFolderExif();
 });
 
 const hasSelectableFolders = computed(() => !searchQuery.value && folders.value.some((f) => canSelectFolder(f)));

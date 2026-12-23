@@ -4,7 +4,7 @@
 
 const { ensureCosmeticsSchemaAndSeed } = require('../features/Cosmetics/cosmetics.service');
 
-const CURRENT_SCHEMA_VERSION = 13;
+const CURRENT_SCHEMA_VERSION = 14;
 
 async function runStartupMigrations(pool) {
   // 1. Ne asigurăm că există tabela app_settings și citim versiunea curentă a schemei
@@ -613,6 +613,15 @@ async function runStartupMigrations(pool) {
         ADD COLUMN IF NOT EXISTS content_segments JSONB NOT NULL DEFAULT '[]'::jsonb;
       CREATE INDEX IF NOT EXISTS idx_faculty_news_published
         ON faculty_news (published_date DESC NULLS LAST, external_id DESC);
+    `);
+  });
+
+  await runStep('archive_documents_captured_at', async () => {
+    await pool.query(`
+      ALTER TABLE archive_documents
+        ADD COLUMN IF NOT EXISTS captured_at TIMESTAMPTZ;
+      CREATE INDEX IF NOT EXISTS idx_archive_documents_folder_captured
+        ON archive_documents (folder_id, captured_at ASC NULLS LAST, id ASC);
     `);
   });
 

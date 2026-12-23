@@ -267,7 +267,7 @@ async function uploadFile({ name, mimeType, body, size, parentFolderId, descript
   const response = await drive.files.create({
     resource: fileMetadata,
     media,
-    fields: 'id, name, mimeType, size, md5Checksum, webViewLink, webContentLink, createdTime, modifiedTime, parents',
+    fields: 'id, name, mimeType, size, md5Checksum, webViewLink, webContentLink, createdTime, modifiedTime, parents, imageMediaMetadata(time)',
     supportsAllDrives: true,
   });
 
@@ -284,7 +284,7 @@ async function getFileMetadata(fileId) {
 
   const response = await drive.files.get({
     fileId,
-    fields: 'id, name, mimeType, size, md5Checksum, webViewLink, webContentLink, createdTime, modifiedTime, parents, trashed, description, properties',
+    fields: 'id, name, mimeType, size, md5Checksum, webViewLink, webContentLink, createdTime, modifiedTime, parents, trashed, description, properties, imageMediaMetadata(time)',
     supportsAllDrives: true,
   });
 
@@ -455,7 +455,7 @@ async function copyFile(fileId, { name, parentFolderId, description, properties 
   const response = await drive.files.copy({
     fileId,
     resource,
-    fields: 'id, name, mimeType, size, md5Checksum, webViewLink, webContentLink, createdTime, modifiedTime, parents',
+    fields: 'id, name, mimeType, size, md5Checksum, webViewLink, webContentLink, createdTime, modifiedTime, parents, imageMediaMetadata(time)',
     supportsAllDrives: true,
   });
 
@@ -484,12 +484,56 @@ async function listFolder(folderId, options = {}) {
     pageSize,
     pageToken,
     orderBy,
-    fields: 'nextPageToken, files(id, name, mimeType, size, md5Checksum, webViewLink, createdTime, modifiedTime, parents)',
+    fields: 'nextPageToken, files(id, name, mimeType, size, md5Checksum, webViewLink, createdTime, modifiedTime, parents, imageMediaMetadata(time))',
     supportsAllDrives: true,
     includeItemsFromAllDrives: true,
   });
 
   return response.data;
+}
+
+/**
+ * Preia rapid datele EXIF de capturare (imageMediaMetadata.time) pentru toate fisierele dintr-un folder
+ * (1 singur apel Google Drive API per 1.000 fisiere).
+ * @param {string} driveFolderId
+ * @returns {Promise<Map<string, {exifTime: string|null, name: string, mimeType: string, createdTime: string|null}>>}
+ */
+async function listFolderCaptureTimes(driveFolderId) {
+  const drive = ensureDrive();
+  const result = new Map();
+  if (!driveFolderId) return result;
+
+  const query = `'${escapeDriveQuery(driveFolderId)}' in parents and trashed = false`;
+  let pageToken = undefined;
+  let pages = 0;
+
+  while (pages < 10) {
+    pages += 1;
+    const response = await drive.files.list({
+      q: query,
+      pageSize: 1000,
+      pageToken,
+      fields: 'nextPageToken, files(id, name, mimeType, imageMediaMetadata(time), createdTime)',
+      supportsAllDrives: true,
+      includeItemsFromAllDrives: true,
+    });
+
+    const files = Array.isArray(response?.data?.files) ? response.data.files : [];
+    for (const file of files) {
+      if (!file?.id) continue;
+      result.set(file.id, {
+        exifTime: file.imageMediaMetadata?.time || null,
+        name: file.name || '',
+        mimeType: file.mimeType || '',
+        createdTime: file.createdTime || null,
+      });
+    }
+
+    pageToken = response?.data?.nextPageToken || undefined;
+    if (!pageToken) break;
+  }
+
+  return result;
 }
 
 /**
@@ -666,6 +710,7 @@ module.exports = {
   moveFile,
   copyFile,
   listFolder,
+  listFolderCaptureTimes,
   renameFolder,
   renameFile,
   untrashFile,

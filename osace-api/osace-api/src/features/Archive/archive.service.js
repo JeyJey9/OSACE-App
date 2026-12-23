@@ -20,6 +20,196 @@ function escapeLikePattern(str) {
   return String(str ?? '').replace(/[\\%_]/g, '\\$&');
 }
 
+let ensureCapturedAtPromise = null;
+
+async function ensureCapturedAtColumn(pool) {
+  if (!ensureCapturedAtPromise) {
+    ensureCapturedAtPromise = (async () => {
+      await pool.query(`
+        ALTER TABLE archive_documents
+          ADD COLUMN IF NOT EXISTS captured_at TIMESTAMPTZ;
+        CREATE INDEX IF NOT EXISTS idx_archive_documents_folder_captured
+          ON archive_documents (folder_id, captured_at ASC NULLS LAST, id ASC);
+      `);
+    })().catch((err) => {
+      ensureCapturedAtPromise = null;
+      throw err;
+    });
+  }
+  return ensureCapturedAtPromise;
+}
+
+function isSaneCaptureDate(date) {
+  if (!(date instanceof Date) || Number.isNaN(date.getTime())) return false;
+  const year = date.getUTCFullYear();
+  return year >= 2000 && year <= 2100;
+}
+
+function parseExifTime(raw) {
+  if (!raw) return null;
+  const str = String(raw).trim();
+  const exifMatch = str.match(/^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})$/);
+  if (exifMatch) {
+    const [, y, mo, d, h, mi, s] = exifMatch;
+    const iso = `${y}-${mo}-${d}T${h}:${mi}:${s}Z`;
+    const parsed = new Date(iso);
+    return isSaneCaptureDate(parsed) ? parsed : null;
+  }
+  const isoParsed = new Date(str);
+  return isSaneCaptureDate(isoParsed) ? isoParsed : null;
+}
+
+function parseFilenameCaptureTime(fileName) {
+  if (!fileName) return null;
+  const base = String(fileName).trim();
+
+  // Pattern 1: IMG_20261108_143210, PXL_20261108_143210123, VID_20261108_143210
+  let m = base.match(/(?:^|[^0-9])(20\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])[_-]([01]\d|2[0-3])([0-5]\d)([0-5]\d)(?:\d{1,3})?(?:[^0-9]|$)/);
+  if (m) {
+    const [, y, mo, d, h, mi, s] = m;
+    const parsed = new Date(`${y}-${mo}-${d}T${h}:${mi}:${s}Z`);
+    if (isSaneCaptureDate(parsed)) return parsed;
+  }
+
+  // Pattern 2: 2026-11-08_14-32-10, 2026-11-08 14.32.10, WhatsApp Image 2026-11-08 at 14.32.10
+  m = base.match(/(20\d{2})[-._](0[1-9]|1[0-2])[-._](0[1-9]|[12]\d|3[01])(?:[ T_-]+| at )([01]\d|2[0-3])[-.:]([0-5]\d)[-.:]([0-5]\d)/i);
+  if (m) {
+    const [, y, mo, d, h, mi, s] = m;
+    const parsed = new Date(`${y}-${mo}-${d}T${h}:${mi}:${s}Z`);
+    if (isSaneCaptureDate(parsed)) return parsed;
+  }
+
+  return null;
+}
+
+function extractCapturedAt({ driveFile = null, fileName = '' } = {}) {
+  const fromExif = parseExifTime(driveFile?.imageMediaMetadata?.time);
+  if (fromExif) return fromExif;
+  return parseFilenameCaptureTime(fileName || driveFile?.name || '');
+}
+
+async function _syncFolderCapturedDatesInternal(pool, folderId) {
+  await ensureCapturedAtColumn(pool);
+
+  const folderRes = await pool.query(
+    `SELECT id, drive_folder_id FROM archive_folders WHERE id = $1`,
+    [folderId]
+  );
+  if (folderRes.rowCount === 0) {
+    throw new FolderNotFoundError(folderId);
+  }
+  const driveFolderId = folderRes.rows[0].drive_folder_id;
+
+  const missingRes = await pool.query(
+    `SELECT id, drive_file_id, name, original_name
+     FROM archive_documents
+     WHERE folder_id = $1 AND status = 'active' AND captured_at IS NULL`,
+    [folderId]
+  );
+  if (missingRes.rowCount === 0) {
+    return { updated: 0, checked: 0, capturedMap: {} };
+  }
+
+  const driveMetaMap = await googleDriveService.listFolderCaptureTimes(driveFolderId);
+  const updateIds = [];
+  const updateTimestamps = [];
+  const capturedMap = {};
+
+  for (const doc of missingRes.rows) {
+    const entry = driveMetaMap.get(doc.drive_file_id);
+    const parsed = extractCapturedAt({
+      driveFile: entry ? { imageMediaMetadata: { time: entry.exifTime }, name: entry.name } : null,
+      fileName: doc.original_name || doc.name || '',
+    });
+    if (parsed) {
+      const iso = parsed.toISOString();
+      updateIds.push(doc.id);
+      updateTimestamps.push(iso);
+      capturedMap[doc.id] = iso;
+    }
+  }
+
+  if (updateIds.length > 0) {
+    await pool.query(
+      `UPDATE archive_documents AS d
+       SET captured_at = v.ts
+       FROM unnest($1::int[], $2::timestamptz[]) AS v(id, ts)
+       WHERE d.id = v.id`,
+      [updateIds, updateTimestamps]
+    );
+  }
+
+  return {
+    updated: updateIds.length,
+    checked: missingRes.rowCount,
+    capturedMap,
+  };
+}
+
+async function syncFolderCapturedDates(pool, userOrId, folderId) {
+  const user = normalizeUser(userOrId);
+  const parsedFolderId = parseInt(folderId, 10);
+  if (Number.isNaN(parsedFolderId) || parsedFolderId <= 0) {
+    const err = new Error('ID folder invalid.');
+    err.statusCode = 400;
+    throw err;
+  }
+  const canView = await checkFolderAccess(pool, user, parsedFolderId, 'view');
+  if (!canView) {
+    throw new ArchivePermissionDeniedError('sincronizarea datelor EXIF ale acestui folder');
+  }
+  return _syncFolderCapturedDatesInternal(pool, parsedFolderId);
+}
+
+async function syncPublicShareCapturedDates(pool, token, { password = null, folderId = null } = {}) {
+  const res = await pool.query('SELECT * FROM archive_share_links WHERE token = $1', [String(token || '')]);
+  if (res.rowCount === 0 || !res.rows[0].is_active) {
+    const err = new Error('Link-ul de partajare nu există sau a fost revocat.');
+    err.statusCode = 404;
+    throw err;
+  }
+  const row = res.rows[0];
+  if (row.expires_at && new Date(row.expires_at) < new Date()) {
+    const err = new Error('Acest link de partajare a expirat.');
+    err.statusCode = 410;
+    throw err;
+  }
+  if (row.password_hash) {
+    const provided = password ? String(password).trim() : '';
+    if (!provided) {
+      const err = new Error('Acest link este protejat cu parolă.');
+      err.statusCode = 403;
+      throw err;
+    }
+    const validPass = await argon2.verify(row.password_hash, provided);
+    if (!validPass) {
+      const err = new Error('Parola introdusă este incorectă.');
+      err.statusCode = 403;
+      throw err;
+    }
+  }
+  if (!row.folder_id) {
+    return { updated: 0, checked: 0, capturedMap: {} };
+  }
+  let targetFolderId = row.folder_id;
+  if (folderId !== null && folderId !== undefined && folderId !== '') {
+    const parsedId = parseInt(folderId, 10);
+    if (Number.isNaN(parsedId) || parsedId <= 0) {
+      const err = new Error('ID folder invalid.');
+      err.statusCode = 400;
+      throw err;
+    }
+    const inSubtree = await isFolderWithinSubtree(pool, row.folder_id, parsedId);
+    if (!inSubtree) {
+      const err = new Error('Folderul solicitat nu face parte din resursa partajată.');
+      err.statusCode = 403;
+      throw err;
+    }
+    targetFolderId = parsedId;
+  }
+  return _syncFolderCapturedDatesInternal(pool, targetFolderId);
+}
+
 function normalizeUser(userOrId, roleIfLegacy) {
   if (userOrId && typeof userOrId === 'object') {
     return {
@@ -282,6 +472,7 @@ async function getAllAccessibleFolders(pool, userOrId, { requireUpload = false }
  */
 async function getRootContents(pool, userOrId) {
   const user = normalizeUser(userOrId);
+  await ensureCapturedAtColumn(pool);
   const [folders, effectivePermissions, rootDocsRes] = await Promise.all([
     getFolders(pool, user, null),
     getEffectiveFolderPermissions(pool, user, null),
@@ -289,7 +480,7 @@ async function getRootContents(pool, userOrId) {
       `SELECT d.id, d.drive_file_id, d.folder_id, d.name, d.original_name, d.mime_type,
               d.file_extension, d.size_bytes, d.checksum_sha256, COALESCE(d.version, 1) AS version,
               d.category, d.department_id, d.event_id, d.academic_year, d.status,
-              d.uploaded_by, d.description, d.tags, d.created_at, d.updated_at,
+              d.uploaded_by, d.description, d.tags, d.created_at, d.updated_at, d.captured_at,
               ${user.role === 'admin' ? 'd.drive_web_view_link,' : 'NULL AS drive_web_view_link,'}
               u.display_name AS uploaded_by_name, u.avatar_url AS uploaded_by_avatar
        FROM archive_documents d
@@ -343,6 +534,7 @@ async function getFolderContents(pool, userOrId, folderId, ip = null) {
     throw new ArchivePermissionDeniedError('vizualizarea acestui folder');
   }
 
+  await ensureCapturedAtColumn(pool);
   const [breadcrumbsRes, subfolders, docsRes] = await Promise.all([
     pool.query(
       `WITH RECURSIVE chain AS (
@@ -363,7 +555,7 @@ async function getFolderContents(pool, userOrId, folderId, ip = null) {
       `SELECT d.id, d.drive_file_id, d.folder_id, d.name, d.original_name, d.mime_type,
               d.file_extension, d.size_bytes, d.checksum_sha256, COALESCE(d.version, 1) AS version,
               d.category, d.department_id, d.event_id, d.academic_year, d.status,
-              d.uploaded_by, d.description, d.tags, d.created_at, d.updated_at,
+              d.uploaded_by, d.description, d.tags, d.created_at, d.updated_at, d.captured_at,
               ${user.role === 'admin' ? 'd.drive_web_view_link,' : 'NULL AS drive_web_view_link,'}
               u.display_name AS uploaded_by_name, u.avatar_url AS uploaded_by_avatar
        FROM archive_documents d
@@ -969,12 +1161,14 @@ async function uploadDocument(pool, userOrId, file, metadata = {}, ip = null) {
       ? tags
       : (typeof tags === 'string' && tags ? tags.split(',').map((t) => t.trim()).filter(Boolean) : []);
 
+    await ensureCapturedAtColumn(pool);
+    const capturedAt = extractCapturedAt({ driveFile, fileName: originalName });
     const docRes = await client.query(
       `INSERT INTO archive_documents (
         drive_file_id, folder_id, name, original_name, mime_type, file_extension,
         size_bytes, checksum_sha256, category, department_id, event_id, academic_year,
-        status, version, uploaded_by, drive_web_view_link, description, tags
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'active', 1, $13, $14, $15, $16)
+        status, version, uploaded_by, drive_web_view_link, description, tags, captured_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'active', 1, $13, $14, $15, $16, $17)
       RETURNING *`,
       [
         driveFile.id,
@@ -993,6 +1187,7 @@ async function uploadDocument(pool, userOrId, file, metadata = {}, ip = null) {
         driveFile.webViewLink || null,
         description || null,
         parsedTags,
+        capturedAt,
       ]
     );
 
@@ -1238,12 +1433,14 @@ async function finalizeDirectUpload(pool, userOrId, params = {}, ip = null) {
       md5Checksum: driveFile.md5Checksum || null,
     };
 
+    await ensureCapturedAtColumn(pool);
+    const capturedAt = extractCapturedAt({ driveFile, fileName: resolvedOriginal });
     const docRes = await client.query(
       `INSERT INTO archive_documents (
         drive_file_id, folder_id, name, original_name, mime_type, file_extension,
         size_bytes, checksum_sha256, category, department_id, event_id, academic_year,
-        status, version, uploaded_by, drive_web_view_link, description, tags, metadata
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'active', 1, $13, $14, $15, $16, $17)
+        status, version, uploaded_by, drive_web_view_link, description, tags, metadata, captured_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'active', 1, $13, $14, $15, $16, $17, $18)
       RETURNING *`,
       [
         driveFile.id,
@@ -1263,6 +1460,7 @@ async function finalizeDirectUpload(pool, userOrId, params = {}, ip = null) {
         description || null,
         parsedTags,
         JSON.stringify(docMetadata),
+        capturedAt,
       ]
     );
 
@@ -1778,13 +1976,14 @@ async function deleteDocument(pool, userOrId, documentId, ip = null) {
  * Căutare documente în arhivă (cu filtrare batch fără N+1).
  */
 async function searchDocuments(pool, userOrId, { query, category, departmentId, year, limit = 50, offset = 0 }) {
+  await ensureCapturedAtColumn(pool);
   const user = normalizeUser(userOrId);
   let sql = `
     SELECT d.id, d.drive_file_id, d.folder_id, d.name, d.original_name, d.mime_type,
            d.file_extension, d.size_bytes, d.checksum_sha256, COALESCE(d.version, 1) AS version,
            d.category, d.department_id, d.academic_year, d.uploaded_by,
            ${user.role === 'admin' ? 'd.drive_web_view_link,' : 'NULL AS drive_web_view_link,'}
-           d.description, d.tags, d.created_at,
+           d.description, d.tags, d.created_at, d.captured_at,
            f.name AS folder_name, f.logical_path AS folder_path,
            u.display_name AS uploaded_by_name
     FROM archive_documents d
@@ -2809,11 +3008,12 @@ async function resolvePublicShare(pool, token, password = null, ip = null, reque
     }
   }
 
+  await ensureCapturedAtColumn(pool);
   let payload;
   let activeSubFolderId = null;
   if (row.document_id) {
     const docRes = await pool.query(
-      `SELECT id, folder_id, name, original_name, mime_type, file_extension, size_bytes, COALESCE(version, 1) AS version, category, created_at
+      `SELECT id, folder_id, name, original_name, mime_type, file_extension, size_bytes, COALESCE(version, 1) AS version, category, created_at, captured_at
        FROM archive_documents
        WHERE id = $1 AND status = 'active'`,
       [row.document_id]
@@ -2874,7 +3074,7 @@ async function resolvePublicShare(pool, token, password = null, ip = null, reque
         [targetFolder.id]
       ),
       pool.query(
-        `SELECT id, folder_id, name, original_name, mime_type, file_extension, size_bytes, COALESCE(version, 1) AS version, category, created_at
+        `SELECT id, folder_id, name, original_name, mime_type, file_extension, size_bytes, COALESCE(version, 1) AS version, category, created_at, captured_at
          FROM archive_documents
          WHERE folder_id = $1 AND status = 'active'
          ORDER BY created_at DESC`,
@@ -3460,13 +3660,15 @@ async function copyVerifiedDocumentRow(pool, user, doc, targetFolderId, targetDr
   try {
     await client.query('BEGIN');
 
+    await ensureCapturedAtColumn(pool);
+    const copiedCapturedAt = doc.captured_at || extractCapturedAt({ driveFile: driveCopy, fileName: doc.original_name || copyName });
     const sizeBytes = Number(driveCopy.size || doc.size_bytes || 0);
     const docRes = await client.query(
       `INSERT INTO archive_documents (
         drive_file_id, folder_id, name, original_name, mime_type, file_extension,
         size_bytes, checksum_sha256, category, department_id, event_id, academic_year,
-        status, version, uploaded_by, drive_web_view_link, description, tags
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'active', 1, $13, $14, $15, $16)
+        status, version, uploaded_by, drive_web_view_link, description, tags, captured_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'active', 1, $13, $14, $15, $16, $17)
       RETURNING *`,
       [
         driveCopy.id,
@@ -3485,6 +3687,7 @@ async function copyVerifiedDocumentRow(pool, user, doc, targetFolderId, targetDr
         driveCopy.webViewLink || null,
         doc.description || null,
         Array.isArray(doc.tags) ? doc.tags : [],
+        copiedCapturedAt,
       ]
     );
 
@@ -4427,13 +4630,15 @@ async function finalizePublicDropzoneDirectUpload(
   try {
     await client.query('BEGIN');
 
+    await ensureCapturedAtColumn(pool);
+    const dzDirectCapturedAt = extractCapturedAt({ driveFile, fileName: resolvedOriginal });
     const docRes = await client.query(
       `INSERT INTO archive_documents (
          drive_file_id, folder_id, name, original_name, mime_type, file_extension,
          size_bytes, checksum_sha256, category, department_id, status, version,
-         uploaded_by, drive_web_view_link, description, tags, metadata
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'active', 1, $11, $12, $13, $14, $15)
-       RETURNING id, name, size_bytes, created_at`,
+         uploaded_by, drive_web_view_link, description, tags, metadata, captured_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'active', 1, $11, $12, $13, $14, $15, $16)
+       RETURNING id, name, size_bytes, created_at, captured_at`,
       [
         driveFile.id,
         row.folder_id,
@@ -4450,6 +4655,7 @@ async function finalizePublicDropzoneDirectUpload(
         uploadMeta.description,
         uploadMeta.tags,
         JSON.stringify(uploadMeta.metadata),
+        dzDirectCapturedAt,
       ]
     );
     const newDoc = docRes.rows[0];
@@ -4564,13 +4770,15 @@ async function uploadPublicDropzoneFile(
   try {
     await client.query('BEGIN');
 
+    await ensureCapturedAtColumn(pool);
+    const dzCapturedAt = extractCapturedAt({ driveFile, fileName: file.originalname });
     const docRes = await client.query(
       `INSERT INTO archive_documents (
          drive_file_id, folder_id, name, original_name, mime_type, file_extension,
          size_bytes, checksum_sha256, category, department_id, status, version,
-         uploaded_by, drive_web_view_link, description, tags, metadata
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'active', 1, $11, $12, $13, $14, $15)
-       RETURNING id, name, size_bytes, created_at`,
+         uploaded_by, drive_web_view_link, description, tags, metadata, captured_at
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'active', 1, $11, $12, $13, $14, $15, $16)
+       RETURNING id, name, size_bytes, created_at, captured_at`,
       [
         driveFile.id,
         row.folder_id,
@@ -4587,6 +4795,7 @@ async function uploadPublicDropzoneFile(
         uploadMeta.description,
         uploadMeta.tags,
         JSON.stringify(uploadMeta.metadata),
+        dzCapturedAt,
       ]
     );
     const newDoc = docRes.rows[0];
@@ -4636,6 +4845,11 @@ async function uploadPublicDropzoneFile(
 module.exports = {
   logArchiveAccess,
   buildCopyName,
+  parseExifTime,
+  parseFilenameCaptureTime,
+  extractCapturedAt,
+  syncFolderCapturedDates,
+  syncPublicShareCapturedDates,
   initDefaultFolderStructure,
   getFolders,
   getAllAccessibleFolders,

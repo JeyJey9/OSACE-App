@@ -19,8 +19,8 @@ import { useResponsiveLayout, MAX_UI_FONT_SCALE } from '../../utils/responsive';
 
 export default function CustomDrawerContent(props) {
   const { user, logout } = useAuth();
-  const { isSmallPhone, isCompact } = useResponsiveLayout();
-  const drawerAvatarSize = isSmallPhone ? 44 : isCompact ? 48 : 52;
+  const { isSmallPhone } = useResponsiveLayout();
+  const drawerAvatarSize = isSmallPhone ? 48 : 54;
   const { colors, isDark, toggleTheme } = useThemeColor();
   const { restart: restartTutorial } = useTutorial() || {};
   const { t, language, setLanguage } = useTranslation();
@@ -280,34 +280,61 @@ export default function CustomDrawerContent(props) {
   const [showFeedbackMenu, setShowFeedbackMenu] = React.useState(false);
 
   const currentRouteName = props.state.routeNames[props.state.index];
+  const isProfileFocused = currentRouteName === 'Profile';
+  const hasSecretSanta = Boolean(features?.secret_santa_enabled);
+  const hasAdminStats = user?.role === 'admin' || user?.role === 'coordonator';
 
-  const CustomDrawerItem = ({ label, icon, navigateTo, activeIconColor = colors.primary }) => {
+  const navigateWithHaptic = (routeName) => {
+    try {
+      Haptics.selectionAsync();
+    } catch {}
+    props.navigation.navigate(routeName);
+  };
+
+  const DrawerRow = ({ label, icon, activeIcon, navigateTo, accentColor = colors.primary }) => {
     const isFocused = currentRouteName === navigateTo;
-
     return (
       <TouchableOpacity
         style={[
-          styles.drawerItem,
-          isFocused && styles.drawerItemFocused
+          styles.drawerRow,
+          isFocused && {
+            backgroundColor: accentColor + (isDark ? '20' : '12'),
+          },
         ]}
-        onPress={() => props.navigation.navigate(navigateTo)}
+        onPress={() => navigateWithHaptic(navigateTo)}
+        activeOpacity={0.75}
       >
-        <View style={[
-          styles.iconContainer,
-          isFocused ? { backgroundColor: activeIconColor + '20' } : { backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : '#f0f0f0' }
-        ]}>
+        <View
+          style={[
+            styles.rowIconBox,
+            {
+              backgroundColor: isFocused
+                ? accentColor + '26'
+                : isDark
+                  ? 'rgba(255,255,255,0.06)'
+                  : 'rgba(15,23,42,0.05)',
+            },
+          ]}
+        >
           <Ionicons
-            name={icon}
-            size={20}
-            color={isFocused ? activeIconColor : colors.textSecondary}
+            name={isFocused ? activeIcon : icon}
+            size={18}
+            color={isFocused ? accentColor : colors.textSecondary}
           />
         </View>
-        <Text style={[
-          styles.drawerItemLabel,
-          isFocused && { color: activeIconColor, fontWeight: '800' }
-        ]}>
+        <Text
+          style={[
+            styles.rowLabel,
+            isFocused && { color: accentColor, fontWeight: '700' },
+          ]}
+          numberOfLines={1}
+          maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+        >
           {label}
         </Text>
+        {isFocused && (
+          <View style={[styles.rowActiveDot, { backgroundColor: accentColor }]} />
+        )}
       </TouchableOpacity>
     );
   };
@@ -315,9 +342,19 @@ export default function CustomDrawerContent(props) {
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right', 'bottom']}>
 
-      {/* 1. Premium Header Profile Card */}
+      {/* 1. Profile Card Header (Larger Avatar + Full-Width Email) + Single-Row Controls */}
       <View style={styles.header}>
-        <View style={styles.profileCard}>
+        <TouchableOpacity
+          style={[
+            styles.profileCard,
+            isProfileFocused && {
+              borderColor: STANDARD_BLUE + '65',
+              backgroundColor: STANDARD_BLUE + (isDark ? '18' : '0D'),
+            },
+          ]}
+          onPress={() => navigateWithHaptic('Profile')}
+          activeOpacity={0.8}
+        >
           <View style={styles.profileRow}>
             <FramedAvatar
               uri={user?.avatar_url}
@@ -331,9 +368,9 @@ export default function CustomDrawerContent(props) {
               animated={false}
               fallbackBorderColor={STANDARD_BLUE + '40'}
               innerBg={colors.card}
-              style={{ marginRight: isSmallPhone ? 8 : 10 }}
+              style={{ marginRight: 12 }}
             />
-            <View style={[styles.profileInfo, { minWidth: 0 }]}>
+            <View style={styles.profileInfo}>
               <Text
                 style={styles.headerName}
                 numberOfLines={1}
@@ -346,17 +383,15 @@ export default function CustomDrawerContent(props) {
                   title={user?.profile_title || user?.profile_title_key}
                   size="xs"
                   animated={false}
-                  style={{ alignSelf: 'flex-start', marginTop: 3, marginBottom: 2, maxWidth: '100%' }}
+                  style={{ alignSelf: 'flex-start', marginTop: 3, maxWidth: '100%' }}
                 />
               )}
-              <Text
-                style={styles.headerEmail}
-                numberOfLines={1}
-                maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+              <View
+                style={[
+                  styles.roleBadge,
+                  { backgroundColor: roleInfo.color + '20', borderColor: roleInfo.color + '40' },
+                ]}
               >
-                {user?.email}
-              </Text>
-              <View style={[styles.roleBadge, { backgroundColor: roleInfo.color + '20', borderColor: roleInfo.color + '40' }]}>
                 <Text
                   style={[styles.roleText, { color: roleInfo.color }]}
                   numberOfLines={1}
@@ -367,23 +402,27 @@ export default function CustomDrawerContent(props) {
               </View>
             </View>
           </View>
-        </View>
 
-        {/* Theme Toggle Strip */}
-        <View style={styles.themeRow}>
-          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <Ionicons name={isDark ? "moon" : "sunny"} size={18} color={colors.textSecondary} />
-            <Text style={styles.themeText}>{t('navigation.drawer.appearance')}</Text>
+          <View style={styles.emailChevronRow}>
+            <Text
+              style={styles.headerEmail}
+              numberOfLines={1}
+              ellipsizeMode="tail"
+              maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+            >
+              {user?.email}
+            </Text>
+            <Ionicons
+              name="chevron-forward"
+              size={15}
+              color={isProfileFocused ? STANDARD_BLUE : colors.textSecondary}
+            />
           </View>
+        </TouchableOpacity>
+
+        {/* Single-Row Theme + Language Controls */}
+        <View style={styles.headerControlsRow}>
           <ThemeToggleSwitch isDark={isDark} onToggle={toggleTheme} colors={colors} />
-        </View>
-
-        {/* Language Toggle Strip */}
-        <View style={[styles.themeRow, { marginTop: 10 }]}>
-          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <Ionicons name="language-outline" size={18} color={colors.textSecondary} />
-            <Text style={styles.themeText}>{t('navigation.drawer.language')}</Text>
-          </View>
           <View style={styles.langPillGroup}>
             {['ro', 'en'].map((code) => {
               const selected = language === code;
@@ -412,59 +451,96 @@ export default function CustomDrawerContent(props) {
         </View>
       </View>
 
-      {/* 2. Menu Sections */}
-      <ScrollView style={styles.scrollContainer} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 20 }}>
+      {/* 2. Material 3 Dense Navigation List */}
+      <ScrollView
+        style={styles.scrollContainer}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
+      >
+        <DrawerRow
+          label={t('navigation.drawer.home')}
+          icon="home-outline"
+          activeIcon="home"
+          navigateTo="HomeTabs"
+          accentColor={colors.primary}
+        />
 
-        {/* Navigare */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>{t('navigation.drawer.navigation')}</Text>
-          <CustomDrawerItem label={t('navigation.drawer.home')} icon="home" navigateTo="HomeTabs" activeIconColor={colors.primary} />
-          <CustomDrawerItem label={t('navigation.drawer.profile')} icon="person" navigateTo="Profile" activeIconColor={colors.primary} />
-        </View>
+        <View style={styles.divider} />
 
-        {/* Comunitate */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>{t('navigation.drawer.community')}</Text>
-          <CustomDrawerItem label={t('navigation.drawer.leaderboard')} icon="trophy" navigateTo="Leaderboard" activeIconColor="#f39c12" />
-          <CustomDrawerItem label={t('navigation.drawer.badges')} icon="ribbon" navigateTo="BadgeCatalog" activeIconColor="#e74c3c" />
-          <CustomDrawerItem label={t('navigation.drawer.map')} icon="map" navigateTo="Map" activeIconColor="#27ae60" />
-          <CustomDrawerItem label={t('navigation.drawer.facultyNews')} icon="school" navigateTo="FacultyNews" activeIconColor="#0284c7" />
-          <CustomDrawerItem label={t('navigation.drawer.drive')} icon="folder-open" navigateTo="Drive" activeIconColor="#2563eb" />
-          {features?.merch_shop_enabled && (
-            <CustomDrawerItem
-              label={t('navigation.drawer.pointsShop')}
-              icon="storefront"
-              navigateTo="PointsShop"
-              activeIconColor="#0284c7"
-            />
-          )}
-        </View>
-
-        {/* Sezonier (doar când e activat din Admin) */}
-        {features?.secret_santa_enabled && (
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>{t('navigation.drawer.seasonal')}</Text>
-            <CustomDrawerItem
-              label={t('navigation.drawer.secretSanta')}
-              icon="gift"
-              navigateTo="SecretSanta"
-              activeIconColor="#dc2626"
-            />
-          </View>
+        <Text style={styles.sectionTitle}>{t('navigation.drawer.community')}</Text>
+        <DrawerRow
+          label={t('navigation.drawer.leaderboard')}
+          icon="trophy-outline"
+          activeIcon="trophy"
+          navigateTo="Leaderboard"
+          accentColor="#f39c12"
+        />
+        <DrawerRow
+          label={t('navigation.drawer.badges')}
+          icon="ribbon-outline"
+          activeIcon="ribbon"
+          navigateTo="BadgeCatalog"
+          accentColor="#e74c3c"
+        />
+        <DrawerRow
+          label={t('navigation.drawer.map')}
+          icon="map-outline"
+          activeIcon="map"
+          navigateTo="Map"
+          accentColor="#27ae60"
+        />
+        <DrawerRow
+          label={t('navigation.drawer.facultyNews')}
+          icon="school-outline"
+          activeIcon="school"
+          navigateTo="FacultyNews"
+          accentColor="#0284c7"
+        />
+        <DrawerRow
+          label={t('navigation.drawer.drive')}
+          icon="folder-open-outline"
+          activeIcon="folder-open"
+          navigateTo="Drive"
+          accentColor="#2563eb"
+        />
+        {features?.merch_shop_enabled && (
+          <DrawerRow
+            label={t('navigation.drawer.pointsShop')}
+            icon="storefront-outline"
+            activeIcon="storefront"
+            navigateTo="PointsShop"
+            accentColor="#0ea5e9"
+          />
+        )}
+        {hasSecretSanta && (
+          <DrawerRow
+            label={t('navigation.drawer.secretSanta')}
+            icon="gift-outline"
+            activeIcon="gift"
+            navigateTo="SecretSanta"
+            accentColor="#dc2626"
+          />
         )}
 
-        {/* Administrare (DOAR PENTRU ADMIN/COORDONATOR) */}
-        {(user?.role === 'admin' || user?.role === 'coordonator') && (
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>{t('navigation.drawer.administration')}</Text>
-            <CustomDrawerItem label={t('navigation.drawer.statsDashboard')} icon="stats-chart" navigateTo="Statistics" activeIconColor="#8e44ad" />
-          </View>
+        {hasAdminStats && (
+          <>
+            <View style={styles.divider} />
+            <DrawerRow
+              label={t('navigation.drawer.statsDashboard')}
+              icon="stats-chart-outline"
+              activeIcon="stats-chart"
+              navigateTo="Statistics"
+              accentColor="#8e44ad"
+            />
+          </>
         )}
-        {/* Feedback & Asistență */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>{t('navigation.drawer.support')}</Text>
+
+        <View style={styles.divider} />
+
+        {/* Compact Centered Support Row */}
+        <View style={styles.supportRow}>
           <TouchableOpacity
-            style={styles.drawerItem}
+            style={styles.supportPill}
             onPress={() => {
               props.navigation.closeDrawer();
               props.navigation.navigate('HomeTabs', { screen: 'AppTabs', params: { screen: 'Noutăți' } });
@@ -472,21 +548,31 @@ export default function CustomDrawerContent(props) {
                 restartTutorial?.();
               }, 300);
             }}
+            activeOpacity={0.78}
           >
-            <View style={[styles.iconContainer, { backgroundColor: isDark ? 'rgba(56, 189, 248, 0.15)' : 'rgba(2, 132, 199, 0.1)' }]}>
-              <Ionicons name="school-outline" size={20} color={colors.primary} />
-            </View>
-            <Text style={styles.drawerItemLabel}>{t('navigation.drawer.tutorial')}</Text>
+            <Ionicons name="school-outline" size={16} color={colors.primary} />
+            <Text
+              style={styles.supportPillLabel}
+              numberOfLines={1}
+              maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+            >
+              {t('navigation.drawer.tutorial')}
+            </Text>
           </TouchableOpacity>
 
           <TouchableOpacity
-            style={styles.drawerItem}
+            style={styles.supportPill}
             onPress={() => setShowFeedbackMenu(true)}
+            activeOpacity={0.78}
           >
-            <View style={[styles.iconContainer, { backgroundColor: isDark ? 'rgba(39, 174, 96, 0.15)' : 'rgba(39, 174, 96, 0.1)' }]}>
-              <Ionicons name="chatbubble-ellipses-outline" size={20} color="#27ae60" />
-            </View>
-            <Text style={styles.drawerItemLabel}>{t('navigation.drawer.help')}</Text>
+            <Ionicons name="chatbubble-ellipses-outline" size={16} color="#27ae60" />
+            <Text
+              style={styles.supportPillLabel}
+              numberOfLines={1}
+              maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+            >
+              {t('navigation.drawer.help')}
+            </Text>
           </TouchableOpacity>
         </View>
       </ScrollView>
@@ -552,18 +638,22 @@ export default function CustomDrawerContent(props) {
         </Pressable>
       </Modal>
 
-      {/* 3. Footer */}
+      {/* 3. Compact Single-Row Footer */}
       <View style={styles.footer}>
-        <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
-          <View style={[styles.iconContainer, { backgroundColor: 'rgba(192, 57, 43, 0.1)' }]}>
-            <Ionicons name="log-out" size={20} color="#C0392B" />
-          </View>
-          <Text style={styles.logoutText}>{t('navigation.drawer.logout')}</Text>
+        <TouchableOpacity style={styles.logoutPill} onPress={handleLogout} activeOpacity={0.78}>
+          <Ionicons name="log-out-outline" size={16} color="#E74C3C" />
+          <Text
+            style={styles.logoutText}
+            numberOfLines={1}
+            maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+          >
+            {t('navigation.drawer.logout')}
+          </Text>
         </TouchableOpacity>
 
         {/* PATCH NOTES TRIGGER */}
         <TouchableOpacity
-          activeOpacity={0.7}
+          activeOpacity={0.75}
           onPress={() => {
             updateSubsolStage(0);
             glideAnim.setValue(0);
@@ -573,29 +663,10 @@ export default function CustomDrawerContent(props) {
             currentScrollYRef.current = 0;
             setShowDevNotes(true);
           }}
-          style={{
-            marginTop: 10,
-            paddingVertical: 6,
-            paddingHorizontal: 12,
-            alignItems: 'center',
-            backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.03)',
-            borderRadius: 12,
-            alignSelf: 'center',
-          }}
+          style={styles.versionPill}
         >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <Text style={{
-              color: colors.textPrimary,
-              fontSize: 12,
-              fontWeight: '600',
-              letterSpacing: 0.5
-            }}>
-              {t('navigation.drawer.versionLabel', { version: APP_VERSION })}
-            </Text>
-            <View style={{ backgroundColor: STANDARD_BLUE + '20', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
-              <Text style={{ color: STANDARD_BLUE, fontSize: 10, fontWeight: '700' }}>{t('navigation.drawer.patchNotesPill')}</Text>
-            </View>
-          </View>
+          <Ionicons name="sparkles-outline" size={12} color={STANDARD_BLUE} />
+          <Text style={styles.versionPillText}>V{APP_VERSION}</Text>
         </TouchableOpacity>
       </View>
 
@@ -848,142 +919,204 @@ const createStyles = (colors, isDark, STANDARD_BLUE) => StyleSheet.create({
     backgroundColor: colors.background,
   },
   header: {
-    padding: 20,
-    paddingTop: 30,
+    paddingHorizontal: 14,
+    paddingTop: 10,
+    paddingBottom: 12,
     backgroundColor: colors.card,
     borderBottomWidth: 1,
-    borderBottomColor: isDark ? 'rgba(255,255,255,0.06)' : colors.border,
+    borderBottomColor: isDark ? 'rgba(255,255,255,0.07)' : colors.border,
   },
   profileCard: {
     backgroundColor: isDark ? 'rgba(255,255,255,0.05)' : colors.background,
-    borderRadius: 20,
-    padding: 16,
-    marginBottom: 16,
+    borderRadius: 18,
+    padding: 12,
     borderWidth: 1,
-    borderColor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)',
+    borderColor: isDark ? 'rgba(255,255,255,0.07)' : 'rgba(15,23,42,0.06)',
   },
   profileRow: {
     flexDirection: 'row',
     alignItems: 'center',
   },
-  avatarImage: {
-    width: 56,
-    height: 56,
-    borderRadius: 18,
-    marginRight: 14,
-  },
   profileInfo: {
     flex: 1,
+    minWidth: 0,
   },
   headerName: {
-    fontSize: 17,
+    fontSize: 16.5,
     fontWeight: '900',
     color: colors.textPrimary,
   },
-  headerEmail: {
-    fontSize: 12,
-    color: colors.textSecondary,
-    marginTop: 2,
-  },
   roleBadge: {
     alignSelf: 'flex-start',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-    marginTop: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 5,
+    marginTop: 5,
     borderWidth: 1,
   },
   roleText: {
-    fontSize: 9,
+    fontSize: 8.5,
     fontWeight: '900',
-    letterSpacing: 1,
+    letterSpacing: 0.8,
   },
-  themeRow: {
+  emailChevronRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 5,
+    justifyContent: 'space-between',
+    marginTop: 9,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.06)',
+    gap: 6,
   },
-  themeText: {
-    marginLeft: 8,
-    fontSize: 13,
-    fontWeight: '600',
+  headerEmail: {
+    flex: 1,
+    fontSize: 12,
     color: colors.textSecondary,
+  },
+  headerControlsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 10,
+    paddingHorizontal: 2,
   },
   langPillGroup: {
     flexDirection: 'row',
     backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#e2e8f0',
-    borderRadius: 10,
+    borderRadius: 9,
     padding: 2,
     gap: 2,
   },
   langPillBtn: {
-    paddingHorizontal: 10,
+    paddingHorizontal: 9,
     paddingVertical: 4,
-    borderRadius: 8,
+    borderRadius: 7,
   },
   langPillText: {
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: '800',
     color: colors.textSecondary,
   },
   scrollContainer: {
     flex: 1,
   },
-  section: {
-    marginTop: 24,
-    paddingHorizontal: 20,
+  scrollContent: {
+    paddingHorizontal: 12,
+    paddingTop: 8,
+    paddingBottom: 14,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: isDark ? 'rgba(255,255,255,0.07)' : 'rgba(15,23,42,0.07)',
+    marginVertical: 6,
+    marginHorizontal: 8,
   },
   sectionTitle: {
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '800',
     color: colors.textSecondary,
-    letterSpacing: 1.5,
-    marginBottom: 12,
-    marginLeft: 4,
+    letterSpacing: 1.2,
+    marginTop: 4,
+    marginBottom: 4,
+    marginLeft: 12,
   },
-  drawerItem: {
+  drawerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    borderRadius: 16,
-    marginBottom: 4,
-  },
-  drawerItemFocused: {
-    backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : '#ffffff',
-  },
-  iconContainer: {
-    width: 38,
-    height: 38,
+    minHeight: 44,
+    paddingVertical: 7,
+    paddingHorizontal: 10,
     borderRadius: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 14,
+    marginBottom: 2,
   },
-  drawerItemLabel: {
-    fontSize: 15,
+  rowIconBox: {
+    width: 30,
+    height: 30,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  rowLabel: {
+    flex: 1,
+    fontSize: 14.5,
+    fontWeight: '600',
+    color: colors.textPrimary,
+  },
+  rowActiveDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    marginLeft: 8,
+  },
+  supportRow: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingHorizontal: 4,
+    marginTop: 4,
+  },
+  supportPill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: colors.card,
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderWidth: 1,
+    borderColor: isDark ? 'rgba(255,255,255,0.07)' : 'rgba(15,23,42,0.06)',
+  },
+  supportPillLabel: {
+    fontSize: 13,
     fontWeight: '600',
     color: colors.textPrimary,
   },
   footer: {
-    padding: 20,
-    paddingBottom: 30,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     backgroundColor: colors.card,
     borderTopWidth: 1,
     borderTopColor: isDark ? 'rgba(255,255,255,0.06)' : colors.border,
+    gap: 8,
   },
-  logoutButton: {
+  logoutPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 4,
+    gap: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 10,
+    backgroundColor: 'rgba(231, 76, 60, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(231, 76, 60, 0.25)',
   },
   logoutText: {
-    marginLeft: 14,
-    fontSize: 16,
-    color: '#C0392B',
-    fontWeight: 'bold',
+    fontSize: 12.5,
+    color: '#E74C3C',
+    fontWeight: '700',
+  },
+  versionPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 10,
+    backgroundColor: STANDARD_BLUE + '18',
+    borderWidth: 1,
+    borderColor: STANDARD_BLUE + '35',
+  },
+  versionPillText: {
+    color: STANDARD_BLUE,
+    fontSize: 11.5,
+    fontWeight: '800',
+    letterSpacing: 0.4,
   },
   modalOverlay: {
     flex: 1,

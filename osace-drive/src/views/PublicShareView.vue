@@ -129,7 +129,7 @@
           </div>
 
           <div v-if="shareData.documents?.length > 0">
-            <div v-if="shareData.subfolders?.length > 0 || canDownloadFolder" class="public-files-toolbar">
+            <div v-if="shareData.subfolders?.length > 0 || canDownloadFolder || shareData.documents.length > 1" class="public-files-toolbar">
               <div class="public-toolbar-left">
                 <span class="public-section-label public-section-label-inline">
                   Fișiere ({{ shareData.documents.length }})
@@ -146,31 +146,45 @@
                 </button>
               </div>
 
-              <div v-if="canDownloadFolder && selectedCount > 0" class="public-selection-bar">
-                <span class="selected-count-pill">{{ selectedCount }} selectate</span>
-                <button
-                  class="btn btn-primary btn-sm"
-                  :disabled="isPreparingZip || isNavigating"
-                  @click="downloadSelectedDocs"
+              <div class="public-toolbar-right">
+                <select
+                  v-if="shareData.documents.length > 1"
+                  v-model="sortBy"
+                  class="input-control public-sort-select"
+                  aria-label="Sortare fișiere"
                 >
-                  <Download :size="14" />
-                  <span>{{ isPreparingZip ? 'Se pregătește...' : `Descarcă (${selectedCount})` }}</span>
-                </button>
-                <button
-                  class="btn btn-ghost btn-sm"
-                  :disabled="isPreparingZip"
-                  title="Anulează selecția"
-                  @click="clearSelection"
-                >
-                  <X :size="14" />
-                  <span>Anulează</span>
-                </button>
+                  <option value="newest">Cele mai noi (upload)</option>
+                  <option value="captured_asc">Cronologic — data pozei (Vechi → Noi)</option>
+                  <option value="captured_desc">Cronologic — data pozei (Noi → Vechi)</option>
+                  <option value="name_asc">Nume (A–Z)</option>
+                </select>
+
+                <div v-if="canDownloadFolder && selectedCount > 0" class="public-selection-bar">
+                  <span class="selected-count-pill">{{ selectedCount }} selectate</span>
+                  <button
+                    class="btn btn-primary btn-sm"
+                    :disabled="isPreparingZip || isNavigating"
+                    @click="downloadSelectedDocs"
+                  >
+                    <Download :size="14" />
+                    <span>{{ isPreparingZip ? 'Se pregătește...' : `Descarcă (${selectedCount})` }}</span>
+                  </button>
+                  <button
+                    class="btn btn-ghost btn-sm"
+                    :disabled="isPreparingZip"
+                    title="Anulează selecția"
+                    @click="clearSelection"
+                  >
+                    <X :size="14" />
+                    <span>Anulează</span>
+                  </button>
+                </div>
               </div>
             </div>
 
             <div class="public-grid">
               <div
-                v-for="doc in shareData.documents"
+                v-for="doc in displayedDocuments"
                 :key="doc.id"
                 class="public-card panel"
                 :class="{ 'is-selected': selectedDocIds.has(doc.id) }"
@@ -218,7 +232,7 @@
     <DocumentPreviewModal
       v-if="previewingDoc"
       :doc="previewingDoc"
-      :items="shareData?.type === 'folder' ? shareData.documents : []"
+      :items="shareData?.type === 'folder' ? displayedDocuments : []"
       :is-public-mode="true"
       @select="doc => (previewingDoc = doc)"
       @close="previewingDoc = null"
@@ -227,7 +241,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue';
+import { ref, reactive, computed, watch, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { Folder, ChevronRight, ArrowLeft, Download, Check, CheckSquare, Square, X } from 'lucide-vue-next';
 import api from '../services/api';
@@ -248,6 +262,66 @@ const errorMessage = ref('');
 const shareData = ref(null);
 const previewingDoc = ref(null);
 const thumbFailed = reactive({});
+const sortBy = ref('newest');
+const syncedExifFolders = new Set();
+const isSyncingExif = ref(false);
+
+const displayedDocuments = computed(() => {
+  const raw = Array.isArray(shareData.value?.documents) ? [...shareData.value.documents] : [];
+  if (sortBy.value === 'name_asc') {
+    raw.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'ro', { numeric: true }));
+  } else if (sortBy.value === 'captured_asc' || sortBy.value === 'captured_desc') {
+    const dir = sortBy.value === 'captured_asc' ? 1 : -1;
+    raw.sort((a, b) => {
+      const ta = new Date(a.captured_at || a.created_at || 0).getTime();
+      const tb = new Date(b.captured_at || b.created_at || 0).getTime();
+      if (ta !== tb) return (ta - tb) * dir;
+      return (a.name || '').localeCompare(b.name || '', 'ro', { numeric: true }) * dir;
+    });
+  } else {
+    raw.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
+  }
+  return raw;
+});
+
+async function maybeSyncPublicExif() {
+  if (sortBy.value !== 'captured_asc' && sortBy.value !== 'captured_desc') return;
+  if (shareData.value?.type !== 'folder' || isSyncingExif.value) return;
+  const folderId = Number(currentFolderId.value || shareData.value?.currentFolder?.id || shareData.value?.folder?.id || 0);
+  if (!folderId || syncedExifFolders.has(folderId)) return;
+  const docs = shareData.value?.documents || [];
+  if (!docs.some((d) => !d.captured_at)) {
+    syncedExifFolders.add(folderId);
+    return;
+  }
+
+  syncedExifFolders.add(folderId);
+  isSyncingExif.value = true;
+  try {
+    const res = await api.post(`/archive/public/share/${route.params.token}/sync-exif`, {
+      password: passwordInput.value || undefined,
+      folderId: currentFolderId.value || undefined,
+    });
+    const capturedMap = res.data?.capturedMap || {};
+    if (Object.keys(capturedMap).length > 0 && Array.isArray(shareData.value?.documents)) {
+      shareData.value = {
+        ...shareData.value,
+        documents: shareData.value.documents.map((d) =>
+          capturedMap[d.id] ? { ...d, captured_at: capturedMap[d.id] } : d
+        ),
+      };
+      showToast(`S-a citit data realizării pentru ${res.data.updated} fișiere.`, 'success');
+    }
+  } catch (err) {
+    console.warn('Nu s-au putut sincroniza datele EXIF:', err);
+  } finally {
+    isSyncingExif.value = false;
+  }
+}
+
+watch([sortBy, currentFolderId], () => {
+  maybeSyncPublicExif();
+});
 
 const subfoldersCount = computed(() => shareData.value?.subfolders?.length || 0);
 const documentsCount = computed(() => shareData.value?.documents?.length || 0);
@@ -702,6 +776,21 @@ onMounted(() => loadShare(null, false));
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
+}
+
+.public-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.public-sort-select {
+  width: auto;
+  min-width: 190px;
+  height: 34px;
+  padding: 0 10px;
+  font-size: 0.78rem;
 }
 
 .public-section-label-inline {

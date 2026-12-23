@@ -44,7 +44,7 @@ export default {
     drive: 'OSACE Drive',
     facultyNews: 'Faculty News',
     statsDashboard: 'Stats Dashboard',
-    tutorial: 'App Walkthrough',
+    tutorial: 'Tutorial',
     help: 'Help 🥹',
     appearance: 'Appearance',
     language: 'Language',

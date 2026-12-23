@@ -44,6 +44,15 @@ export default {
     select: 'Selectează',
     delete: 'Șterge',
   },
+  sort: {
+    title: 'Sortare fișiere',
+    newest: 'Cele mai noi (upload)',
+    capturedAsc: 'Cronologic — data pozei (Vechi → Noi)',
+    capturedDesc: 'Cronologic — data pozei (Noi → Vechi)',
+    nameAsc: 'Nume (A–Z)',
+    syncingExif: 'Se citesc datele foto (EXIF)...',
+    syncedExifToast: 'S-a citit data realizării pentru {count} fișiere.',
+  },
   modals: {
     newFolderTitle: 'Folder nou',
     editFolderTitle: 'Setări folder',

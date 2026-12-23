@@ -724,6 +724,25 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
     }
   });
 
+  // Sincronizează rapid datele EXIF de capturare (imageMediaMetadata.time) pentru pozele existente dintr-un folder
+  router.post('/folders/:id/sync-exif', verifyToken, async (req, res) => {
+    try {
+      const folderId = parseInt(req.params.id, 10);
+      if (isNaN(folderId)) {
+        return res.status(400).json({ error: 'ID-ul folderului este invalid.' });
+      }
+
+      const result = await archiveService.syncFolderCapturedDates(pool, req.user, folderId);
+      return res.json(result);
+    } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      console.error(`[ArchiveRoute] Error in POST /folders/${req.params.id}/sync-exif:`, err);
+      return res.status(500).json({ error: 'Eroare la citirea datelor EXIF.' });
+    }
+  });
+
   // =========================================================================
   // 6. CREARE SUBFOLDER NOU
   // POST /api/archive/folders
@@ -1951,6 +1970,22 @@ module.exports = (pool, verifyToken, verifyAdmin, verifyManager) => {
       }
       console.error('[ArchiveRoute] Error in POST /public/share/:token:', err);
       return res.status(500).json({ error: 'Eroare la accesarea link-ului de partajare.' });
+    }
+  });
+
+  router.post('/public/share/:token/sync-exif', publicShareLimiter, async (req, res) => {
+    try {
+      const result = await archiveService.syncPublicShareCapturedDates(pool, req.params.token, {
+        password: req.body?.password || null,
+        folderId: req.body?.folderId ?? null,
+      });
+      return res.json(result);
+    } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: err.message, code: err.code });
+      }
+      console.error('[ArchiveRoute] Error in POST /public/share/:token/sync-exif:', err);
+      return res.status(500).json({ error: 'Eroare la citirea datelor EXIF.' });
     }
   });
 

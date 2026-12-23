@@ -102,7 +102,7 @@ export default function MainDrawer() {
         header: ({ options }) => <CustomHeader title={options.title} />,
         drawerStyle: {
           backgroundColor: colors.card,
-          width: 280,
+          width: Math.min(308, Math.round(Dimensions.get('window').width * 0.82)),
         },
         drawerActiveTintColor: colors.primary,
         drawerInactiveTintColor: colors.textSecondary,

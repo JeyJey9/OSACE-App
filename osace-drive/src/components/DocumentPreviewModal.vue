@@ -9,7 +9,7 @@
           <div class="preview-title-meta">
             <h3 :title="doc.name">{{ doc.name }}</h3>
             <span class="preview-sub">
-              {{ formatBytes(doc.size_bytes) }} • {{ formatDate(doc.created_at, false) }}
+              {{ formatBytes(doc.size_bytes) }} • {{ formatDate(doc.captured_at || doc.created_at, Boolean(doc.captured_at)) }}
               <template v-if="hasCarousel"> • {{ currentIndex + 1 }} / {{ items.length }}</template>
             </span>
           </div>

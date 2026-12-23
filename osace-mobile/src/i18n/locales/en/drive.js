@@ -44,6 +44,15 @@ export default {
     select: 'Select',
     delete: 'Delete',
   },
+  sort: {
+    title: 'Sort files',
+    newest: 'Newest uploaded',
+    capturedAsc: 'Chronological — photo date (Old → New)',
+    capturedDesc: 'Chronological — photo date (New → Old)',
+    nameAsc: 'Name (A–Z)',
+    syncingExif: 'Reading photo capture dates (EXIF)...',
+    syncedExifToast: 'Loaded capture dates for {count} files.',
+  },
   modals: {
     newFolderTitle: 'New folder',
     editFolderTitle: 'Folder settings',

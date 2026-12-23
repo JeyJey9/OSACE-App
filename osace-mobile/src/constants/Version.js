@@ -1,9 +1,22 @@
 // src/constants/Version.js
 // Centrul de stocare al versiunii aplicației mobile OSACE și istoricul de Patch Notes.
 
-export const APP_VERSION = '3.2.1';
+export const APP_VERSION = '3.3.0';
 
 export const PATCH_NOTES = [
+  {
+    version: '3.3.0',
+    items: [
+      'Noutăți Facultate (ACE UCV): secțiune nouă în meniul lateral cu anunțurile oficiale de pe ace.ucv.ro/media, text complet cu link-uri clicabile direct în anunț, căutare, filtrare pe categorii și notificări opționale (dezactivate implicit, cu comutator rapid).',
+      'OSACE Drive — Sortare cronologică foto: poți sorta fotografiile din orice folder după data și ora la care au fost realizate (Vechi → Noi sau Noi → Vechi), inclusiv în ordinea navigării din previzualizare.',
+      'Meniu lateral redesenat și mai compact: listă curată pentru acces rapid la toate secțiunile aplicației, poză de profil mare și email complet vizibil, plus controale de temă și limbă pe un singur rând.',
+    ],
+    itemsEn: [
+      'Faculty News (ACE UCV): new side-menu section with official announcements from ace.ucv.ro/media, full announcement text with clickable inline links, search, category filters, and optional notifications (off by default, with a quick toggle).',
+      'OSACE Drive — Chronological Photo Sorting: sort photos in any folder by the date and time they were taken (Oldest → Newest or Newest → Oldest), including preview swipe navigation order.',
+      'Redesigned, more compact side menu: cleaner vertical list for faster access to all app sections, full-size profile header with unobstructed email, and single-row theme & language controls.',
+    ],
+  },
   {
     version: '3.2.1',
     items: [

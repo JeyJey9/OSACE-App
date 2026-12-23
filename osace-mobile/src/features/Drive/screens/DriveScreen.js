@@ -102,6 +102,10 @@ export default function DriveScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [viewMode, setViewMode] = useState('list'); // 'list' | 'grid'
+  const [sortBy, setSortBy] = useState('newest'); // 'newest' | 'captured_asc' | 'captured_desc' | 'name_asc'
+  const [sortModalVisible, setSortModalVisible] = useState(false);
+  const [syncingExif, setSyncingExif] = useState(false);
+  const syncedExifFoldersRef = useRef(new Set());
 
   // Search
   const [searchQuery, setSearchQuery] = useState('');
@@ -232,9 +236,67 @@ export default function DriveScreen() {
   );
 
   // Automatic viewport-driven thumbnail batch loader (supports 1000+ photos smoothly)
-  const activeDocs = searchResults !== null ? searchResults : documents;
+  const activeDocs = useMemo(() => {
+    const raw = searchResults !== null ? [...searchResults] : [...documents];
+    if (sortBy === 'name_asc') {
+      raw.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'ro', { numeric: true }));
+    } else if (sortBy === 'captured_asc' || sortBy === 'captured_desc') {
+      const dir = sortBy === 'captured_asc' ? 1 : -1;
+      raw.sort((a, b) => {
+        const ta = new Date(a.captured_at || a.created_at || 0).getTime();
+        const tb = new Date(b.captured_at || b.created_at || 0).getTime();
+        if (ta !== tb) return (ta - tb) * dir;
+        return (a.name || '').localeCompare(b.name || '', 'ro', { numeric: true }) * dir;
+      });
+    } else {
+      raw.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
+    }
+    return raw;
+  }, [searchResults, documents, sortBy]);
   const activeDocsRef = useRef(activeDocs);
   activeDocsRef.current = activeDocs;
+
+  const maybeSyncFolderExif = useCallback(
+    async (mode, targetFolderId = currentFolderId) => {
+      if (mode !== 'captured_asc' && mode !== 'captured_desc') return;
+      if (searchResults !== null || !targetFolderId || syncingExif) return;
+      const fid = Number(targetFolderId);
+      if (!fid || syncedExifFoldersRef.current.has(fid)) return;
+      const hasMissing = documents.some((d) => !d.captured_at);
+      if (!hasMissing) {
+        syncedExifFoldersRef.current.add(fid);
+        return;
+      }
+
+      syncedExifFoldersRef.current.add(fid);
+      setSyncingExif(true);
+      try {
+        const res = await api.post(`/api/archive/folders/${fid}/sync-exif`);
+        const capturedMap = res?.data?.capturedMap || {};
+        if (Object.keys(capturedMap).length > 0) {
+          setDocuments((prev) =>
+            prev.map((d) => (capturedMap[d.id] ? { ...d, captured_at: capturedMap[d.id] } : d))
+          );
+          Toast.show({
+            type: 'success',
+            text1: t('drive.sort.syncedExifToast', { count: res.data.updated }),
+            visibilityTime: 2200,
+          });
+        }
+      } catch (err) {
+        console.warn('[Drive] sync-exif failed:', err?.message);
+      } finally {
+        setSyncingExif(false);
+      }
+    },
+    [currentFolderId, searchResults, syncingExif, documents, t]
+  );
+
+  useEffect(() => {
+    if (sortBy === 'captured_asc' || sortBy === 'captured_desc') {
+      maybeSyncFolderExif(sortBy, currentFolderId);
+    }
+  }, [sortBy, currentFolderId, maybeSyncFolderExif]);
 
   const thumbMapRef = useRef(thumbMap);
   thumbMapRef.current = thumbMap;
@@ -973,6 +1035,30 @@ export default function DriveScreen() {
               </TouchableOpacity>
             )}
           </View>
+
+          <TouchableOpacity
+            style={[
+              styles.toolIconBtn,
+              sortBy !== 'newest' && {
+                borderColor: colors.primary,
+                backgroundColor: colors.primary + (isDark ? '22' : '14'),
+              },
+            ]}
+            onPress={() => {
+              Haptics.selectionAsync().catch(() => {});
+              setSortModalVisible(true);
+            }}
+          >
+            {syncingExif ? (
+              <ActivityIndicator size="small" color={colors.primary} />
+            ) : (
+              <Ionicons
+                name="swap-vertical-outline"
+                size={20}
+                color={sortBy !== 'newest' ? colors.primary : colors.textPrimary}
+              />
+            )}
+          </TouchableOpacity>
 
           <TouchableOpacity
             style={styles.toolIconBtn}
@@ -1775,6 +1861,66 @@ export default function DriveScreen() {
           loadFolder(currentFolderId, true);
         }}
       />
+
+      {/* Sort Options Modal */}
+      <Modal
+        visible={sortModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSortModalVisible(false)}
+      >
+        <TouchableOpacity
+          style={styles.sheetOverlay}
+          activeOpacity={1}
+          onPress={() => setSortModalVisible(false)}
+        >
+          <View style={[styles.sheetCard, { paddingBottom: Math.max(insets.bottom + 14, 28) }]}>
+            <Text style={styles.sheetTitle}>{t('drive.sort.title')}</Text>
+            {[
+              { key: 'newest', label: t('drive.sort.newest'), icon: 'cloud-upload-outline' },
+              { key: 'captured_asc', label: t('drive.sort.capturedAsc'), icon: 'calendar-outline' },
+              { key: 'captured_desc', label: t('drive.sort.capturedDesc'), icon: 'time-outline' },
+              { key: 'name_asc', label: t('drive.sort.nameAsc'), icon: 'text-outline' },
+            ].map((opt) => {
+              const active = sortBy === opt.key;
+              return (
+                <TouchableOpacity
+                  key={opt.key}
+                  style={styles.sheetRow}
+                  onPress={() => {
+                    Haptics.selectionAsync().catch(() => {});
+                    setSortBy(opt.key);
+                    setSortModalVisible(false);
+                    maybeSyncFolderExif(opt.key, currentFolderId);
+                  }}
+                >
+                  <Ionicons
+                    name={opt.icon}
+                    size={20}
+                    color={active ? colors.primary : colors.textSecondary}
+                  />
+                  <Text
+                    style={[
+                      styles.sheetRowText,
+                      active && { color: colors.primary, fontWeight: '800' },
+                    ]}
+                  >
+                    {opt.label}
+                  </Text>
+                  {active && (
+                    <Ionicons
+                      name="checkmark"
+                      size={20}
+                      color={colors.primary}
+                      style={{ marginLeft: 'auto' }}
+                    />
+                  )}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </TouchableOpacity>
+      </Modal>
 
       {/* Action Sheet Modal for Folder / Document */}
       <Modal

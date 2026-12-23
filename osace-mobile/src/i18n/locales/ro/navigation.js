@@ -44,7 +44,7 @@ export default {
     drive: 'OSACE Drive',
     facultyNews: 'Noutăți Facultate',
     statsDashboard: 'Dashboard Statistici',
-    tutorial: 'Tutorial aplicație',
+    tutorial: 'Tutorial',
     help: 'Help 🥹',
     appearance: 'Aspect Aplicație',
     language: 'Limbă',
