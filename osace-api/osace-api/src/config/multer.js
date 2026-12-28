@@ -207,12 +207,33 @@ const uploadMerchImage = multer({
   fileFilter: strictImageFilter,
 });
 
+// --- Configurare 6: Upload Logo Parteneri / Sponsori (pentru Admin) ---
+const partnerLogoStorage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    const uploadPath = path.join(UPLOAD_DIRECTORY, 'partners');
+    fs.mkdirSync(uploadPath, { recursive: true });
+    cb(null, uploadPath);
+  },
+  filename: (req, file, cb) => {
+    const ext = path.extname(file.originalname).toLowerCase() || '.png';
+    const token = crypto.randomBytes(6).toString('hex');
+    cb(null, `partner-${Date.now()}-${token}${ext}`);
+  },
+});
+
+const uploadPartnerLogo = multer({
+  storage: partnerLogoStorage,
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
+  fileFilter: strictImageFilter,
+});
+
 module.exports = {
   uploadAvatar,
   uploadPostImages,
   uploadStudentId,
   uploadBackground,
   uploadMerchImage,
+  uploadPartnerLogo,
   UPLOAD_DIRECTORY,
   PRIVATE_UPLOAD_DIRECTORY,
   STUDENT_IDS_DIR,

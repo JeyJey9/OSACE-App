@@ -828,7 +828,7 @@ module.exports = (pool, axios, verifyToken, verifyAdmin, verifyManager) => {
       }
       if (cleanPeriod && replace_period) {
         const upd = await pool.query(
-          `UPDATE user_badges SET period_label = $1, earned_at = NOW() WHERE user_id = $2 AND badge_id = $3`,
+          `UPDATE user_badges SET period_label = $1, earned_at = NOW(), toast_seen_at = NULL WHERE user_id = $2 AND badge_id = $3`,
           [cleanPeriod, id, badge_id]
         );
         if (upd.rowCount === 0) {

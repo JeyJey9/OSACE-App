@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { 
   View, 
   Text, 
@@ -38,6 +38,9 @@ const RANK_COLORS = {
   3: '#CD7F32', // Bronze
 };
 
+const INITIAL_VISIBLE_RANK = 20;
+const LOAD_MORE_STEP = 20;
+
 const CATEGORY_CONFIG = {
   general:     { hoursKey: 'total_hours',       countKey: 'total_activities',  label: 'General' },
   social:      { hoursKey: 'social_hours',      countKey: 'social_count',      label: 'Social' },
@@ -71,6 +74,11 @@ export default function LeaderboardScreen() {
   const [selectedMonth, setSelectedMonth] = useState('all');
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [visibleLimit, setVisibleLimit] = useState(INITIAL_VISIBLE_RANK);
+
+  useEffect(() => {
+    setVisibleLimit(INITIAL_VISIBLE_RANK);
+  }, [selectedCategory, selectedYear, selectedMonth]);
 
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
@@ -172,8 +180,10 @@ export default function LeaderboardScreen() {
     if (isSearching) {
       return rankedData.filter((u) => (u.display_name || '').toLowerCase().includes(trimmedQuery));
     }
-    return rankedData.slice(3);
-  }, [rankedData, isSearching, trimmedQuery]);
+    return rankedData.slice(3, visibleLimit);
+  }, [rankedData, isSearching, trimmedQuery, visibleLimit]);
+
+  const remainingCount = isSearching ? 0 : Math.max(0, rankedData.length - visibleLimit);
 
   const top3 = useMemo(() => (isSearching ? [] : rankedData.slice(0, 3)), [rankedData, isSearching]);
 
@@ -258,6 +268,7 @@ export default function LeaderboardScreen() {
           <ProfileTitlePill
             title={podiumUser.profile_title || podiumUser.profile_title_key}
             size="xs"
+            animated={true}
             style={{ marginTop: 4 }}
           />
         )}
@@ -353,6 +364,7 @@ export default function LeaderboardScreen() {
               <ProfileTitlePill
                 title={item.profile_title || item.profile_title_key}
                 size="xs"
+                animated={true}
               />
             )}
             {!!item.year_champion_label && (
@@ -400,7 +412,9 @@ export default function LeaderboardScreen() {
           removeClippedSubviews={Platform.OS === 'android'}
           contentContainerStyle={[
             styles.list,
-            !isInTop3 && myRankInfo && { paddingBottom: 100 }
+            !isInTop3 && myRankInfo
+              ? { paddingBottom: Math.max(insets.bottom, 12) + 100 }
+              : { paddingBottom: Math.max(insets.bottom, 16) + 20 },
           ]}
           refreshControl={
             <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
@@ -580,6 +594,20 @@ export default function LeaderboardScreen() {
                 </Text>
               )}
             </>
+          }
+          ListFooterComponent={
+            remainingCount > 0 ? (
+              <TouchableOpacity
+                style={styles.loadMoreBtn}
+                onPress={() => setVisibleLimit((prev) => prev + LOAD_MORE_STEP)}
+                activeOpacity={0.8}
+              >
+                <Ionicons name="chevron-down-outline" size={16} color={colors.primary} />
+                <Text style={styles.loadMoreText} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+                  {t('leaderboard.loadMore', { remaining: remainingCount })}
+                </Text>
+              </TouchableOpacity>
+            ) : null
           }
         />
       </ScreenContainer>
@@ -791,4 +819,23 @@ const createStyles = (colors, isDark) => StyleSheet.create({
   stickySubtitle: { fontSize: 10.5, color: colors.textSecondary, fontWeight: '600', marginTop: 1 },
   stickyHours: { fontSize: 16, fontWeight: '900' },
   stickyHoursLabel: { fontSize: 12, color: colors.textSecondary, fontWeight: 'normal' },
+  loadMoreBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: 14,
+    marginHorizontal: 16,
+    paddingVertical: 12,
+    paddingHorizontal: 20,
+    borderRadius: 14,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.primary + '40',
+  },
+  loadMoreText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: colors.primary,
+  },
 });

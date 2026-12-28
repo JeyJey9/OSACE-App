@@ -83,5 +83,7 @@ export default {
     '1_YEAR_MEMBER': { name: '1 Year in OSACE', description: 'A member of O.S.A.C.E. for at least one year.' },
     '3_YEAR_MEMBER': { name: '3 Years in OSACE', description: 'A member of O.S.A.C.E. for 3+ years. Absolute legend!' },
     FOUND_EASTER_EGG: { name: 'Steve', description: 'Minecraft is based 🧍' },
+    SECRET_WALLET_VIP: { name: 'VIP Member', description: 'You found the backstage pass. Keep it quiet. 🤫' },
+    SECRET_DVD_CORNER: { name: 'Iron Patience', description: 'You watched long enough, and the universe rewarded you. 👀' },
   },
 };

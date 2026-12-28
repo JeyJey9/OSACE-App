@@ -2093,25 +2093,6 @@ export default function DriveScreen() {
                     <Text style={styles.sheetRowText}>{t('drive.actions.download')}</Text>
                   </TouchableOpacity>
 
-                  {(fp.canEdit || fp.canManage || isAdmin) && (
-                    <TouchableOpacity
-                      style={styles.sheetRow}
-                      onPress={() => openAfterSheetDismiss(() => setStatusSheetFolder(folder))}
-                    >
-                      <Ionicons
-                        name="flag-outline"
-                        size={20}
-                        color={folder.status && FOLDER_STATUS_MAP[folder.status] ? FOLDER_STATUS_MAP[folder.status].color : colors.textPrimary}
-                      />
-                      <Text style={styles.sheetRowText}>
-                        {t('drive.actions.folderStatus')}
-                        {folder.status && FOLDER_STATUS_MAP[folder.status]
-                          ? ` • ${t(`drive.folderStatuses.${folder.status}`)}`
-                          : ''}
-                      </Text>
-                    </TouchableOpacity>
-                  )}
-
                   {canCopyItems && (
                     <TouchableOpacity
                       style={styles.sheetRow}

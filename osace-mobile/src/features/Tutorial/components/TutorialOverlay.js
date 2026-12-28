@@ -9,6 +9,7 @@ import {
   Animated,
   Easing,
   Platform,
+  BackHandler,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, Mask, Rect as SvgRect, Circle as SvgCircle } from 'react-native-svg';
@@ -124,6 +125,13 @@ export default function TutorialOverlay() {
       if (timer) clearTimeout(timer);
     };
   }, [stepIndex, isActive, currentStep, measureTarget]);
+
+  // Blochează butonul Back fizic pe Android la prima rulare obligatorie
+  useEffect(() => {
+    if (!isActive || !isFirstRun) return undefined;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
+    return () => sub.remove();
+  }, [isActive, isFirstRun]);
 
   if (!isActive || !currentStep) return null;
 

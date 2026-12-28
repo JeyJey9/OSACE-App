@@ -25,6 +25,7 @@ import SecretSantaScreen from '../features/SecretSanta/screens/SecretSantaScreen
 import PointsShopScreen from '../features/Merch/screens/PointsShopScreen';
 import DriveScreen from '../features/Drive/screens/DriveScreen';
 import FacultyNewsScreen from '../features/FacultyNews/screens/FacultyNewsScreen';
+import PartnersScreen from '../features/Partners/screens/PartnersScreen';
 import CustomHeader from '../components/layout/CustomHeader';
 import TutorialOverlay from '../features/Tutorial/components/TutorialOverlay';
 
@@ -229,6 +230,18 @@ export default function MainDrawer() {
         component={FacultyNewsScreen}
         options={{
           title: t('navigation.screens.facultyNews'),
+          headerShown: true,
+          swipeEnabled: true,
+          drawerItemStyle: { height: 0 },
+        }}
+      />
+
+      {/* 5.9. Parteneri & Sponsori */}
+      <Drawer.Screen
+        name="Partners"
+        component={PartnersScreen}
+        options={{
+          title: t('navigation.screens.partners'),
           headerShown: true,
           swipeEnabled: true,
           drawerItemStyle: { height: 0 },

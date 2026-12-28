@@ -14,6 +14,22 @@ const {
   checkBadgesOnProfileEdit 
 } = require('../Badge/badge.service');
 
+let ensureTutorialColumnPromise = null;
+async function ensureTutorialColumn(pool) {
+  if (!ensureTutorialColumnPromise) {
+    ensureTutorialColumnPromise = pool
+      .query(
+        `ALTER TABLE users
+           ADD COLUMN IF NOT EXISTS has_completed_tutorial BOOLEAN NOT NULL DEFAULT false;`
+      )
+      .catch((err) => {
+        ensureTutorialColumnPromise = null;
+        throw err;
+      });
+  }
+  return ensureTutorialColumnPromise;
+}
+
 async function getUserPeriodMetrics(pool, userId, periodFilter) {
   const hasPeriod = Boolean(periodFilter && periodFilter.start && periodFilter.end);
   const eventCond = hasPeriod ? 'AND e.start_time >= $2 AND e.start_time < $3' : '';
@@ -110,11 +126,13 @@ module.exports = (pool, verifyToken) => {
   // Traseul: /me (Profilul TĂU) — suportă ?year=...&month=...
   router.get('/me', verifyToken, async (req, res) => {
     try {
+      await ensureTutorialColumn(pool);
       const periodFilter = parsePeriodParams(req.query.year ?? 'all', req.query.month);
       const userResult = await pool.query(
         `SELECT u.id, u.display_name, u.first_name, u.last_name, u.email, u.role, u.created_at, u.avatar_url, u.student_verification_status,
                 u.profile_background_key, pb.image_url AS profile_background_url, pb.name AS profile_background_name,
-                u.avatar_frame_key, u.profile_title_key, u.profile_theme_key, u.profile_effect_key, u.pinned_badge_ids
+                u.avatar_frame_key, u.profile_title_key, u.profile_theme_key, u.profile_effect_key, u.pinned_badge_ids,
+                COALESCE(u.has_completed_tutorial, false) AS has_completed_tutorial
          FROM users u
          LEFT JOIN profile_backgrounds pb ON pb.key = u.profile_background_key AND pb.is_active = true
          WHERE u.id = $1`,
@@ -916,6 +934,21 @@ router.get('/:id/badges', verifyToken, async (req, res) => {
     } catch (error) {
       console.error(`Eroare la preluarea anilor disponibili pentru user ${id}:`, error);
       res.status(500).json({ error: 'Eroare server.' });
+    }
+  });
+
+  // Marchează tutorialul inițial ca finalizat pentru contul curent
+  router.post('/tutorial-completed', verifyToken, async (req, res) => {
+    try {
+      await ensureTutorialColumn(pool);
+      await pool.query(
+        'UPDATE users SET has_completed_tutorial = true WHERE id = $1',
+        [req.user.userId]
+      );
+      return res.json({ success: true, has_completed_tutorial: true });
+    } catch (error) {
+      console.error('Eroare la salvarea statusului tutorialului:', error);
+      return res.status(500).json({ error: 'Eroare server.' });
     }
   });
   

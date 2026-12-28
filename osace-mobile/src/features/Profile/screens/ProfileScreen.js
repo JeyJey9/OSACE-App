@@ -34,6 +34,7 @@ import {
 } from '../../../constants/periodFilters';
 import { useTranslation } from '../../../i18n/LanguageContext';
 import { useAppConfig } from '../../Config/AppConfigContext';
+import { useTutorial } from '../../Tutorial/TutorialContext';
 import { useResponsiveLayout, MAX_UI_FONT_SCALE } from '../../../utils/responsive';
 import { resolveThemePalette } from '../../Cosmetics/cosmeticPresets';
 
@@ -46,6 +47,7 @@ export default function ProfileScreen() {
   const { t, dateLocale } = useTranslation();
   const { horizontalPadding } = useResponsiveLayout();
   const { features } = useAppConfig();
+  const { restart: restartTutorial } = useTutorial() || {};
 
   const [loading, setLoading] = useState(true);
   const [pastEvents, setPastEvents] = useState([]);
@@ -601,6 +603,16 @@ export default function ProfileScreen() {
         onExport={() => navigation.navigate('DataExport')}
         onNotifPrefs={() => navigation.navigate('NotificationPreferences')}
         onBlockedUsers={() => navigation.navigate('BlockedUsers')}
+        onTutorial={() => {
+          Haptics.selectionAsync().catch(() => {});
+          navigation.getParent()?.navigate('HomeTabs', {
+            screen: 'AppTabs',
+            params: { screen: 'Noutăți' },
+          });
+          setTimeout(() => {
+            restartTutorial?.();
+          }, 350);
+        }}
       />
 
       <ActivityHistoryList events={attendedEvents} />

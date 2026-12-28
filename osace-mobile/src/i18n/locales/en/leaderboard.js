@@ -26,4 +26,5 @@ export default {
   emptySearch: 'No volunteers match your search.',
   emptyPeriod: 'No volunteers have logged hours for this period or category.',
   yourPosition: 'Your rank · {count} act.',
+  loadMore: 'Load more ({remaining} left)',
 };

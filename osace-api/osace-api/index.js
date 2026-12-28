@@ -38,6 +38,7 @@ const pollsRoutes = require('./src/features/Polls/polls.routes');
 const merchRoutes = require('./src/features/Merch/merch.routes');
 const cosmeticsRoutes = require('./src/features/Cosmetics/cosmetics.routes');
 const facultyNewsRoutes = require('./src/features/FacultyNews/facultyNews.routes');
+const partnersRoutes = require('./src/features/Partners/partners.routes');
 const { runStartupMigrations } = require('./src/db/startupMigrations');
 const { startCheckoutWorker } = require('./src/scripts/checkoutWorker');
 const { startBadgeWorker } = require('./src/scripts/badgeWorker');
@@ -120,6 +121,7 @@ app.use('/uploads/avatars', express.static(path.join(UPLOAD_DIRECTORY, 'avatars'
 app.use('/uploads/posts', express.static(path.join(UPLOAD_DIRECTORY, 'posts'), publicStaticOpts));
 app.use('/uploads/backgrounds', express.static(path.join(UPLOAD_DIRECTORY, 'backgrounds'), publicStaticOpts));
 app.use('/uploads/merch', express.static(path.join(UPLOAD_DIRECTORY, 'merch'), publicStaticOpts));
+app.use('/uploads/partners', express.static(path.join(UPLOAD_DIRECTORY, 'partners'), publicStaticOpts));
 app.use('/assets/backgrounds', express.static(path.join(__dirname, 'assets', 'backgrounds'), publicStaticOpts));
 app.use('/assets/merch', express.static(path.join(__dirname, 'assets', 'merch'), publicStaticOpts));
 
@@ -202,6 +204,7 @@ app.use('/api/polls', pollsRoutes(pool, verifyToken, verifyManager));
 app.use('/api/merch', merchRoutes(pool, verifyToken, verifyAdmin));
 app.use('/api/cosmetics', cosmeticsRoutes(pool, verifyToken, verifyAdmin));
 app.use('/api/faculty-news', facultyNewsRoutes(pool, verifyToken, verifyManager));
+app.use('/api/partners', partnersRoutes(pool, verifyToken, verifyAdmin));
 
 // Ruta rădăcină
 app.get('/', (req, res) => {

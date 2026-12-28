@@ -22,7 +22,7 @@ const MONO_FONT = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
 function ProfileTitlePill({
   title = null,
   size = 'md',
-  animated = true,
+  animated,
   style,
 }) {
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
@@ -31,7 +31,7 @@ function ProfileTitlePill({
   const resolved = useMemo(() => resolveCosmeticObject(title), [title]);
   const cfg = resolved?.style_config || null;
   const variant = cfg?.variant || null;
-  const [pillWidth, setPillWidth] = useState(156);
+  const [pillWidth, setPillWidth] = useState(size === 'xs' ? 96 : 156);
 
   const handlePillLayout = useCallback((e) => {
     const w = Math.round(e?.nativeEvent?.layout?.width || 0);
@@ -48,7 +48,8 @@ function ProfileTitlePill({
 
   const isXs = size === 'xs';
   const isFocused = useSafeIsFocused();
-  const canAnim = Boolean(animated && isFocused && !isXs);
+  const shouldAnimate = animated !== undefined ? Boolean(animated) : !isXs;
+  const canAnim = Boolean(shouldAnimate && isFocused);
   const shouldShimmer = Boolean((cfg?.shimmer || isVoluntarOg || isHex0xAce) && canAnim);
   const hasLed = Boolean((cfg?.ledColor || isHex0xAce) && canAnim);
   const hasCursor = Boolean(isRootOsace && canAnim);

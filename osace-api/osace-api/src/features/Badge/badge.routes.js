@@ -1,6 +1,10 @@
 const express = require('express');
 const router = express.Router();
-const { getUserBadgeProgressMap } = require('./badge.service');
+const {
+  getUserBadgeProgressMap,
+  getUnseenBadges,
+  markBadgesToastSeen,
+} = require('./badge.service');
 
 // Această rută va primi 'pool' și 'verifyToken'
 module.exports = (pool, verifyToken) => {
@@ -27,6 +31,29 @@ module.exports = (pool, verifyToken) => {
     } catch (error) {
       console.error('Eroare la preluarea catalogului de badge-uri:', error);
       res.status(500).json({ error: 'Eroare server la preluarea badge-urilor.' });
+    }
+  });
+
+  // GET /api/badges/unseen - Badge-urile noi pentru care nu s-a afișat încă toast-ul
+  router.get('/unseen', verifyToken, async (req, res) => {
+    try {
+      const badges = await getUnseenBadges(req.user.userId, pool);
+      return res.json({ badges });
+    } catch (error) {
+      console.error('Eroare la preluarea badge-urilor nevăzute:', error);
+      return res.status(500).json({ error: 'Eroare server la preluarea badge-urilor.' });
+    }
+  });
+
+  // POST /api/badges/mark-seen - Marchează toast-urile de badge ca afișate
+  router.post('/mark-seen', verifyToken, async (req, res) => {
+    try {
+      const badgeIds = Array.isArray(req.body?.badgeIds) ? req.body.badgeIds : [];
+      await markBadgesToastSeen(req.user.userId, badgeIds, pool);
+      return res.json({ success: true });
+    } catch (error) {
+      console.error('Eroare la marcarea badge-urilor ca văzute:', error);
+      return res.status(500).json({ error: 'Eroare server la actualizarea badge-urilor.' });
     }
   });
 
@@ -57,6 +84,28 @@ module.exports = (pool, verifyToken) => {
     }
 
     try {
+      const BUILTIN_SECRET_BADGES = {
+        SECRET_WALLET_VIP: {
+          name: 'Membru VIP',
+          description: 'Ai găsit accesul din culise. Nu spune nimănui. 🤫',
+          icon_name: 'diamond',
+        },
+        SECRET_DVD_CORNER: {
+          name: 'Răbdare de Fier',
+          description: 'Ai stat destul să privești și universul te-a răsplătit. 👀',
+          icon_name: 'eye',
+        },
+      };
+      if (BUILTIN_SECRET_BADGES[key]) {
+        const meta = BUILTIN_SECRET_BADGES[key];
+        await pool.query(
+          `INSERT INTO badges (name, description, icon_name, key, rule_type)
+           VALUES ($1, $2, $3, $4, 'easter_egg')
+           ON CONFLICT (key) DO NOTHING`,
+          [meta.name, meta.description, meta.icon_name, key]
+        );
+      }
+
       const { awardBadge } = require('./badge.service');
       const awardResult = await awardBadge(userId, key, pool);
 

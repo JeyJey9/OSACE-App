@@ -4,7 +4,7 @@
 
 const { ensureCosmeticsSchemaAndSeed } = require('../features/Cosmetics/cosmetics.service');
 
-const CURRENT_SCHEMA_VERSION = 14;
+const CURRENT_SCHEMA_VERSION = 18;
 
 async function runStartupMigrations(pool) {
   // 1. Ne asigurăm că există tabela app_settings și citim versiunea curentă a schemei
@@ -622,6 +622,73 @@ async function runStartupMigrations(pool) {
         ADD COLUMN IF NOT EXISTS captured_at TIMESTAMPTZ;
       CREATE INDEX IF NOT EXISTS idx_archive_documents_folder_captured
         ON archive_documents (folder_id, captured_at ASC NULLS LAST, id ASC);
+    `);
+  });
+
+  await runStep('partners', async () => {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS partners (
+        id SERIAL PRIMARY KEY,
+        name VARCHAR(120) NOT NULL,
+        logo_url TEXT NOT NULL,
+        website_url TEXT,
+        category VARCHAR(30) NOT NULL DEFAULT 'sponsor',
+        logo_bg VARCHAR(16) NOT NULL DEFAULT 'light',
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        is_active BOOLEAN NOT NULL DEFAULT true,
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_partners_active_order
+        ON partners (is_active, category, sort_order ASC, id ASC);
+    `);
+  });
+
+  await runStep('users_tutorial_completed', async () => {
+    await pool.query(`
+      ALTER TABLE users
+        ADD COLUMN IF NOT EXISTS has_completed_tutorial BOOLEAN NOT NULL DEFAULT false;
+    `);
+  });
+
+  await runStep('user_badges_toast_seen', async () => {
+    await pool.query(`
+      ALTER TABLE user_badges
+        ADD COLUMN IF NOT EXISTS toast_seen_at TIMESTAMPTZ;
+      CREATE INDEX IF NOT EXISTS idx_user_badges_unseen
+        ON user_badges (user_id, earned_at ASC)
+        WHERE toast_seen_at IS NULL;
+    `);
+
+    const backfillCheck = await pool.query(
+      `SELECT 1 FROM app_settings WHERE key = 'user_badges_toast_seen_backfill_v1'`
+    );
+    if (backfillCheck.rowCount === 0) {
+      await pool.query(`
+        UPDATE user_badges
+        SET toast_seen_at = COALESCE(earned_at, NOW())
+        WHERE toast_seen_at IS NULL;
+      `);
+      await pool.query(
+        `INSERT INTO app_settings (key, value, updated_at)
+         VALUES ('user_badges_toast_seen_backfill_v1', 'true', NOW())
+         ON CONFLICT (key) DO NOTHING`
+      );
+    }
+  });
+
+  await runStep('secret_easter_egg_badges_v2', async () => {
+    await pool.query(`
+      INSERT INTO badges (name, description, icon_name, key, rule_type)
+      VALUES
+        ('Membru VIP', 'Ai găsit accesul din culise. Nu spune nimănui. 🤫', 'diamond', 'SECRET_WALLET_VIP', 'easter_egg'),
+        ('Răbdare de Fier', 'Ai stat destul să privești și universul te-a răsplătit. 👀', 'eye', 'SECRET_DVD_CORNER', 'easter_egg')
+      ON CONFLICT (key) DO UPDATE SET
+        name = EXCLUDED.name,
+        description = EXCLUDED.description,
+        icon_name = EXCLUDED.icon_name,
+        rule_type = EXCLUDED.rule_type;
     `);
   });
 

@@ -26,4 +26,5 @@ export default {
   emptySearch: 'Niciun voluntar găsit pentru căutarea introdusă.',
   emptyPeriod: 'Nu există voluntari cu ore în această perioadă/categorie.',
   yourPosition: 'Poziția ta · {count} act.',
+  loadMore: 'Încarcă mai mulți ({remaining} rămași)',
 };

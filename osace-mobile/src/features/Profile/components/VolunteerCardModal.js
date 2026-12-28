@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState, useEffect, useRef, useCallback } from 'react';
 import {
   Modal,
   View,
@@ -11,6 +11,8 @@ import {
   Alert,
   StatusBar,
   Linking,
+  Animated,
+  Easing,
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -34,13 +36,154 @@ export default function VolunteerCardModal({
   memberSince = '-',
 }) {
   const insets = useSafeAreaInsets();
-  const { t } = useTranslation();
+  const { t, translateBadge } = useTranslation();
   const { width, height } = useWindowDimensions();
   const [avatarFailed, setAvatarFailed] = useState(false);
+  const [vipMode, setVipMode] = useState(false);
+  const [unlockedBanner, setUnlockedBanner] = useState(null);
+  const tapCountRef = useRef(0);
+  const tapResetTimerRef = useRef(null);
+  const bannerTimerRef = useRef(null);
+  const claimedWalletSecretRef = useRef(false);
+  const logoScaleAnim = useRef(new Animated.Value(1)).current;
+  const logoSpinAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     setAvatarFailed(false);
   }, [user?.avatar_url]);
+
+  useEffect(() => {
+    if (!visible) {
+      setVipMode(false);
+      setUnlockedBanner(null);
+      tapCountRef.current = 0;
+      logoScaleAnim.setValue(1);
+      logoSpinAnim.setValue(0);
+      if (tapResetTimerRef.current) {
+        clearTimeout(tapResetTimerRef.current);
+        tapResetTimerRef.current = null;
+      }
+      if (bannerTimerRef.current) {
+        clearTimeout(bannerTimerRef.current);
+        bannerTimerRef.current = null;
+      }
+    }
+    return () => {
+      if (tapResetTimerRef.current) {
+        clearTimeout(tapResetTimerRef.current);
+        tapResetTimerRef.current = null;
+      }
+      if (bannerTimerRef.current) {
+        clearTimeout(bannerTimerRef.current);
+        bannerTimerRef.current = null;
+      }
+    };
+  }, [visible, logoScaleAnim, logoSpinAnim]);
+
+  const handleLogoTap = useCallback(async () => {
+    if (tapResetTimerRef.current) {
+      clearTimeout(tapResetTimerRef.current);
+    }
+    tapResetTimerRef.current = setTimeout(() => {
+      tapCountRef.current = 0;
+    }, 2500);
+
+    const nextCount = tapCountRef.current + 1;
+    tapCountRef.current = nextCount;
+
+    if (nextCount < 7) {
+      Haptics.impactAsync(
+        nextCount >= 4 ? Haptics.ImpactFeedbackStyle.Medium : Haptics.ImpactFeedbackStyle.Light
+      ).catch(() => {});
+      logoScaleAnim.setValue(1);
+      Animated.sequence([
+        Animated.timing(logoScaleAnim, {
+          toValue: 1.16,
+          duration: 85,
+          easing: Easing.out(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.spring(logoScaleAnim, {
+          toValue: 1,
+          friction: 5,
+          tension: 160,
+          useNativeDriver: true,
+        }),
+      ]).start();
+      return;
+    }
+
+    // 7th tap!
+    tapCountRef.current = 0;
+    clearTimeout(tapResetTimerRef.current);
+    tapResetTimerRef.current = null;
+
+    setVipMode(true);
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+
+    logoSpinAnim.setValue(0);
+    logoScaleAnim.setValue(1);
+    Animated.parallel([
+      Animated.timing(logoSpinAnim, {
+        toValue: 1,
+        duration: 620,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.sequence([
+        Animated.timing(logoScaleAnim, {
+          toValue: 1.28,
+          duration: 160,
+          easing: Easing.out(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.spring(logoScaleAnim, {
+          toValue: 1,
+          friction: 4,
+          tension: 140,
+          useNativeDriver: true,
+        }),
+      ]),
+    ]).start();
+
+    if (!claimedWalletSecretRef.current) {
+      claimedWalletSecretRef.current = true;
+      try {
+        const res = await api.post(
+          '/api/badges/claim-easter-egg',
+          { key: 'SECRET_WALLET_VIP' },
+          { _suppressBadgeToast: true }
+        );
+        if (res?.data?.awarded && res?.data?.unlocked_badge) {
+          const badge = res.data.unlocked_badge;
+          const translated = translateBadge(badge);
+          setUnlockedBanner({
+            iconName: badge.icon_name || 'diamond',
+            name: translated.name || badge.name,
+            subtitle: translated.description || badge.description || '',
+          });
+          if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+          bannerTimerRef.current = setTimeout(() => {
+            setUnlockedBanner(null);
+            bannerTimerRef.current = null;
+          }, 4200);
+          const numericId = parseInt(badge.id, 10);
+          if (Number.isInteger(numericId) && numericId > 0) {
+            api
+              .post('/api/badges/mark-seen', { badgeIds: [numericId] }, { _suppressBadgeToast: true })
+              .catch(() => {});
+          }
+        }
+      } catch {
+        claimedWalletSecretRef.current = false;
+      }
+    }
+  }, [logoScaleAnim, logoSpinAnim, translateBadge]);
+
+  const logoRotate = logoSpinAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '360deg'],
+  });
 
   const layoutMetrics = useMemo(() => {
     const horizontalPadding = width < 360 ? 14 : 20;
@@ -199,23 +342,67 @@ export default function VolunteerCardModal({
           showsVerticalScrollIndicator={false}
         >
           {/* Apple / Google Wallet Pass Card */}
-          <View style={[styles.passCard, { width: cardWidth }]}>
+          <View
+            style={[
+              styles.passCard,
+              { width: cardWidth },
+              vipMode && {
+                borderColor: 'rgba(245, 158, 11, 0.72)',
+                shadowColor: '#F59E0B',
+                shadowOpacity: 0.42,
+              },
+            ]}
+          >
             {/* Decorative metallic sheen blobs */}
-            <View style={[styles.sheenCircleTop, { backgroundColor: cardData.roleColor + '1F' }]} />
-            <View style={styles.sheenCircleBottom} />
+            <View
+              style={[
+                styles.sheenCircleTop,
+                { backgroundColor: (vipMode ? '#F59E0B' : cardData.roleColor) + (vipMode ? '2E' : '1F') },
+              ]}
+            />
+            <View
+              style={[
+                styles.sheenCircleBottom,
+                vipMode && { backgroundColor: 'rgba(245, 158, 11, 0.14)' },
+              ]}
+            />
 
             {/* Top accent bar */}
-            <View style={[styles.topAccentBar, { backgroundColor: cardData.roleColor }]} />
+            <View
+              style={[
+                styles.topAccentBar,
+                { backgroundColor: vipMode ? '#F59E0B' : cardData.roleColor },
+              ]}
+            />
 
             <View style={{ padding: innerPad, paddingBottom: isCompact ? 14 : 18 }}>
               {/* Header row: OSACE Brand + Role pill */}
               <View style={[styles.passBrandRow, { marginBottom: isCompact ? 14 : 18 }]}>
                 <View style={styles.brandLeft}>
-                  <View style={styles.logoRing}>
-                    <Image source={OSACE_LOGO} style={styles.logoImg} resizeMode="contain" />
-                  </View>
+                  <TouchableOpacity
+                    activeOpacity={0.85}
+                    onPress={handleLogoTap}
+                    style={[
+                      styles.logoRing,
+                      vipMode && {
+                        borderColor: 'rgba(245, 158, 11, 0.7)',
+                        backgroundColor: 'rgba(245, 158, 11, 0.16)',
+                      },
+                    ]}
+                  >
+                    <Animated.View
+                      style={{
+                        transform: [{ scale: logoScaleAnim }, { rotate: logoRotate }],
+                      }}
+                    >
+                      <Image source={OSACE_LOGO} style={styles.logoImg} resizeMode="contain" />
+                    </Animated.View>
+                  </TouchableOpacity>
                   <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text style={styles.brandTitle} numberOfLines={1}>O.S.A.C.E.</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                      <Text style={styles.brandTitle} numberOfLines={1}>O.S.A.C.E.</Text>
+                      {vipMode && <Ionicons name="diamond" size={13} color="#F59E0B" />}
+                    </View>
                     <Text style={styles.brandSubtitle} numberOfLines={1}>{t('profile.wallet.passSubtitle')}</Text>
                   </View>
                 </View>
@@ -451,6 +638,34 @@ export default function VolunteerCardModal({
             </TouchableOpacity>
           </View>
         </ScrollView>
+
+        {unlockedBanner && (
+          <TouchableOpacity
+            activeOpacity={0.9}
+            onPress={() => setUnlockedBanner(null)}
+            style={[
+              styles.inlineBadgeToast,
+              { top: Math.max(insets.top, 14) + 52 },
+            ]}
+          >
+            <View style={styles.inlineBadgeIconWrap}>
+              <Ionicons name={unlockedBanner.iconName} size={22} color="#F59E0B" />
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.inlineBadgeEyebrow} numberOfLines={1}>
+                {t('common.badges.unlockedTitle')}
+              </Text>
+              <Text style={styles.inlineBadgeName} numberOfLines={1}>
+                {unlockedBanner.name}
+              </Text>
+              {!!unlockedBanner.subtitle && (
+                <Text style={styles.inlineBadgeSub} numberOfLines={2}>
+                  {unlockedBanner.subtitle}
+                </Text>
+              )}
+            </View>
+          </TouchableOpacity>
+        )}
       </View>
     </Modal>
   );
@@ -783,5 +998,56 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontWeight: '700',
     fontSize: 13.5,
+  },
+  inlineBadgeToast: {
+    position: 'absolute',
+    left: 18,
+    right: 18,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#111827',
+    borderRadius: 14,
+    borderLeftWidth: 6,
+    borderLeftColor: '#F59E0B',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.42)',
+    paddingVertical: 13,
+    paddingHorizontal: 14,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.45,
+    shadowRadius: 14,
+    elevation: 18,
+  },
+  inlineBadgeIconWrap: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: 'rgba(245, 158, 11, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  inlineBadgeEyebrow: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#F59E0B',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+  },
+  inlineBadgeName: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#F8FAFC',
+    marginTop: 1,
+  },
+  inlineBadgeSub: {
+    fontSize: 12.5,
+    color: '#CBD5E1',
+    marginTop: 2,
+    lineHeight: 16,
   },
 });

@@ -5,7 +5,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import { useTranslation } from '../../../i18n/LanguageContext';
 
-function ProfileActions({ onEdit, onLogout, onDelete, onExport, onNotifPrefs, onBlockedUsers }) {
+function ProfileActions({ onEdit, onLogout, onDelete, onExport, onNotifPrefs, onBlockedUsers, onTutorial }) {
   const { colors, isDark, isProfileThemed } = useThemeColor();
   const { t } = useTranslation();
   const STANDARD_BLUE = colors.primary;
@@ -52,6 +52,19 @@ function ProfileActions({ onEdit, onLogout, onDelete, onExport, onNotifPrefs, on
           <Text style={styles.buttonText}>{t('profile.actions.blockedUsers')}</Text>
           <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} style={styles.chevron} />
         </TouchableOpacity>
+
+        {Boolean(onTutorial) && (
+          <>
+            <View style={styles.divider} />
+            <TouchableOpacity style={styles.button} onPress={onTutorial}>
+              <View style={[styles.iconContainer, { backgroundColor: STANDARD_BLUE + '15' }]}>
+                <Ionicons name="school-outline" size={20} color={STANDARD_BLUE} />
+              </View>
+              <Text style={styles.buttonText}>{t('profile.actions.replayTutorial')}</Text>
+              <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} style={styles.chevron} />
+            </TouchableOpacity>
+          </>
+        )}
 
         <View style={styles.divider} />
 

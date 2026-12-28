@@ -38,6 +38,22 @@ const invalidateUserBadgeCache = (userId) => {
   earnedBadgesCache.delete(parseInt(userId, 10));
 };
 
+let ensureToastSeenColPromise = null;
+const ensureToastSeenColumn = async (pool) => {
+  if (!ensureToastSeenColPromise) {
+    ensureToastSeenColPromise = pool
+      .query(
+        `ALTER TABLE user_badges
+           ADD COLUMN IF NOT EXISTS toast_seen_at TIMESTAMPTZ;`
+      )
+      .catch((err) => {
+        ensureToastSeenColPromise = null;
+        throw err;
+      });
+  }
+  return ensureToastSeenColPromise;
+};
+
 const clearBadgeCache = () => {
   earnedBadgesCache.clear();
 };
@@ -71,9 +87,10 @@ const awardBadge = async (userId, badgeKey, pool, periodLabel = null) => {
         }
 
         const nextLabel = [...parts, periodLabel].join(', ');
+        await ensureToastSeenColumn(pool);
         await pool.query(
           `UPDATE user_badges
-           SET period_label = $1, earned_at = NOW()
+           SET period_label = $1, earned_at = NOW(), toast_seen_at = NULL
            WHERE user_id = $2 AND badge_id = $3`,
           [nextLabel, userId, row.badge_id]
         );
@@ -523,8 +540,44 @@ const checkBadgesOnUnattend = async (userId, pool) => {
   } catch (err) {}
 };
 
+const getUnseenBadges = async (userId, pool) => {
+  const uid = parseInt(userId, 10);
+  if (!uid || Number.isNaN(uid)) return [];
+  await ensureToastSeenColumn(pool);
+  const res = await pool.query(
+    `SELECT b.id, b.key, b.name, b.description, b.icon_name, ub.period_label, ub.earned_at
+     FROM user_badges ub
+     JOIN badges b ON ub.badge_id = b.id
+     WHERE ub.user_id = $1 AND ub.toast_seen_at IS NULL
+     ORDER BY ub.earned_at ASC, b.id ASC
+     LIMIT 15`,
+    [uid]
+  );
+  return res.rows;
+};
+
+const markBadgesToastSeen = async (userId, badgeIds, pool) => {
+  const uid = parseInt(userId, 10);
+  if (!uid || Number.isNaN(uid)) return;
+  const cleanIds = Array.isArray(badgeIds)
+    ? badgeIds
+        .map((id) => parseInt(id, 10))
+        .filter((id) => Number.isInteger(id) && id > 0)
+    : [];
+  if (cleanIds.length === 0) return;
+  await ensureToastSeenColumn(pool);
+  await pool.query(
+    `UPDATE user_badges
+     SET toast_seen_at = NOW()
+     WHERE user_id = $1 AND badge_id = ANY($2::int[]) AND toast_seen_at IS NULL`,
+    [uid, cleanIds]
+  );
+};
+
 module.exports = {
   awardBadge,
+  getUnseenBadges,
+  markBadgesToastSeen,
   invalidateUserBadgeCache,
   clearBadgeCache,
   getUserBadgeProgressMap,

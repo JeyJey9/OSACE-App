@@ -10,7 +10,6 @@ import api from '../../services/api';
 import { useThemeColor } from '../../constants/useThemeColor';
 import ThemeToggleSwitch from '../../components/ThemeToggleSwitch';
 import { APP_VERSION, PATCH_NOTES, LEGACY_PATCH_NOTES } from '../../constants/Version';
-import { useTutorial } from '../../features/Tutorial/TutorialContext';
 import { useTranslation } from '../../i18n/LanguageContext';
 import { useAppConfig } from '../../features/Config/AppConfigContext';
 import FramedAvatar from '../../features/Cosmetics/components/FramedAvatar';
@@ -22,7 +21,6 @@ export default function CustomDrawerContent(props) {
   const { isSmallPhone } = useResponsiveLayout();
   const drawerAvatarSize = isSmallPhone ? 48 : 54;
   const { colors, isDark, toggleTheme } = useThemeColor();
-  const { restart: restartTutorial } = useTutorial() || {};
   const { t, language, setLanguage } = useTranslation();
   const { features } = useAppConfig();
 
@@ -36,7 +34,10 @@ export default function CustomDrawerContent(props) {
   };
   const roleInfo = ROLE_MAP[user?.role] || { label: t('common.roles.voluntar'), color: STANDARD_BLUE };
 
-  const styles = React.useMemo(() => createStyles(colors, isDark, STANDARD_BLUE), [colors, isDark, STANDARD_BLUE]);
+  const styles = React.useMemo(
+    () => createStyles(colors, isDark, STANDARD_BLUE, isSmallPhone),
+    [colors, isDark, STANDARD_BLUE, isSmallPhone]
+  );
 
   const [showDevNotes, setShowDevNotes] = React.useState(false);
   const [expandedVersions, setExpandedVersions] = React.useState({});
@@ -462,7 +463,6 @@ export default function CustomDrawerContent(props) {
           icon="home-outline"
           activeIcon="home"
           navigateTo="HomeTabs"
-          accentColor={colors.primary}
         />
 
         <View style={styles.divider} />
@@ -473,35 +473,30 @@ export default function CustomDrawerContent(props) {
           icon="trophy-outline"
           activeIcon="trophy"
           navigateTo="Leaderboard"
-          accentColor="#f39c12"
         />
         <DrawerRow
           label={t('navigation.drawer.badges')}
           icon="ribbon-outline"
           activeIcon="ribbon"
           navigateTo="BadgeCatalog"
-          accentColor="#e74c3c"
         />
         <DrawerRow
           label={t('navigation.drawer.map')}
           icon="map-outline"
           activeIcon="map"
           navigateTo="Map"
-          accentColor="#27ae60"
         />
         <DrawerRow
           label={t('navigation.drawer.facultyNews')}
           icon="school-outline"
           activeIcon="school"
           navigateTo="FacultyNews"
-          accentColor="#0284c7"
         />
         <DrawerRow
           label={t('navigation.drawer.drive')}
           icon="folder-open-outline"
           activeIcon="folder-open"
           navigateTo="Drive"
-          accentColor="#2563eb"
         />
         {features?.merch_shop_enabled && (
           <DrawerRow
@@ -509,7 +504,6 @@ export default function CustomDrawerContent(props) {
             icon="storefront-outline"
             activeIcon="storefront"
             navigateTo="PointsShop"
-            accentColor="#0ea5e9"
           />
         )}
         {hasSecretSanta && (
@@ -518,7 +512,6 @@ export default function CustomDrawerContent(props) {
             icon="gift-outline"
             activeIcon="gift"
             navigateTo="SecretSanta"
-            accentColor="#dc2626"
           />
         )}
 
@@ -530,52 +523,20 @@ export default function CustomDrawerContent(props) {
               icon="stats-chart-outline"
               activeIcon="stats-chart"
               navigateTo="Statistics"
-              accentColor="#8e44ad"
             />
           </>
         )}
-
-        <View style={styles.divider} />
-
-        {/* Compact Centered Support Row */}
-        <View style={styles.supportRow}>
-          <TouchableOpacity
-            style={styles.supportPill}
-            onPress={() => {
-              props.navigation.closeDrawer();
-              props.navigation.navigate('HomeTabs', { screen: 'AppTabs', params: { screen: 'Noutăți' } });
-              setTimeout(() => {
-                restartTutorial?.();
-              }, 300);
-            }}
-            activeOpacity={0.78}
-          >
-            <Ionicons name="school-outline" size={16} color={colors.primary} />
-            <Text
-              style={styles.supportPillLabel}
-              numberOfLines={1}
-              maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
-            >
-              {t('navigation.drawer.tutorial')}
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.supportPill}
-            onPress={() => setShowFeedbackMenu(true)}
-            activeOpacity={0.78}
-          >
-            <Ionicons name="chatbubble-ellipses-outline" size={16} color="#27ae60" />
-            <Text
-              style={styles.supportPillLabel}
-              numberOfLines={1}
-              maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
-            >
-              {t('navigation.drawer.help')}
-            </Text>
-          </TouchableOpacity>
-        </View>
       </ScrollView>
+
+      {/* Pinned bottom dock right above the footer */}
+      <View style={styles.bottomDock}>
+        <DrawerRow
+          label={t('navigation.drawer.partners')}
+          icon="business-outline"
+          activeIcon="business"
+          navigateTo="Partners"
+        />
+      </View>
 
       {/* FEEDBACK TYPE PICKER MODAL */}
       <Modal
@@ -638,16 +599,31 @@ export default function CustomDrawerContent(props) {
         </Pressable>
       </Modal>
 
-      {/* 3. Compact Single-Row Footer */}
+      {/* 3. Compact Single-Row Footer: Logout | Help | Version */}
       <View style={styles.footer}>
         <TouchableOpacity style={styles.logoutPill} onPress={handleLogout} activeOpacity={0.78}>
-          <Ionicons name="log-out-outline" size={16} color="#E74C3C" />
+          <Ionicons name="log-out-outline" size={isSmallPhone ? 14 : 15} color="#E74C3C" />
           <Text
             style={styles.logoutText}
             numberOfLines={1}
             maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
           >
             {t('navigation.drawer.logout')}
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.helpFooterPill}
+          onPress={() => setShowFeedbackMenu(true)}
+          activeOpacity={0.78}
+        >
+          <Ionicons name="chatbubble-ellipses-outline" size={isSmallPhone ? 13 : 14} color="#27ae60" />
+          <Text
+            style={styles.helpFooterText}
+            numberOfLines={1}
+            maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+          >
+            {t('navigation.drawer.help')}
           </Text>
         </TouchableOpacity>
 
@@ -665,8 +641,13 @@ export default function CustomDrawerContent(props) {
           }}
           style={styles.versionPill}
         >
-          <Ionicons name="sparkles-outline" size={12} color={STANDARD_BLUE} />
-          <Text style={styles.versionPillText}>V{APP_VERSION}</Text>
+          <Text
+            style={styles.versionPillText}
+            numberOfLines={1}
+            maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+          >
+            V{APP_VERSION}
+          </Text>
         </TouchableOpacity>
       </View>
 
@@ -913,7 +894,7 @@ export default function CustomDrawerContent(props) {
   );
 }
 
-const createStyles = (colors, isDark, STANDARD_BLUE) => StyleSheet.create({
+const createStyles = (colors, isDark, STANDARD_BLUE, isSmallPhone = false) => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.background,
@@ -1050,73 +1031,80 @@ const createStyles = (colors, isDark, STANDARD_BLUE) => StyleSheet.create({
     borderRadius: 3,
     marginLeft: 8,
   },
-  supportRow: {
-    flexDirection: 'row',
-    gap: 8,
-    paddingHorizontal: 4,
-    marginTop: 4,
-  },
-  supportPill: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
+  bottomDock: {
+    paddingHorizontal: 12,
+    paddingTop: 6,
+    paddingBottom: 4,
+    borderTopWidth: 1,
+    borderTopColor: isDark ? 'rgba(255,255,255,0.06)' : colors.border,
     backgroundColor: colors.card,
-    borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 9,
-    borderWidth: 1,
-    borderColor: isDark ? 'rgba(255,255,255,0.07)' : 'rgba(15,23,42,0.06)',
-  },
-  supportPillLabel: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: colors.textPrimary,
   },
   footer: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 14,
+    paddingHorizontal: isSmallPhone ? 10 : 12,
     paddingVertical: 10,
     backgroundColor: colors.card,
     borderTopWidth: 1,
     borderTopColor: isDark ? 'rgba(255,255,255,0.06)' : colors.border,
-    gap: 8,
+    gap: isSmallPhone ? 5 : 6,
   },
   logoutPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 11,
+    gap: isSmallPhone ? 4 : 5,
+    paddingHorizontal: isSmallPhone ? 8 : 10,
     paddingVertical: 7,
     borderRadius: 10,
     backgroundColor: 'rgba(231, 76, 60, 0.12)',
     borderWidth: 1,
     borderColor: 'rgba(231, 76, 60, 0.25)',
+    flexShrink: 1,
+    minWidth: 0,
   },
   logoutText: {
-    fontSize: 12.5,
+    fontSize: isSmallPhone ? 11 : 11.5,
     color: '#E74C3C',
     fontWeight: '700',
+    paddingRight: 1,
+  },
+  helpFooterPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: isSmallPhone ? 3 : 4,
+    paddingHorizontal: isSmallPhone ? 7 : 9,
+    paddingVertical: 7,
+    borderRadius: 10,
+    backgroundColor: 'rgba(39, 174, 96, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(39, 174, 96, 0.28)',
+    flexShrink: 0,
+  },
+  helpFooterText: {
+    fontSize: isSmallPhone ? 11 : 11.5,
+    color: isDark ? '#4ade80' : '#16a34a',
+    fontWeight: '700',
+    paddingRight: 1,
   },
   versionPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
+    paddingHorizontal: isSmallPhone ? 8 : 9,
     paddingVertical: 7,
     borderRadius: 10,
     backgroundColor: STANDARD_BLUE + '18',
     borderWidth: 1,
     borderColor: STANDARD_BLUE + '35',
+    flexShrink: 0,
   },
   versionPillText: {
     color: STANDARD_BLUE,
-    fontSize: 11.5,
+    fontSize: isSmallPhone ? 10.5 : 11,
     fontWeight: '800',
-    letterSpacing: 0.4,
+    letterSpacing: 0.3,
+    paddingRight: 1,
   },
   modalOverlay: {
     flex: 1,

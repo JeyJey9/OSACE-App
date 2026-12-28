@@ -46,6 +46,7 @@ export default {
     notifPrefs: 'Notification Settings',
     dataExport: 'Generate Certificate',
     blockedUsers: 'Blocked Users',
+    replayTutorial: 'App Tutorial',
     logout: 'Sign Out',
     deleteAccount: 'Delete Account',
   },

@@ -3,14 +3,19 @@ import React, { createContext, useContext, useState, useEffect, useRef, useCallb
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Haptics from 'expo-haptics';
 import { useTranslation } from '../../i18n/LanguageContext';
+import { useAuth } from '../Auth/AuthContext';
+import api from '../../services/api';
 import { getTutorialSteps } from './tutorialSteps';
 
-const TUTORIAL_STORAGE_KEY = '@app_tour_v1_completed';
+const LEGACY_TUTORIAL_STORAGE_KEY = '@app_tour_v1_completed';
+const getUserTutorialKey = (userId) => `@app_tour_v1_completed_u_${userId}`;
 
 const TutorialContext = createContext(null);
 
 export function TutorialProvider({ children }) {
   const { t } = useTranslation();
+  const { user, updateUser } = useAuth();
+  const currentUserId = user?.id || user?.userId || null;
   const steps = useMemo(() => getTutorialSteps(t), [t]);
   const [isActive, setIsActive] = useState(false);
   const [stepIndex, setStepIndex] = useState(0);
@@ -61,25 +66,75 @@ export function TutorialProvider({ children }) {
     navigateToTab: () => {},
   });
 
-  // Încarcă statusul salvat din AsyncStorage la pornire
+  // Încarcă statusul tutorialului per cont (sincronizat cu DB, cu fallback/migrare din AsyncStorage)
   useEffect(() => {
     let isMounted = true;
-    const loadStatus = async () => {
-      try {
-        const value = await AsyncStorage.getItem(TUTORIAL_STORAGE_KEY);
+    const syncTutorialStatus = async () => {
+      if (!currentUserId) {
+        clearAdvanceTimers();
         if (isMounted) {
-          setHasSeenTutorial(value === 'true');
+          setIsActive(false);
+          setIsReplay(false);
+          setStepIndex(0);
+          setHasSeenTutorial(null);
+        }
+        return;
+      }
+
+      const userKey = getUserTutorialKey(currentUserId);
+      const serverCompleted = user?.has_completed_tutorial;
+
+      try {
+        if (serverCompleted === true) {
+          await AsyncStorage.setItem(userKey, 'true').catch(() => {});
+          await AsyncStorage.removeItem(LEGACY_TUTORIAL_STORAGE_KEY).catch(() => {});
+          if (isMounted) setHasSeenTutorial(true);
+          return;
+        }
+
+        const [userLocalVal, legacyLocalVal] = await Promise.all([
+          AsyncStorage.getItem(userKey),
+          AsyncStorage.getItem(LEGACY_TUTORIAL_STORAGE_KEY),
+        ]);
+        const completedLocally = userLocalVal === 'true' || legacyLocalVal === 'true';
+
+        if (serverCompleted === false) {
+          if (completedLocally) {
+            await AsyncStorage.setItem(userKey, 'true').catch(() => {});
+            await AsyncStorage.removeItem(LEGACY_TUTORIAL_STORAGE_KEY).catch(() => {});
+            if (isMounted) setHasSeenTutorial(true);
+            updateUser?.({ has_completed_tutorial: true });
+            api.post('/api/profile/tutorial-completed').catch(() => {});
+          } else if (isMounted) {
+            setHasSeenTutorial(false);
+          }
+          return;
+        }
+
+        // Backend vechi (câmpul lipsă în /me) → fallback local per cont / legacy
+        if (isMounted) {
+          setHasSeenTutorial(completedLocally);
         }
       } catch (err) {
-        console.warn('[Tutorial] Eroare la citirea statusului din storage:', err);
+        console.warn('[Tutorial] Eroare la verificarea statusului tutorialului:', err);
         if (isMounted) setHasSeenTutorial(false);
       }
     };
-    loadStatus();
+
+    syncTutorialStatus();
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [currentUserId, user?.has_completed_tutorial, updateUser, clearAdvanceTimers]);
+
+  const persistTutorialCompleted = useCallback(async () => {
+    if (currentUserId) {
+      await AsyncStorage.setItem(getUserTutorialKey(currentUserId), 'true').catch(() => {});
+    }
+    await AsyncStorage.removeItem(LEGACY_TUTORIAL_STORAGE_KEY).catch(() => {});
+    updateUser?.({ has_completed_tutorial: true });
+    api.post('/api/profile/tutorial-completed').catch(() => {});
+  }, [currentUserId, updateUser]);
 
   // Înregistrare ref componentă țintă
   const registerTarget = useCallback((name, ref) => {
@@ -187,14 +242,15 @@ export function TutorialProvider({ children }) {
     setStepIndex(0);
     setHasSeenTutorial(true);
     try {
-      await AsyncStorage.setItem(TUTORIAL_STORAGE_KEY, 'true');
+      await persistTutorialCompleted();
     } catch (err) {
       console.warn('[Tutorial] Eroare la salvarea finalizării:', err);
     }
-  }, [clearAdvanceTimers]);
+  }, [clearAdvanceTimers, persistTutorialCompleted]);
 
-  // Sari peste (Skip)
+  // Sari peste (Skip) — permis strict doar la reluare manuală (nu și la prima rulare)
   const skip = useCallback(async () => {
+    if (isFirstRun) return;
     clearAdvanceTimers();
     try {
       navActionsRef.current.closeDrawer();
@@ -202,13 +258,7 @@ export function TutorialProvider({ children }) {
     setIsActive(false);
     setIsReplay(false);
     setStepIndex(0);
-    setHasSeenTutorial(true);
-    try {
-      await AsyncStorage.setItem(TUTORIAL_STORAGE_KEY, 'true');
-    } catch (err) {
-      console.warn('[Tutorial] Eroare la salvarea skip-ului:', err);
-    }
-  }, [clearAdvanceTimers]);
+  }, [clearAdvanceTimers, isFirstRun]);
 
   // Trecere la următorul pas
   const next = useCallback(() => {

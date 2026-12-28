@@ -14,6 +14,7 @@ import admin from './admin';
 import merch from './merch';
 import drive from './drive';
 import facultyNews from './facultyNews';
+import partners from './partners';
 
 export default {
   common,
@@ -32,4 +33,5 @@ export default {
   merch,
   drive,
   facultyNews,
+  partners,
 };

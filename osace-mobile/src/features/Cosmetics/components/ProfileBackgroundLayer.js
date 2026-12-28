@@ -28,6 +28,9 @@ import Animated, {
   runOnJS,
 } from 'react-native-reanimated';
 import { resolveBackgroundCosmetic, resolveAssetUrl } from '../cosmeticPresets';
+import api from '../../../services/api';
+
+let dvdCornerSecretClaimed = false;
 
 const OSACE_LOGO = require('../../../assets/osace.png');
 const MONO_FONT = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
@@ -265,8 +268,18 @@ const DvdCornerHitPill = React.memo(({ clock, startOffset, cycleDur, compact }) 
   const [nextHit, setNextHit] = useState(1);
 
   const incrementNextHit = useCallback(() => {
-    setNextHit((c) => c + 1);
-  }, []);
+    setNextHit((c) => {
+      if (!compact && c === 10 && !dvdCornerSecretClaimed) {
+        dvdCornerSecretClaimed = true;
+        api
+          .post('/api/badges/claim-easter-egg', { key: 'SECRET_DVD_CORNER' })
+          .catch(() => {
+            dvdCornerSecretClaimed = false;
+          });
+      }
+      return c + 1;
+    });
+  }, [compact]);
 
   useAnimatedReaction(
     () => {

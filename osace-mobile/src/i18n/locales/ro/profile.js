@@ -46,6 +46,7 @@ export default {
     notifPrefs: 'Preferințe Notificări',
     dataExport: 'Generare Adeverință',
     blockedUsers: 'Utilizatori Blocați',
+    replayTutorial: 'Tutorial Aplicație',
     logout: 'Deconectare',
     deleteAccount: 'Șterge Contul',
   },

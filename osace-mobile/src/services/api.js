@@ -1,8 +1,11 @@
 import axios from 'axios';
 import * as SecureStore from 'expo-secure-store';
 import { Alert } from 'react-native';
-import Toast from 'react-native-toast-message';
 import { getCurrentLanguage, tStatic } from '../i18n/LanguageContext';
+import {
+  enqueueUnlockedBadge,
+  scheduleUnseenBadgeCheck,
+} from '../features/BadgeCatalog/badgeToastBus';
 
 const API_URL =
   process.env.EXPO_PUBLIC_API_URL ||
@@ -59,16 +62,32 @@ export const setupAxiosInterceptors = (logoutCallback) => {
 
   responseInterceptorId = api.interceptors.response.use(
     (response) => {
-      // Verificăm dacă răspunsul include un badge nou deblocat
-      if (response?.data?.unlocked_badge) {
-        const badge = response.data.unlocked_badge;
-        Toast.show({
-          type: 'success',
-          text1: tStatic('common.badges.unlockedTitle'),
-          text2: tStatic('common.badges.unlockedBody', { name: badge.name }),
-          visibilityTime: 4000,
-        });
+      const suppressBadgeToast = Boolean(response?.config?._suppressBadgeToast);
+
+      // Verificăm dacă răspunsul include un badge nou deblocat (sincron)
+      if (!suppressBadgeToast && response?.data?.unlocked_badge) {
+        enqueueUnlockedBadge(response.data.unlocked_badge);
       }
+
+      // După acțiuni mutatoare sau /api/profile/me, verificăm și badge-urile acordate asincron în backend
+      const method = (response?.config?.method || 'get').toLowerCase();
+      const url = response?.config?.url || '';
+      const isExcluded =
+        suppressBadgeToast ||
+        url.includes('/api/badges/unseen') ||
+        url.includes('/api/badges/mark-seen') ||
+        url.startsWith('/api/auth/') ||
+        url.includes('/auth/') ||
+        url.startsWith('/api/config/') ||
+        url.includes('/api/profile/push-token');
+
+      if (
+        !isExcluded &&
+        (['post', 'put', 'patch'].includes(method) || url.includes('/api/profile/me'))
+      ) {
+        scheduleUnseenBadgeCheck(750);
+      }
+
       return response;
     },
 

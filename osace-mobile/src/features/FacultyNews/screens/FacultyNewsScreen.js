@@ -17,12 +17,12 @@ import {
   Platform,
 } from 'react-native';
 import { useFocusEffect, useRoute, useNavigation } from '@react-navigation/native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Toast from 'react-native-toast-message';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import { useAuth } from '../../Auth/AuthContext';
 import { useTranslation } from '../../../i18n/LanguageContext';
+import { useResponsiveLayout, MAX_UI_FONT_SCALE } from '../../../utils/responsive';
 import api from '../../../services/api';
 
 const PAGE_SIZE = 20;
@@ -43,15 +43,40 @@ function isRecentPost(item) {
   return diffDays >= -1 && diffDays <= 7;
 }
 
-function formatSyncTime(isoStr) {
-  if (!isoStr) return '';
-  try {
-    const d = new Date(isoStr);
-    if (Number.isNaN(d.getTime())) return '';
-    return d.toLocaleTimeString('ro-RO', { hour: '2-digit', minute: '2-digit' });
-  } catch {
-    return '';
+function formatSyncTime(rawValue) {
+  if (rawValue === null || rawValue === undefined || rawValue === '') return '';
+  let d;
+  if (rawValue instanceof Date) {
+    d = rawValue;
+  } else if (typeof rawValue === 'number') {
+    d = new Date(rawValue);
+  } else {
+    let cleaned = String(rawValue).trim();
+    if (
+      (cleaned.startsWith('"') && cleaned.endsWith('"')) ||
+      (cleaned.startsWith("'") && cleaned.endsWith("'"))
+    ) {
+      cleaned = cleaned.slice(1, -1).trim();
+    }
+    if (!cleaned) return '';
+    if (/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(cleaned)) {
+      cleaned = cleaned.replace(/^(\d{4}-\d{2}-\d{2})\s+/, '$1T');
+    }
+    d = new Date(cleaned);
   }
+  if (Number.isNaN(d.getTime())) return '';
+
+  const pad = (n) => String(n).padStart(2, '0');
+  const hh = pad(d.getHours());
+  const mm = pad(d.getMinutes());
+  const now = new Date();
+  const isToday =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate();
+
+  if (isToday) return `${hh}:${mm}`;
+  return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}, ${hh}:${mm}`;
 }
 
 function splitSegmentsIntoParagraphs(segments) {
@@ -137,6 +162,7 @@ function RichAnnouncementText({
         style={textStyle}
         numberOfLines={numberOfLines}
         ellipsizeMode="tail"
+        maxFontSizeMultiplier={1.3}
       >
         {resolvedSegments.map((seg, idx) => {
           if (seg?.type === 'link' && seg.url) {
@@ -145,13 +171,18 @@ function RichAnnouncementText({
                 key={`seg_${idx}`}
                 style={linkStyle}
                 onPress={() => onOpenLink?.(seg.url)}
+                maxFontSizeMultiplier={1.3}
               >
                 {seg.text || seg.url}
               </Text>
             );
           }
           const flat = String(seg?.text || '').replace(/\s*\n+\s*/g, ' ');
-          return <Text key={`seg_${idx}`}>{flat}</Text>;
+          return (
+            <Text key={`seg_${idx}`} maxFontSizeMultiplier={1.3}>
+              {flat}
+            </Text>
+          );
         })}
       </Text>
     );
@@ -170,6 +201,7 @@ function RichAnnouncementText({
             key={`p_${pIdx}`}
             style={textStyle}
             selectable={selectable && !hasLink}
+            maxFontSizeMultiplier={1.3}
           >
             {para.map((seg, sIdx) => {
               if (seg?.type === 'link' && seg.url) {
@@ -178,12 +210,17 @@ function RichAnnouncementText({
                     key={`p_${pIdx}_s_${sIdx}`}
                     style={linkStyle}
                     onPress={() => onOpenLink?.(seg.url)}
+                    maxFontSizeMultiplier={1.3}
                   >
                     {seg.text || seg.url}
                   </Text>
                 );
               }
-              return <Text key={`p_${pIdx}_s_${sIdx}`}>{seg?.text || ''}</Text>;
+              return (
+                <Text key={`p_${pIdx}_s_${sIdx}`} maxFontSizeMultiplier={1.3}>
+                  {seg?.text || ''}
+                </Text>
+              );
             })}
           </Text>
         );
@@ -196,7 +233,14 @@ export default function FacultyNewsScreen() {
   const { colors, isDark } = useThemeColor();
   const { user } = useAuth();
   const { t } = useTranslation();
-  const insets = useSafeAreaInsets();
+  const {
+    height: screenHeight,
+    insets,
+    isSmallPhone,
+    isCompact,
+    isTablet,
+    horizontalPadding,
+  } = useResponsiveLayout();
   const route = useRoute();
   const navigation = useNavigation();
 
@@ -224,8 +268,16 @@ export default function FacultyNewsScreen() {
   const [failedImages, setFailedImages] = useState({});
 
   const styles = useMemo(
-    () => createStyles(colors, isDark, insets, ACCENT),
-    [colors, isDark, insets, ACCENT]
+    () =>
+      createStyles(colors, isDark, ACCENT, {
+        insets,
+        isSmallPhone,
+        isCompact,
+        isTablet,
+        horizontalPadding,
+        screenHeight,
+      }),
+    [colors, isDark, ACCENT, insets, isSmallPhone, isCompact, isTablet, horizontalPadding, screenHeight]
   );
 
   // Debounce search input
@@ -439,7 +491,13 @@ export default function FacultyNewsScreen() {
     const color = CATEGORY_COLORS[category] || ACCENT;
     return (
       <View style={[styles.catBadge, { backgroundColor: color + '20', borderColor: color + '45' }]}>
-        <Text style={[styles.catBadgeText, { color }]}>{category || 'Știri'}</Text>
+        <Text
+          style={[styles.catBadgeText, { color }]}
+          numberOfLines={1}
+          maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+        >
+          {category || 'Știri'}
+        </Text>
       </View>
     );
   };
@@ -451,13 +509,15 @@ export default function FacultyNewsScreen() {
         <View style={styles.notifIconWrap}>
           <Ionicons
             name={notifEnabled ? 'notifications' : 'notifications-off-outline'}
-            size={20}
+            size={isSmallPhone ? 18 : 20}
             color={notifEnabled ? ACCENT : colors.textSecondary}
           />
         </View>
         <View style={styles.notifTextWrap}>
-          <Text style={styles.notifTitle}>{t('facultyNews.notifCardTitle')}</Text>
-          <Text style={styles.notifSub}>
+          <Text style={styles.notifTitle} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+            {t('facultyNews.notifCardTitle')}
+          </Text>
+          <Text style={styles.notifSub} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
             {notifEnabled ? t('facultyNews.notifCardOnSub') : t('facultyNews.notifCardOffSub')}
           </Text>
         </View>
@@ -481,6 +541,7 @@ export default function FacultyNewsScreen() {
             placeholderTextColor={colors.textSecondary}
             style={styles.searchInput}
             returnKeyType="search"
+            maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
           />
           {searchText.length > 0 && (
             <TouchableOpacity onPress={() => setSearchText('')} hitSlop={8}>
@@ -520,7 +581,11 @@ export default function FacultyNewsScreen() {
               onPress={() => setSelectedCategory(opt.key)}
               activeOpacity={0.8}
             >
-              <Text style={[styles.chipText, active && styles.chipTextActive]}>
+              <Text
+                style={[styles.chipText, active && styles.chipTextActive]}
+                numberOfLines={1}
+                maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+              >
                 {opt.label}
               </Text>
             </TouchableOpacity>
@@ -536,13 +601,33 @@ export default function FacultyNewsScreen() {
           activeOpacity={0.7}
         >
           <Ionicons name="globe-outline" size={13} color={ACCENT} />
-          <Text style={styles.sourceLinkText}>{t('facultyNews.sourceFooter')}</Text>
-        </TouchableOpacity>
-        {lastSyncedAt && (
-          <Text style={styles.lastSyncText}>
-            {t('facultyNews.lastSynced', { time: formatSyncTime(lastSyncedAt) })}
+          <Text
+            style={styles.sourceLinkText}
+            numberOfLines={1}
+            maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+          >
+            {t('facultyNews.sourceFooter')}
           </Text>
-        )}
+        </TouchableOpacity>
+        {(() => {
+          const formattedLastSync = formatSyncTime(lastSyncedAt);
+          if (!formattedLastSync) return null;
+          const syncLabel = t('facultyNews.lastSynced', { time: formattedLastSync }).replace(
+            /:\s+/,
+            ':\u00A0'
+          );
+          return (
+            <Text
+              style={styles.lastSyncText}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.82}
+              maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+            >
+              {syncLabel}
+            </Text>
+          );
+        })()}
       </View>
     </View>
   );
@@ -579,11 +664,21 @@ export default function FacultyNewsScreen() {
               {renderCategoryBadge(item.category)}
               {isNew && (
                 <View style={styles.newPill}>
-                  <Text style={styles.newPillText}>{t('facultyNews.newBadge')}</Text>
+                  <Text
+                    style={styles.newPillText}
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+                  >
+                    {t('facultyNews.newBadge')}
+                  </Text>
                 </View>
               )}
             </View>
-            <Text style={styles.cardTitle} numberOfLines={3}>
+            <Text
+              style={styles.cardTitle}
+              numberOfLines={3}
+              maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+            >
               {item.title}
             </Text>
           </View>
@@ -606,17 +701,33 @@ export default function FacultyNewsScreen() {
         <View style={styles.cardFooter}>
           <View style={styles.dateWrap}>
             <Ionicons name="calendar-outline" size={13} color={colors.textSecondary} />
-            <Text style={styles.dateText}>{item.published_label || '—'}</Text>
+            <Text
+              style={styles.dateText}
+              numberOfLines={1}
+              maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+            >
+              {item.published_label || '—'}
+            </Text>
           </View>
 
           <View style={styles.footerRight}>
             {isLongPost && (
-              <Text style={styles.readMoreText}>{t('facultyNews.readMore')}</Text>
+              <Text
+                style={styles.readMoreText}
+                numberOfLines={1}
+                maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+              >
+                {t('facultyNews.readMore')}
+              </Text>
             )}
             {linksCount > 0 && (
               <View style={styles.linkCountPill}>
                 <Ionicons name="link-outline" size={12} color={ACCENT} />
-                <Text style={styles.linkCountText}>
+                <Text
+                  style={styles.linkCountText}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+                >
                   {linksCount === 1
                     ? t('facultyNews.linksCount', { count: linksCount })
                     : t('facultyNews.linksCountPlural', { count: linksCount })}
@@ -635,10 +746,10 @@ export default function FacultyNewsScreen() {
     return (
       <View style={styles.emptyBox}>
         <Ionicons name="newspaper-outline" size={44} color={colors.textSecondary} />
-        <Text style={styles.emptyTitle}>
+        <Text style={styles.emptyTitle} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
           {errorText ? errorText : t('facultyNews.emptyTitle')}
         </Text>
-        <Text style={styles.emptySub}>
+        <Text style={styles.emptySub} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
           {isManager ? t('facultyNews.emptySyncSub') : t('facultyNews.emptySub')}
         </Text>
         {isManager && (
@@ -648,7 +759,7 @@ export default function FacultyNewsScreen() {
             disabled={syncing}
           >
             <Ionicons name="sync-outline" size={16} color="#fff" />
-            <Text style={styles.emptySyncBtnText}>
+            <Text style={styles.emptySyncBtnText} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
               {syncing ? t('facultyNews.syncing') : t('facultyNews.syncBtn')}
             </Text>
           </TouchableOpacity>
@@ -671,7 +782,9 @@ export default function FacultyNewsScreen() {
         {loadingMore ? (
           <ActivityIndicator size="small" color={ACCENT} />
         ) : (
-          <Text style={styles.loadMoreText}>{t('facultyNews.loadMore')}</Text>
+          <Text style={styles.loadMoreText} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+            {t('facultyNews.loadMore')}
+          </Text>
         )}
       </TouchableOpacity>
     );
@@ -686,11 +799,13 @@ export default function FacultyNewsScreen() {
         data={items}
         keyExtractor={(item) => String(item.id || item.external_id)}
         renderItem={renderItem}
-        ListHeaderComponent={renderHeader}
+        ListHeaderComponent={renderHeader()}
         ListEmptyComponent={renderEmpty}
         ListFooterComponent={renderFooter}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -712,14 +827,26 @@ export default function FacultyNewsScreen() {
         visible={Boolean(activeArticle)}
         animationType="slide"
         presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'}
+        statusBarTranslucent={Platform.OS === 'android'}
         onRequestClose={() => setActiveArticle(null)}
       >
-        <View style={[styles.modalContainer, { paddingTop: Platform.OS === 'ios' ? 12 : insets.top + 8 }]}>
+        <View
+          style={[
+            styles.modalContainer,
+            { paddingTop: Platform.OS === 'ios' ? 14 : Math.max(insets.top, 12) + 8 },
+          ]}
+        >
           <View style={styles.modalTopBar}>
             <View style={styles.modalTopLeft}>
               {activeArticle && renderCategoryBadge(activeArticle.category)}
               {activeArticle?.published_label && (
-                <Text style={styles.modalDate}>{activeArticle.published_label}</Text>
+                <Text
+                  style={styles.modalDate}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+                >
+                  {activeArticle.published_label}
+                </Text>
               )}
             </View>
             <TouchableOpacity
@@ -733,7 +860,7 @@ export default function FacultyNewsScreen() {
 
           <ScrollView
             style={styles.modalScroll}
-            contentContainerStyle={{ paddingBottom: insets.bottom + 28 }}
+            contentContainerStyle={styles.modalScrollContent}
             showsVerticalScrollIndicator={false}
           >
             {activeHasImage && (
@@ -747,7 +874,7 @@ export default function FacultyNewsScreen() {
               />
             )}
 
-            <Text style={styles.modalTitle} selectable>
+            <Text style={styles.modalTitle} selectable maxFontSizeMultiplier={1.25}>
               {activeArticle?.title}
             </Text>
 
@@ -771,7 +898,7 @@ export default function FacultyNewsScreen() {
 
             {activeLinks.length > 0 && (
               <View style={styles.linksSection}>
-                <Text style={styles.linksSectionTitle}>
+                <Text style={styles.linksSectionTitle} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
                   {t('facultyNews.modal.linksTitle')}
                 </Text>
                 {activeLinks.map((lnk, idx) => (
@@ -785,10 +912,18 @@ export default function FacultyNewsScreen() {
                       <Ionicons name="open-outline" size={16} color={ACCENT} />
                     </View>
                     <View style={styles.linkTextWrap}>
-                      <Text style={styles.linkLabel} numberOfLines={2}>
+                      <Text
+                        style={styles.linkLabel}
+                        numberOfLines={2}
+                        maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+                      >
                         {lnk.label || lnk.url}
                       </Text>
-                      <Text style={styles.linkUrl} numberOfLines={1}>
+                      <Text
+                        style={styles.linkUrl}
+                        numberOfLines={1}
+                        maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+                      >
                         {lnk.url}
                       </Text>
                     </View>
@@ -805,7 +940,11 @@ export default function FacultyNewsScreen() {
               activeOpacity={0.85}
             >
               <Ionicons name="globe-outline" size={18} color="#fff" />
-              <Text style={styles.primaryFooterBtnText}>
+              <Text
+                style={styles.primaryFooterBtnText}
+                numberOfLines={1}
+                maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+              >
                 {t('facultyNews.modal.openSource')}
               </Text>
             </TouchableOpacity>
@@ -824,16 +963,22 @@ export default function FacultyNewsScreen() {
   );
 }
 
-const createStyles = (colors, isDark, insets, ACCENT) =>
+const createStyles = (
+  colors,
+  isDark,
+  ACCENT,
+  { insets, isSmallPhone, isCompact, isTablet, horizontalPadding, screenHeight }
+) =>
   StyleSheet.create({
     container: {
       flex: 1,
       backgroundColor: colors.background,
     },
     listContent: {
-      paddingHorizontal: 16,
+      paddingHorizontal: horizontalPadding,
       paddingTop: 12,
       paddingBottom: insets.bottom + 24,
+      ...(isTablet ? { maxWidth: 760, width: '100%', alignSelf: 'center' } : {}),
     },
     headerBlock: {
       marginBottom: 8,
@@ -841,17 +986,17 @@ const createStyles = (colors, isDark, insets, ACCENT) =>
     notifCard: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 12,
+      gap: isSmallPhone ? 10 : 12,
       backgroundColor: colors.card,
       borderRadius: 16,
-      padding: 14,
+      padding: isSmallPhone ? 12 : 14,
       marginBottom: 12,
       borderWidth: 1,
       borderColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.07)',
     },
     notifIconWrap: {
-      width: 38,
-      height: 38,
+      width: isSmallPhone ? 34 : 38,
+      height: isSmallPhone ? 34 : 38,
       borderRadius: 12,
       alignItems: 'center',
       justifyContent: 'center',
@@ -859,14 +1004,15 @@ const createStyles = (colors, isDark, insets, ACCENT) =>
     },
     notifTextWrap: {
       flex: 1,
+      minWidth: 0,
     },
     notifTitle: {
-      fontSize: 14,
+      fontSize: isSmallPhone ? 13.5 : 14,
       fontWeight: '700',
       color: colors.textPrimary,
     },
     notifSub: {
-      fontSize: 12,
+      fontSize: isSmallPhone ? 11.5 : 12,
       color: colors.textSecondary,
       marginTop: 2,
       lineHeight: 16,
@@ -879,6 +1025,7 @@ const createStyles = (colors, isDark, insets, ACCENT) =>
     },
     searchBox: {
       flex: 1,
+      minWidth: 0,
       flexDirection: 'row',
       alignItems: 'center',
       gap: 8,
@@ -891,6 +1038,7 @@ const createStyles = (colors, isDark, insets, ACCENT) =>
     },
     searchInput: {
       flex: 1,
+      minWidth: 0,
       fontSize: 14,
       color: colors.textPrimary,
       paddingVertical: 0,
@@ -909,7 +1057,7 @@ const createStyles = (colors, isDark, insets, ACCENT) =>
       paddingRight: 8,
     },
     chip: {
-      paddingHorizontal: 14,
+      paddingHorizontal: isSmallPhone ? 12 : 14,
       paddingVertical: 7,
       borderRadius: 999,
       backgroundColor: colors.card,
@@ -924,6 +1072,7 @@ const createStyles = (colors, isDark, insets, ACCENT) =>
       fontSize: 12.5,
       fontWeight: '600',
       color: colors.textSecondary,
+      paddingRight: 2,
     },
     chipTextActive: {
       color: '#ffffff',
@@ -933,6 +1082,7 @@ const createStyles = (colors, isDark, insets, ACCENT) =>
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
+      gap: 8,
       marginTop: 10,
       marginBottom: 4,
     },
@@ -940,38 +1090,47 @@ const createStyles = (colors, isDark, insets, ACCENT) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: 5,
+      flexShrink: 1,
+      minWidth: 0,
     },
     sourceLinkText: {
-      fontSize: 12,
+      fontSize: isSmallPhone ? 11.5 : 12,
       fontWeight: '600',
       color: ACCENT,
+      flexShrink: 1,
+      paddingRight: 2,
     },
     lastSyncText: {
-      fontSize: 11.5,
+      flex: 1,
+      minWidth: 0,
+      fontSize: isCompact ? 11 : 11.5,
       color: colors.textSecondary,
+      textAlign: 'right',
+      paddingLeft: 4,
+      paddingRight: 2,
     },
     card: {
       backgroundColor: colors.card,
       borderRadius: 16,
-      padding: 14,
+      padding: isSmallPhone ? 12 : 14,
       marginTop: 10,
       borderWidth: 1,
       borderColor: isDark ? 'rgba(255,255,255,0.07)' : 'rgba(15,23,42,0.06)',
     },
     cardTopRow: {
       flexDirection: 'row',
-      gap: 12,
+      gap: isSmallPhone ? 10 : 12,
     },
     thumbnail: {
-      width: 72,
-      height: 72,
-      borderRadius: 12,
+      width: isSmallPhone ? 60 : 72,
+      height: isSmallPhone ? 60 : 72,
+      borderRadius: isSmallPhone ? 10 : 12,
       backgroundColor: isDark ? '#1f2937' : '#e5e7eb',
     },
     thumbnailFallback: {
-      width: 72,
-      height: 72,
-      borderRadius: 12,
+      width: isSmallPhone ? 60 : 72,
+      height: isSmallPhone ? 60 : 72,
+      borderRadius: isSmallPhone ? 10 : 12,
       alignItems: 'center',
       justifyContent: 'center',
       backgroundColor: ACCENT + '15',
@@ -980,11 +1139,13 @@ const createStyles = (colors, isDark, insets, ACCENT) =>
     },
     cardHeaderMeta: {
       flex: 1,
+      minWidth: 0,
       justifyContent: 'center',
     },
     badgeLine: {
       flexDirection: 'row',
       alignItems: 'center',
+      flexWrap: 'wrap',
       gap: 6,
       marginBottom: 6,
     },
@@ -999,6 +1160,7 @@ const createStyles = (colors, isDark, insets, ACCENT) =>
       fontWeight: '700',
       textTransform: 'uppercase',
       letterSpacing: 0.4,
+      paddingRight: 1,
     },
     newPill: {
       backgroundColor: '#ef444420',
@@ -1012,20 +1174,21 @@ const createStyles = (colors, isDark, insets, ACCENT) =>
       fontSize: 10,
       fontWeight: '800',
       color: '#ef4444',
+      paddingRight: 1,
     },
     cardTitle: {
-      fontSize: 14.5,
+      fontSize: isSmallPhone ? 14 : 14.5,
       fontWeight: '700',
       color: colors.textPrimary,
-      lineHeight: 20,
+      lineHeight: isSmallPhone ? 19 : 20,
     },
     cardBodyWrap: {
       marginTop: 10,
     },
     cardSummary: {
-      fontSize: 13.5,
+      fontSize: isSmallPhone ? 13 : 13.5,
       color: colors.textSecondary,
-      lineHeight: 20,
+      lineHeight: isSmallPhone ? 19 : 20,
     },
     inlineLink: {
       color: isDark ? '#38bdf8' : '#0284c7',
@@ -1041,11 +1204,14 @@ const createStyles = (colors, isDark, insets, ACCENT) =>
       fontSize: 12,
       fontWeight: '700',
       color: isDark ? '#38bdf8' : '#0284c7',
+      paddingRight: 1,
     },
     cardFooter: {
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
+      flexWrap: 'wrap',
+      gap: 8,
       marginTop: 12,
       paddingTop: 10,
       borderTopWidth: 1,
@@ -1055,16 +1221,19 @@ const createStyles = (colors, isDark, insets, ACCENT) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: 5,
+      minWidth: 0,
     },
     dateText: {
       fontSize: 12,
       color: colors.textSecondary,
       fontWeight: '600',
+      paddingRight: 1,
     },
     footerRight: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 8,
+      minWidth: 0,
     },
     linkCountPill: {
       flexDirection: 'row',
@@ -1079,6 +1248,7 @@ const createStyles = (colors, isDark, insets, ACCENT) =>
       fontSize: 11,
       fontWeight: '700',
       color: ACCENT,
+      paddingRight: 1,
     },
     emptyBox: {
       alignItems: 'center',
@@ -1132,8 +1302,7 @@ const createStyles = (colors, isDark, insets, ACCENT) =>
       fontSize: 13.5,
     },
     loadingOverlay: {
-      position: 'absolute',
-      inset: 0,
+      ...StyleSheet.absoluteFillObject,
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -1145,15 +1314,19 @@ const createStyles = (colors, isDark, insets, ACCENT) =>
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      paddingHorizontal: 16,
+      gap: 10,
+      paddingHorizontal: horizontalPadding,
       paddingBottom: 12,
       borderBottomWidth: 1,
       borderBottomColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.07)',
     },
     modalTopLeft: {
+      flex: 1,
+      minWidth: 0,
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 10,
+      flexWrap: 'wrap',
+      gap: 8,
     },
     modalDate: {
       fontSize: 12.5,
@@ -1170,27 +1343,31 @@ const createStyles = (colors, isDark, insets, ACCENT) =>
     },
     modalScroll: {
       flex: 1,
-      paddingHorizontal: 16,
+      paddingHorizontal: horizontalPadding,
       paddingTop: 16,
+    },
+    modalScrollContent: {
+      paddingBottom: insets.bottom + 28,
+      ...(isTablet ? { maxWidth: 760, width: '100%', alignSelf: 'center' } : {}),
     },
     modalImage: {
       width: '100%',
-      height: 190,
+      height: Math.min(240, Math.max(150, Math.round(screenHeight * 0.24))),
       borderRadius: 16,
       marginBottom: 16,
       backgroundColor: isDark ? '#1f2937' : '#e5e7eb',
     },
     modalTitle: {
-      fontSize: 20,
+      fontSize: isSmallPhone ? 18 : 20,
       fontWeight: '800',
       color: colors.textPrimary,
-      lineHeight: 27,
+      lineHeight: isSmallPhone ? 24 : 27,
       marginBottom: 14,
     },
     modalBody: {
-      fontSize: 15,
+      fontSize: isSmallPhone ? 14.5 : 15,
       color: colors.textPrimary,
-      lineHeight: 23,
+      lineHeight: isSmallPhone ? 22 : 23,
       opacity: 0.92,
     },
     linksSection: {
@@ -1225,6 +1402,7 @@ const createStyles = (colors, isDark, insets, ACCENT) =>
     },
     linkTextWrap: {
       flex: 1,
+      minWidth: 0,
     },
     linkLabel: {
       fontSize: 13.5,
@@ -1240,7 +1418,7 @@ const createStyles = (colors, isDark, insets, ACCENT) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: 10,
-      paddingHorizontal: 16,
+      paddingHorizontal: horizontalPadding,
       paddingTop: 12,
       borderTopWidth: 1,
       borderTopColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.07)',
@@ -1248,18 +1426,21 @@ const createStyles = (colors, isDark, insets, ACCENT) =>
     },
     primaryFooterBtn: {
       flex: 1,
+      minWidth: 0,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
       gap: 8,
       height: 46,
       borderRadius: 12,
+      paddingHorizontal: 12,
       backgroundColor: ACCENT,
     },
     primaryFooterBtnText: {
       color: '#fff',
-      fontSize: 14.5,
+      fontSize: isSmallPhone ? 13.5 : 14.5,
       fontWeight: '700',
+      paddingRight: 2,
     },
     secondaryFooterBtn: {
       width: 46,
