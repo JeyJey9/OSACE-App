@@ -1,6 +1,19 @@
 import React, { useState, useEffect, useLayoutEffect, useMemo } from 'react';
-import { View, Text, StyleSheet, Alert, TouchableOpacity, Switch, ScrollView } from 'react-native';
+import {
+  View,
+  Text,
+  StyleSheet,
+  Alert,
+  TouchableOpacity,
+  Switch,
+  ScrollView,
+  Modal,
+  FlatList,
+  TextInput,
+  Platform,
+} from 'react-native';
 import { useRoute, useNavigation, useIsFocused } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import api from '../../../../services/api';
 import Toast from 'react-native-toast-message';
 import DateTimePickerModal from "react-native-modal-datetime-picker";
@@ -12,6 +25,15 @@ import { useThemeColor } from '../../../../constants/useThemeColor';
 import { useTranslation } from '../../../../i18n/LanguageContext';
 import screenCache from '../../../../services/screenCache';
 import { MAX_UI_FONT_SCALE } from '../../../../utils/responsive';
+import {
+  allRooms,
+  matchRoomFromLocation,
+  formatRoomLocationLabel,
+  getRoomCategory,
+  normalizeSearchStr,
+} from '../../../Map/data/buildingData';
+import { getFloorLabel } from '../../../Map/components/FloorSelector';
+import { localizeRoomName, localizeWing } from '../../../Map/components/RoomSearchBar';
 
 const MULTIPLIER_PRESETS = [1, 1.5, 2, 3];
 
@@ -38,7 +60,8 @@ export default function EventFormScreen() {
   const route = useRoute();
   const isFocused = useIsFocused();
   const { colors, isDark } = useThemeColor();
-  const { t, intlLocale } = useTranslation();
+  const { t, intlLocale, language } = useTranslation();
+  const insets = useSafeAreaInsets();
 
   const eventToEdit = route.params?.eventToEdit;
   const eventToDuplicate = route.params?.eventToDuplicate;
@@ -58,7 +81,24 @@ export default function EventFormScreen() {
   const [endTime, setEndTime] = useState(new Date(Date.now() + 3600 * 1000));
   
   const [loading, setLoading] = useState(false);
-  const [pickerVisible, setPickerVisible] = useState(null); 
+  const [pickerVisible, setPickerVisible] = useState(null);
+  const [roomPickerVisible, setRoomPickerVisible] = useState(false);
+  const [roomQuery, setRoomQuery] = useState('');
+
+  const matchedMapRoom = useMemo(() => matchRoomFromLocation(location), [location]);
+
+  const selectableRooms = useMemo(() => {
+    const base = allRooms.filter((r) => !r.isCorridor);
+    const q = normalizeSearchStr(roomQuery);
+    if (!q) return base;
+    return base.filter((r) => {
+      const cat = getRoomCategory(r);
+      const haystack = normalizeSearchStr(
+        `${r.code || ''} ${r.name || ''} ${r.wing || ''} ${cat.label || ''}`
+      );
+      return haystack.includes(q);
+    });
+  }, [roomQuery]);
 
   useLayoutEffect(() => {
     let headerTitle = t('admin.events.form.navCreate');
@@ -357,6 +397,39 @@ export default function EventFormScreen() {
           onChangeText={setLocation} 
           placeholder={t('admin.events.form.locationPlaceholder')} 
         />
+
+        <TouchableOpacity
+          style={styles.pickRoomBtn}
+          activeOpacity={0.78}
+          onPress={() => {
+            setRoomQuery('');
+            setRoomPickerVisible(true);
+          }}
+        >
+          <Ionicons name="map-outline" size={16} color={colors.primary} />
+          <Text
+            style={styles.pickRoomBtnText}
+            numberOfLines={1}
+            maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+          >
+            {t('map.eventPicker.pickRoomBtn')}
+          </Text>
+        </TouchableOpacity>
+
+        {matchedMapRoom && (
+          <View style={styles.linkedMapChip}>
+            <Ionicons name="checkmark-circle" size={14} color="#10b981" />
+            <Text
+              style={styles.linkedMapChipText}
+              numberOfLines={1}
+              maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+            >
+              {t('map.eventPicker.linkedToMapHint', {
+                room: `${matchedMapRoom.code} (${getFloorLabel(matchedMapRoom.floor, t)})`,
+              })}
+            </Text>
+          </View>
+        )}
       </View>
 
       {/* PROGRAMARE & DURATĂ */}
@@ -534,6 +607,121 @@ export default function EventFormScreen() {
         onConfirm={(date) => updateTimes(pickerVisible, date)}
         onCancel={() => setPickerVisible(null)}
       />
+
+      {/* Optional Faculty Room Picker Modal */}
+      <Modal
+        visible={roomPickerVisible}
+        animationType="slide"
+        presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'}
+        statusBarTranslucent={Platform.OS === 'android'}
+        onRequestClose={() => setRoomPickerVisible(false)}
+      >
+        <View
+          style={[
+            styles.roomModalContainer,
+            { paddingTop: Platform.OS === 'ios' ? 14 : Math.max(insets.top, 12) + 8 },
+          ]}
+        >
+          <View style={styles.roomModalHeader}>
+            <Text
+              style={styles.roomModalTitle}
+              numberOfLines={1}
+              maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+            >
+              {t('map.eventPicker.pickerTitle')}
+            </Text>
+            <TouchableOpacity
+              onPress={() => setRoomPickerVisible(false)}
+              style={styles.roomModalCloseBtn}
+              hitSlop={10}
+            >
+              <Ionicons name="close" size={22} color={colors.textPrimary} />
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.roomSearchBox}>
+            <Ionicons name="search-outline" size={18} color={colors.textSecondary} />
+            <TextInput
+              style={styles.roomSearchInput}
+              value={roomQuery}
+              onChangeText={setRoomQuery}
+              placeholder={t('map.eventPicker.pickerSearchPlaceholder')}
+              placeholderTextColor={colors.textSecondary}
+              autoCapitalize="none"
+              autoCorrect={false}
+              maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+            />
+            {roomQuery.length > 0 && (
+              <TouchableOpacity onPress={() => setRoomQuery('')} hitSlop={8}>
+                <Ionicons name="close-circle" size={18} color={colors.textSecondary} />
+              </TouchableOpacity>
+            )}
+          </View>
+
+          <FlatList
+            data={selectableRooms}
+            keyExtractor={(item) => item.id}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{
+              paddingHorizontal: 16,
+              paddingBottom: Math.max(insets.bottom, 16) + 16,
+            }}
+            ListEmptyComponent={
+              <Text style={styles.roomEmptyText} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+                {t('map.eventPicker.pickerEmpty')}
+              </Text>
+            }
+            renderItem={({ item }) => {
+              const cat = getRoomCategory(item);
+              const isCurrent = matchedMapRoom?.id === item.id;
+              return (
+                <TouchableOpacity
+                  style={[
+                    styles.roomPickerRow,
+                    isCurrent && { borderColor: colors.primary },
+                  ]}
+                  activeOpacity={0.78}
+                  onPress={() => {
+                    setLocation(formatRoomLocationLabel(item, language, t));
+                    setRoomPickerVisible(false);
+                  }}
+                >
+                  <View style={[styles.roomPickerBadge, { backgroundColor: cat.color || colors.primary }]}>
+                    <Text
+                      style={styles.roomPickerBadgeText}
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+                    >
+                      {item.code || '—'}
+                    </Text>
+                  </View>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text
+                      style={styles.roomPickerName}
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+                    >
+                      {localizeRoomName(item, language, t)}
+                    </Text>
+                    <Text
+                      style={styles.roomPickerSub}
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+                    >
+                      {localizeWing(item.wing, t)} • {getFloorLabel(item.floor, t)}
+                    </Text>
+                  </View>
+                  <Ionicons
+                    name={isCurrent ? 'checkmark-circle' : 'chevron-forward'}
+                    size={18}
+                    color={isCurrent ? colors.primary : colors.textSecondary}
+                  />
+                </TouchableOpacity>
+              );
+            }}
+          />
+        </View>
+      </Modal>
     </FormContainer>
   );
 }
@@ -657,4 +845,130 @@ const createStyles = (colors, isDark) => StyleSheet.create({
   switchTitle: { fontSize: 15, fontWeight: 'bold', color: colors.textPrimary, marginBottom: 4 },
   switchDescription: { fontSize: 12, color: colors.textSecondary, lineHeight: 18 },
   buttonWrapper: { marginTop: 10, marginBottom: 40 },
+  pickRoomBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: 6,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: colors.primary + '70',
+    backgroundColor: colors.primary + '12',
+  },
+  pickRoomBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  linkedMapChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: isDark ? 'rgba(16, 185, 129, 0.14)' : '#ECFDF5',
+    borderWidth: 1,
+    borderColor: 'rgba(16, 185, 129, 0.35)',
+  },
+  linkedMapChipText: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 12,
+    fontWeight: '600',
+    color: isDark ? '#34D399' : '#047857',
+  },
+  roomModalContainer: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  roomModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  roomModalTitle: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 17,
+    fontWeight: '800',
+    color: colors.textPrimary,
+  },
+  roomModalCloseBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.card,
+  },
+  roomSearchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginHorizontal: 16,
+    marginVertical: 12,
+    paddingHorizontal: 12,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  roomSearchInput: {
+    flex: 1,
+    minWidth: 0,
+    fontSize: 14,
+    color: colors.textPrimary,
+    paddingVertical: 0,
+  },
+  roomEmptyText: {
+    textAlign: 'center',
+    color: colors.textSecondary,
+    fontSize: 13.5,
+    marginTop: 36,
+  },
+  roomPickerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: colors.card,
+    borderRadius: 12,
+    padding: 11,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  roomPickerBadge: {
+    minWidth: 52,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  roomPickerBadgeText: {
+    color: '#fff',
+    fontSize: 11.5,
+    fontWeight: '800',
+  },
+  roomPickerName: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.textPrimary,
+  },
+  roomPickerSub: {
+    fontSize: 12,
+    color: colors.textSecondary,
+    marginTop: 1,
+  },
 });

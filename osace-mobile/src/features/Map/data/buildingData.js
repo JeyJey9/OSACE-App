@@ -326,6 +326,90 @@ export const searchRooms = (query, currentFloor = null) => {
   return scored.map((s) => s.room);
 };
 
+const SPECIAL_LOCATION_MATCHERS = [
+  { regex: /\b(aula\s+constantin\s+belea|constantin\s+belea|belea|acb)\b/i, code: 'ACB' },
+  { regex: /\b(amfiteatrul\s+ak1|ak1)\b/i, code: 'AK1' },
+  { regex: /\bbibliotec[aă]\b/i, nameContains: 'biblioteca' },
+  { regex: /\b(intrarea\s+principal[aă]|main\s+entrance|gd04)\b/i, code: 'GD04' },
+];
+
+export const formatRoomLocationLabel = (room, language = 'ro', t = null) => {
+  if (!room) return '';
+  const floorLabel = t
+    ? t(`map.floors.${room.floor}`) !== `map.floors.${room.floor}`
+      ? t(`map.floors.${room.floor}`)
+      : room.floor
+    : room.floor === 'B'
+      ? 'Demisol'
+      : room.floor === 'P'
+        ? 'Parter'
+        : `Etaj ${String(room.floor || '').replace('E', '')}`;
+
+  const rawName = String(room.name || '').trim();
+  const rawCode = String(room.code || '').trim();
+
+  if (rawCode.toUpperCase() === 'ACB' || /belea/i.test(rawName)) {
+    return `${language === 'en' ? 'Constantin Belea Hall' : 'Aula Constantin Belea'} (${floorLabel})`;
+  }
+  if (rawCode.toUpperCase() === 'AK1') {
+    return `${language === 'en' ? 'AK1 Lecture Hall' : 'Amfiteatrul AK1'} (${floorLabel})`;
+  }
+  if (rawCode.toUpperCase() === 'GD04') {
+    return `${language === 'en' ? 'Main Entrance' : 'Intrarea Principală'} (${floorLabel})`;
+  }
+  if (rawCode && rawName && !rawName.toLowerCase().includes(rawCode.toLowerCase())) {
+    return `${rawCode} — ${rawName} (${floorLabel})`;
+  }
+  return `${rawName || rawCode} (${floorLabel})`;
+};
+
+export const matchRoomFromLocation = (locationText) => {
+  if (!locationText || typeof locationText !== 'string') return null;
+  const trimmed = locationText.trim();
+  if (trimmed.length < 2) return null;
+
+  const norm = normalizeSearchStr(trimmed);
+  const selectable = allRooms.filter((r) => !r.isCorridor);
+
+  // 1. Landmarks cunoscute
+  for (const m of SPECIAL_LOCATION_MATCHERS) {
+    if (m.regex.test(norm) || m.regex.test(trimmed)) {
+      if (m.code) {
+        const hit = selectable.find((r) => (r.code || '').toUpperCase() === m.code.toUpperCase());
+        if (hit) return hit;
+      }
+      if (m.nameContains) {
+        const hit = selectable.find((r) => normalizeSearchStr(r.name || '').includes(m.nameContains));
+        if (hit) return hit;
+      }
+    }
+  }
+
+  // 2. Potrivire după cod exact (cel mai lung primul)
+  const byCodeLen = [...selectable]
+    .filter((r) => r.code && r.code.trim().length >= 3)
+    .sort((a, b) => b.code.trim().length - a.code.trim().length);
+
+  for (const room of byCodeLen) {
+    const codeNorm = normalizeSearchStr(room.code);
+    const escaped = codeNorm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, 'i');
+    if (re.test(norm)) return room;
+  }
+
+  // 3. Potrivire după numele sălii (>= 6 caractere)
+  const byNameLen = [...selectable]
+    .filter((r) => r.name && normalizeSearchStr(r.name).length >= 6)
+    .sort((a, b) => b.name.length - a.name.length);
+
+  for (const room of byNameLen) {
+    const nameNorm = normalizeSearchStr(room.name);
+    if (norm.includes(nameNorm)) return room;
+  }
+
+  return null;
+};
+
 export default {
   MAP_DIMENSIONS,
   ROOM_TYPE_COLORS,
@@ -337,5 +421,7 @@ export default {
   getRoomCategory,
   normalizeSearchStr,
   searchRooms,
+  formatRoomLocationLabel,
+  matchRoomFromLocation,
 };
 

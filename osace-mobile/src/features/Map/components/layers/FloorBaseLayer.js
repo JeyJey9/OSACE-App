@@ -1,6 +1,25 @@
 import React, { useMemo } from 'react';
-import { G, Path } from 'react-native-svg';
+import { G, Path, Text as SvgText } from 'react-native-svg';
 import { floorWalls, floorOutlines, demisolUnfinishedAreas, demisolHatchPath } from '../../data/floorWalls';
+import { useTranslation } from '../../../../i18n/LanguageContext';
+
+const WING_WATERMARKS = {
+  B: [
+    { key: 'Corp G', x: 290, y: 798 },
+    { key: 'Corp I', x: 820, y: 1142 },
+  ],
+  P: [
+    { key: 'Corp G', x: 310, y: 58 },
+    { key: 'Corp I', x: 835, y: 1106 },
+    { key: 'Corp K', x: 1145, y: 908 },
+  ],
+  E1: [
+    { key: 'Corp G', x: 415, y: 58 },
+    { key: 'Corp K', x: 1145, y: 908 },
+  ],
+  E2: [{ key: 'Corp K', x: 1145, y: 908 }],
+  E3: [{ key: 'Corp K', x: 1145, y: 908 }],
+};
 
 /**
  * FloorBaseLayer renders architectural outlines, ghost underlays from lower floors,
@@ -14,11 +33,14 @@ const FloorBaseLayer = ({
   isNavigating = false,
   isDark = false,
 }) => {
+  const { t } = useTranslation();
   const outlines = useMemo(() => floorOutlines[floorId] || [], [floorId]);
   const wallsPathData = useMemo(() => (showWalls ? floorWalls[floorId] || null : null), [floorId, showWalls]);
+  const watermarks = useMemo(() => WING_WATERMARKS[floorId] || [], [floorId]);
 
   const outlineFill = isDark ? '#161f30' : '#ffffff';
   const outlineStroke = isDark ? '#334155' : '#1e293b';
+  const watermarkColor = isDark ? '#64748b' : '#475569';
 
   return (
     <>
@@ -93,6 +115,31 @@ const FloorBaseLayer = ({
             strokeWidth={2.2}
             strokeLinecap="square"
           />
+        </G>
+      )}
+
+      {/* 5. Etichete discrete (watermark) pentru corpurile clădirii */}
+      {watermarks.length > 0 && (
+        <G id="Wing_Watermarks" pointerEvents="none">
+          {watermarks.map((wm) => {
+            const label = t(`map.wings.${wm.key}`);
+            const text = (label !== `map.wings.${wm.key}` ? label : wm.key).toUpperCase();
+            return (
+              <SvgText
+                key={`wm-${floorId}-${wm.key}`}
+                x={wm.x}
+                y={wm.y}
+                fill={watermarkColor}
+                opacity={isDark ? 0.42 : 0.36}
+                fontSize={20}
+                fontWeight="800"
+                letterSpacing={6}
+                textAnchor="middle"
+              >
+                {text}
+              </SvgText>
+            );
+          })}
         </G>
       )}
     </>

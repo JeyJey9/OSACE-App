@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet, Platform } from 'react-native
 import * as Haptics from 'expo-haptics';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import { useTranslation } from '../../../i18n/LanguageContext';
+import { MAX_UI_FONT_SCALE } from '../../../utils/responsive';
 
 const FLOORS = [
   { id: 'E3', label: 'E3', titleKey: 'map.floors.E3' },
@@ -67,6 +68,7 @@ const FloorSelector = ({ activeFloor, onFloorChange, style }) => {
             ]}
           >
             <Text
+              maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
               style={[
                 styles.floorText,
                 {
@@ -117,4 +119,4 @@ const styles = StyleSheet.create({
   },
 });
 
-export default FloorSelector;
+export default React.memo(FloorSelector);

@@ -4,6 +4,7 @@ import BottomSheet, { BottomSheetView, BottomSheetScrollView } from '@gorhom/bot
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import { useTranslation } from '../../../i18n/LanguageContext';
+import { useResponsiveLayout, MAX_UI_FONT_SCALE } from '../../../utils/responsive';
 import { getFloorLabel } from './FloorSelector';
 import { localizeRoomName } from './RoomSearchBar';
 
@@ -16,9 +17,10 @@ const StairDetailsSheet = ({
 }) => {
   const { colors, isDark } = useThemeColor();
   const { t, language } = useTranslation();
+  const { isSmallPhone } = useResponsiveLayout();
   const bottomSheetRef = useRef(null);
 
-  const snapPoints = useMemo(() => ['34%', '52%'], []);
+  const snapPoints = useMemo(() => (isSmallPhone ? ['38%', '56%'] : ['34%', '52%']), [isSmallPhone]);
 
   useEffect(() => {
     if (stair) {
@@ -66,7 +68,10 @@ const StairDetailsSheet = ({
 
   const badgeColor = isPOI ? '#8b5cf6' : isUp ? '#10b981' : isDown ? '#f59e0b' : '#3b82f6';
 
-  const styles = createStyles(colors, isDark, badgeColor);
+  const styles = useMemo(
+    () => createStyles(colors, isDark, badgeColor),
+    [colors, isDark, badgeColor]
+  );
 
   return (
     <BottomSheet
@@ -94,12 +99,16 @@ const StairDetailsSheet = ({
             <Ionicons name={badgeIconName} size={28} color={badgeColor} />
             <View style={styles.badgeTextWrapper}>
               <View style={styles.titleRow}>
-                <Text style={styles.title}>{displayStairName}</Text>
+                <Text style={styles.title} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+                  {displayStairName}
+                </Text>
                 <View style={styles.idBadge}>
-                  <Text style={styles.idBadgeText}>{stair.id}</Text>
+                  <Text style={styles.idBadgeText} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+                    {stair.id}
+                  </Text>
                 </View>
               </View>
-              <Text style={styles.subtitle}>
+              <Text style={styles.subtitle} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
                 {isPOI
                   ? t('map.stairSheet.poiSubtitle', { floor: currentFloorLabel })
                   : t('map.stairSheet.stairSubtitle', {

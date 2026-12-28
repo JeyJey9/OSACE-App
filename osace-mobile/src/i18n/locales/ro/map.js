@@ -196,6 +196,15 @@ export default {
     takeStairsDown: 'Mergi la scări și coboară la {floor}.',
     switchToFloor: 'Comută la {floor}',
     otherFloorHint: 'Traseul trece prin alte etaje. Comută la {floor} pentru plecare.',
+    recenterRouteA11y: 'Încadrează traseul',
+  },
+  eventPicker: {
+    viewOnMap: 'Vezi pe hartă',
+    pickRoomBtn: 'Alege sală din facultate (opțional)',
+    linkedToMapHint: 'Conectat la hartă: {room}',
+    pickerTitle: 'Alege sală de pe hartă',
+    pickerSearchPlaceholder: 'Caută cod sau nume sală...',
+    pickerEmpty: 'Nicio sală găsită.',
   },
   a11y: {
     hideDebugGraph: 'Ascunde debug graf',

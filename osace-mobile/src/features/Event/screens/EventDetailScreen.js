@@ -28,6 +28,8 @@ import { useTranslation } from '../../../i18n/LanguageContext';
 import { useResponsiveLayout, MAX_UI_FONT_SCALE } from '../../../utils/responsive';
 import FramedAvatar from '../../Cosmetics/components/FramedAvatar';
 import ProfileTitlePill from '../../Cosmetics/components/ProfileTitlePill';
+import { matchRoomFromLocation } from '../../Map/data/buildingData';
+import { getFloorLabel } from '../../Map/components/FloorSelector';
 
 const SkeletonAvatar = ({ colors }) => {
   const opacity = useRef(new Animated.Value(0.3)).current;
@@ -87,6 +89,11 @@ export default function EventDetailScreen() {
   const memoizedDescription = useMemo(() => ({
     html: eventData?.description || t('events.detail.noDescriptionHtml')
   }), [eventData?.description, t]);
+
+  const matchedMapRoom = useMemo(
+    () => matchRoomFromLocation(eventData?.location),
+    [eventData?.location]
+  );
 
   const handleAttend = async () => {
     try {
@@ -442,6 +449,45 @@ export default function EventDetailScreen() {
               profileTitle={coordinator_title || coordinator_title_key}
             />
           </View>
+
+          {matchedMapRoom && (
+            <>
+              <View style={styles.horizontalDivider} />
+              <TouchableOpacity
+                style={styles.mapShortcutRow}
+                activeOpacity={0.78}
+                onPress={() => {
+                  Haptics.selectionAsync().catch(() => {});
+                  navigation.getParent()?.navigate('Map', {
+                    focusRoomCode: matchedMapRoom.code,
+                    focusRoomId: matchedMapRoom.id,
+                    _ts: Date.now(),
+                  });
+                }}
+              >
+                <View style={styles.mapShortcutIconBox}>
+                  <Ionicons name="map-outline" size={18} color={colors.primary} />
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text
+                    style={styles.mapShortcutTitle}
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+                  >
+                    {t('map.eventPicker.viewOnMap')}
+                  </Text>
+                  <Text
+                    style={styles.mapShortcutSub}
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+                  >
+                    {matchedMapRoom.code} • {getFloorLabel(matchedMapRoom.floor, t)}
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={colors.primary} />
+              </TouchableOpacity>
+            </>
+          )}
         </View>
 
         {hasBonusMultiplier && baseDurationNum > 0 && (
@@ -629,6 +675,30 @@ const createStyles = (colors, isDark, insets) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingBottom: 10,
+  },
+  mapShortcutRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 4,
+  },
+  mapShortcutIconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primary + '18',
+  },
+  mapShortcutTitle: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  mapShortcutSub: {
+    fontSize: 12,
+    color: colors.textSecondary,
+    marginTop: 1,
   },
   heroHeader: {
     paddingTop: 6,

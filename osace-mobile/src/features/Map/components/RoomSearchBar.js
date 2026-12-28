@@ -12,6 +12,7 @@ import {
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import { useTranslation } from '../../../i18n/LanguageContext';
+import { MAX_UI_FONT_SCALE } from '../../../utils/responsive';
 import { searchRooms, getRoomCategory } from '../data/buildingData';
 import { getFloorLabel } from './FloorSelector';
 
@@ -245,6 +246,7 @@ const RoomSearchBar = ({ currentFloor, onSelectRoom, style }) => {
           placeholderTextColor={isDark ? '#64748b' : '#94a3b8'}
           value={query}
           onChangeText={setQuery}
+          maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
           onFocus={() => {
             if (blurTimerRef.current) clearTimeout(blurTimerRef.current);
             setIsFocused(true);
@@ -298,7 +300,13 @@ const RoomSearchBar = ({ currentFloor, onSelectRoom, style }) => {
                   onPress={() => handleFilterPress(tag.query)}
                 >
                   <Ionicons name={tag.icon} size={14} color={tag.color} style={{ marginRight: 5 }} />
-                  <Text style={[styles.quickTagText, { color: colors.textPrimary }]}>{tag.label}</Text>
+                  <Text
+                    style={[styles.quickTagText, { color: colors.textPrimary }]}
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+                  >
+                    {tag.label}
+                  </Text>
                 </TouchableOpacity>
               ))}
             </ScrollView>
@@ -322,13 +330,15 @@ const RoomSearchBar = ({ currentFloor, onSelectRoom, style }) => {
                     onPress={() => handleSelect(item)}
                   >
                     <View style={[styles.roomCodeBadge, { backgroundColor: cat.color }]}>
-                      <Text style={styles.roomCodeText}>{localizeBadge(cat.badge, t)}</Text>
+                      <Text style={styles.roomCodeText} numberOfLines={1} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+                        {localizeBadge(cat.badge, t)}
+                      </Text>
                     </View>
-                    <View style={styles.suggestionDetails}>
-                      <Text style={styles.suggestionTitle} numberOfLines={1}>
+                    <View style={[styles.suggestionDetails, { minWidth: 0 }]}>
+                      <Text style={styles.suggestionTitle} numberOfLines={1} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
                         {localizeRoomName(item, language, t)}
                       </Text>
-                      <Text style={styles.suggestionSubtitle}>
+                      <Text style={styles.suggestionSubtitle} numberOfLines={1} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
                         {localizeWing(item.wing, t)} • {floorLabel} • {localizeCategoryLabel(cat, t)}
                       </Text>
                     </View>

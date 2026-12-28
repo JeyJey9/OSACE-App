@@ -4,6 +4,7 @@ import BottomSheet, { BottomSheetView } from '@gorhom/bottom-sheet';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import { useTranslation } from '../../../i18n/LanguageContext';
+import { useResponsiveLayout, MAX_UI_FONT_SCALE } from '../../../utils/responsive';
 import { getRoomCategory } from '../data/buildingData';
 import { getFloorLabel } from './FloorSelector';
 import {
@@ -22,9 +23,14 @@ const RoomDetailsSheet = ({
 }) => {
   const { colors, isDark } = useThemeColor();
   const { t, language } = useTranslation();
+  const { insets, isSmallPhone } = useResponsiveLayout();
   const bottomSheetRef = useRef(null);
 
-  const snapPoints = useMemo(() => ['25%', '42%'], []);
+  const snapPoints = useMemo(() => (isSmallPhone ? ['30%', '48%'] : ['26%', '42%']), [isSmallPhone]);
+  const styles = useMemo(
+    () => createStyles(colors, isDark, insets, isSmallPhone),
+    [colors, isDark, insets, isSmallPhone]
+  );
 
   useEffect(() => {
     if (room) {
@@ -39,7 +45,6 @@ const RoomDetailsSheet = ({
   const floorLabel = getFloorLabel(room.floor, t);
 
   const categoryInfo = getRoomCategory(room);
-  const styles = createStyles(colors, isDark);
 
   const isEntrance = room.type === 'entrance' || room.code === 'GD04';
   const badgeBg = categoryInfo.color || colors.primary;
@@ -68,13 +73,15 @@ const RoomDetailsSheet = ({
         {/* Antet Sală */}
         <View style={styles.header}>
           <View style={[styles.codeBadge, { backgroundColor: badgeBg }]}>
-            <Text style={styles.codeBadgeText}>{badgeLabel}</Text>
+            <Text style={styles.codeBadgeText} numberOfLines={1} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+              {badgeLabel}
+            </Text>
           </View>
           <View style={styles.titleContainer}>
-            <Text style={styles.roomName} numberOfLines={1}>
+            <Text style={styles.roomName} numberOfLines={2} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
               {localizeRoomName(room, language, t)}
             </Text>
-            <Text style={styles.roomSub}>
+            <Text style={styles.roomSub} numberOfLines={2} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
               {isEntrance
                 ? t('map.roomSheet.entranceSub')
                 : `${localizeWing(room.wing, t)} • ${floorLabel}`}
@@ -117,6 +124,7 @@ const RoomDetailsSheet = ({
                   styles.tagChipText,
                   tagItem.isPrimary && { color: colors.primary, fontWeight: '700' },
                 ]}
+                maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
               >
                 {localizeTagLabel(tagItem.label, t)}
               </Text>
@@ -137,7 +145,11 @@ const RoomDetailsSheet = ({
               color={colors.primary}
               style={{ marginRight: 6 }}
             />
-            <Text style={[styles.actionBtnText, { color: colors.primary }]}>
+            <Text
+              style={[styles.actionBtnText, { color: colors.primary }]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+            >
               {t('map.roomSheet.setStart')}
             </Text>
           </TouchableOpacity>
@@ -157,7 +169,11 @@ const RoomDetailsSheet = ({
               color="#ffffff"
               style={{ marginRight: 6 }}
             />
-            <Text style={[styles.actionBtnText, { color: '#ffffff' }]}>
+            <Text
+              style={[styles.actionBtnText, { color: '#ffffff' }]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+            >
               {isNavigating ? t('map.roomSheet.stopNavigation') : t('map.roomSheet.navigateHere')}
             </Text>
           </TouchableOpacity>
@@ -167,12 +183,12 @@ const RoomDetailsSheet = ({
   );
 };
 
-const createStyles = (colors, isDark) =>
+const createStyles = (colors, isDark, insets, isSmallPhone = false) =>
   StyleSheet.create({
     contentContainer: {
-      paddingHorizontal: 20,
+      paddingHorizontal: isSmallPhone ? 16 : 20,
       paddingTop: 8,
-      paddingBottom: 20,
+      paddingBottom: Math.max(insets?.bottom || 0, 16) + 8,
     },
     header: {
       flexDirection: 'row',
@@ -196,12 +212,14 @@ const createStyles = (colors, isDark) =>
     },
     titleContainer: {
       flex: 1,
+      minWidth: 0,
     },
     roomName: {
-      fontSize: 17,
+      fontSize: isSmallPhone ? 15.5 : 17,
       fontWeight: '700',
       color: colors.textPrimary,
       marginBottom: 2,
+      paddingRight: 2,
     },
     roomSub: {
       fontSize: 13,

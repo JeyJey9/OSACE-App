@@ -196,6 +196,15 @@ export default {
     takeStairsDown: 'Take the stairs down to {floor}.',
     switchToFloor: 'Go to {floor}',
     otherFloorHint: 'This route uses other floors. Switch to {floor} to start.',
+    recenterRouteA11y: 'Fit route to screen',
+  },
+  eventPicker: {
+    viewOnMap: 'View on map',
+    pickRoomBtn: 'Pick faculty room (optional)',
+    linkedToMapHint: 'Linked to map: {room}',
+    pickerTitle: 'Pick room on map',
+    pickerSearchPlaceholder: 'Search room code or name...',
+    pickerEmpty: 'No rooms found.',
   },
   a11y: {
     hideDebugGraph: 'Hide graph debug',

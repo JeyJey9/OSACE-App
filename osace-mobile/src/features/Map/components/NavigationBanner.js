@@ -3,6 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import { useTranslation } from '../../../i18n/LanguageContext';
+import { useResponsiveLayout, MAX_UI_FONT_SCALE } from '../../../utils/responsive';
 import { getFloorLabel } from './FloorSelector';
 import { localizeRoomName } from './RoomSearchBar';
 
@@ -16,6 +17,7 @@ const NavigationBanner = ({
 }) => {
   const { colors, isDark } = useThemeColor();
   const { t, language } = useTranslation();
+  const { isSmallPhone, isCompact } = useResponsiveLayout();
 
   const navState = useMemo(() => {
     if (!route || !route.nodes || route.nodes.length === 0) return null;
@@ -37,13 +39,11 @@ const NavigationBanner = ({
     let isClimbing = false;
 
     if (nodesOnCurrentFloor.length === 0) {
-      // Dacă utilizatorul se uită la un etaj care nu este pe traseu, îl ghidăm spre primul etaj al traseului
       nextFloor = allNodes[0]?.floor || floors[0];
       if (nextFloor) {
         isClimbing = floorOrder.indexOf(nextFloor) > floorOrder.indexOf(currentFloor);
       }
     } else {
-      // Determinăm dacă segmentul traseului de pe etajul curent părăsește acest etaj spre alt etaj
       const firstIdx = allNodes.findIndex((n) => n.floor === currentFloor);
       let exitIdx = firstIdx;
       while (exitIdx < allNodes.length && allNodes[exitIdx].floor === currentFloor) {
@@ -51,13 +51,11 @@ const NavigationBanner = ({
       }
 
       if (exitIdx < allNodes.length) {
-        // Traseul părăsește etajul curent spre următorul etaj din succesiunea traseului
         nextFloor = allNodes[exitIdx].floor;
         isClimbing = floorOrder.indexOf(nextFloor) > floorOrder.indexOf(currentFloor);
         isDestinationFloor = false;
       } else {
-        // Traseul nu mai părăsește acest etaj și ajunge la destinație
-        isDestinationFloor = targetRoom && targetRoom.floor === currentFloor;
+        isDestinationFloor = Boolean(targetRoom && targetRoom.floor === currentFloor);
       }
     }
 
@@ -72,40 +70,60 @@ const NavigationBanner = ({
     };
   }, [route, currentFloor, t]);
 
+  const styles = useMemo(
+    () => createStyles(colors, isDark, isSmallPhone, isCompact),
+    [colors, isDark, isSmallPhone, isCompact]
+  );
+
   if (!navState) return null;
 
-  const styles = createStyles(colors, isDark);
   const startPointName = navState.startPoint?.name
     ? localizeRoomName(navState.startPoint, language, t)
     : '';
 
-  const stairsInstructionParts = navState.nextFloor
-    ? (navState.isClimbing
-        ? t('map.navigation.takeStairsUp', { floor: '__FLOOR__' })
-        : t('map.navigation.takeStairsDown', { floor: '__FLOOR__' })
-      ).split('__FLOOR__')
-    : null;
-
   return (
     <View style={[styles.container, style]}>
-      {/* Rând superior: Traseu (Plecare ➔ Destinație) & Buton Închidere */}
+      {/* Rând superior: Traseu (Plecare ➔ Destinație) & Acțiuni */}
       <View style={styles.topRow}>
         <View style={styles.badge}>
-          <Ionicons name="navigate" size={13} color="#ffffff" style={{ marginRight: 4 }} />
-          <Text style={styles.badgeText}>{t('map.navigation.badge')}</Text>
+          <Ionicons name="navigate" size={12} color="#ffffff" style={{ marginRight: 4 }} />
+          <Text
+            style={styles.badgeText}
+            numberOfLines={1}
+            maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+          >
+            {t('map.navigation.badge')}
+          </Text>
         </View>
 
         <View style={styles.targetInfo}>
           <View style={styles.routePointsRow}>
-            <Text style={styles.routeStartPoint} numberOfLines={1}>
+            <Text
+              style={styles.routeStartPoint}
+              numberOfLines={1}
+              maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+            >
               {navState.startPoint?.code || t('map.navigation.startFallback')}
             </Text>
-            <Ionicons name="arrow-forward" size={12} color={colors.primary} style={{ marginHorizontal: 4 }} />
-            <Text style={styles.targetTitle} numberOfLines={1}>
+            <Ionicons
+              name="arrow-forward"
+              size={12}
+              color={colors.primary}
+              style={{ marginHorizontal: 4, flexShrink: 0 }}
+            />
+            <Text
+              style={styles.targetTitle}
+              numberOfLines={1}
+              maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+            >
               {navState.targetRoom?.code || t('map.navigation.destFallback')}
             </Text>
           </View>
-          <Text style={styles.targetSub} numberOfLines={1}>
+          <Text
+            style={styles.targetSub}
+            numberOfLines={2}
+            maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+          >
             {startPointName ? `${t('map.navigation.fromPrefix', { name: startPointName })} • ` : ''}
             {t('map.navigation.distance', { meters: navState.totalDistanceMeters })}
           </Text>
@@ -118,7 +136,7 @@ const NavigationBanner = ({
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             accessibilityLabel={t('map.navigation.swapA11y')}
           >
-            <Ionicons name="swap-horizontal" size={20} color={colors.primary} />
+            <Ionicons name="swap-horizontal" size={18} color={colors.primary} />
           </TouchableOpacity>
         )}
 
@@ -132,12 +150,17 @@ const NavigationBanner = ({
         </TouchableOpacity>
       </View>
 
-      {/* Rând instrucțiuni etaj */}
+      {/* Rând instrucțiuni scurte (fără timp estimat, wrapping curat fără tăiere) */}
       <View style={styles.instructionBox}>
         {navState.isDestinationFloor ? (
           <View style={styles.instructionContent}>
-            <Ionicons name="checkmark-circle" size={18} color="#10b981" style={styles.instructionIcon} />
-            <Text style={styles.instructionText}>
+            <Ionicons
+              name="checkmark-circle"
+              size={18}
+              color="#10b981"
+              style={styles.instructionIcon}
+            />
+            <Text style={styles.instructionText} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
               {t('map.navigation.arrivedFloor', { floor: getFloorLabel(currentFloor, t) })}
             </Text>
           </View>
@@ -150,19 +173,26 @@ const NavigationBanner = ({
                 color="#0284c7"
                 style={styles.instructionIcon}
               />
-              <Text style={styles.instructionText}>
-                {stairsInstructionParts[0]}
-                <Text style={{ fontWeight: '800' }}>{getFloorLabel(navState.nextFloor, t)}</Text>
-                {stairsInstructionParts[1] || ''}
+              <Text style={styles.instructionText} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+                {t(
+                  navState.isClimbing
+                    ? 'map.navigation.takeStairsUp'
+                    : 'map.navigation.takeStairsDown',
+                  { floor: getFloorLabel(navState.nextFloor, t) }
+                )}
               </Text>
             </View>
 
             <TouchableOpacity
               style={styles.switchFloorBtn}
-              activeOpacity={0.7}
+              activeOpacity={0.75}
               onPress={() => onSwitchFloor && onSwitchFloor(navState.nextFloor)}
             >
-              <Text style={styles.switchFloorBtnText}>
+              <Text
+                style={styles.switchFloorBtnText}
+                numberOfLines={1}
+                maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+              >
                 {t('map.navigation.switchToFloor', { floor: navState.nextFloor })}
               </Text>
               <Ionicons name="chevron-forward" size={14} color="#ffffff" />
@@ -170,8 +200,13 @@ const NavigationBanner = ({
           </View>
         ) : (
           <View style={styles.instructionContent}>
-            <Ionicons name="information-circle" size={18} color="#f59e0b" style={styles.instructionIcon} />
-            <Text style={styles.instructionText}>
+            <Ionicons
+              name="information-circle"
+              size={18}
+              color="#f59e0b"
+              style={styles.instructionIcon}
+            />
+            <Text style={styles.instructionText} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
               {t('map.navigation.otherFloorHint', { floor: getFloorLabel(route.floors[0], t) })}
             </Text>
           </View>
@@ -181,12 +216,12 @@ const NavigationBanner = ({
   );
 };
 
-const createStyles = (colors, isDark) =>
+const createStyles = (colors, isDark, isSmallPhone, isCompact) =>
   StyleSheet.create({
     container: {
       backgroundColor: isDark ? 'rgba(30, 41, 59, 0.96)' : 'rgba(255, 255, 255, 0.96)',
       borderRadius: 16,
-      padding: 12,
+      padding: isSmallPhone ? 10 : 12,
       borderWidth: 1,
       borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.08)',
       shadowColor: '#000',
@@ -199,93 +234,113 @@ const createStyles = (colors, isDark) =>
       flexDirection: 'row',
       alignItems: 'center',
       marginBottom: 8,
+      gap: isSmallPhone ? 6 : 8,
     },
     badge: {
       flexDirection: 'row',
       alignItems: 'center',
       backgroundColor: colors.primary,
-      paddingHorizontal: 8,
+      paddingHorizontal: isSmallPhone ? 7 : 8,
       paddingVertical: 4,
       borderRadius: 8,
-      marginRight: 10,
+      flexShrink: 0,
     },
     badgeText: {
       color: '#ffffff',
-      fontSize: 11,
+      fontSize: isSmallPhone ? 10 : 11,
       fontWeight: '800',
       textTransform: 'uppercase',
+      paddingRight: 1,
     },
     targetInfo: {
       flex: 1,
+      minWidth: 0,
     },
     routePointsRow: {
       flexDirection: 'row',
       alignItems: 'center',
+      minWidth: 0,
     },
     routeStartPoint: {
-      fontSize: 14,
+      fontSize: isSmallPhone ? 13 : 14,
       fontWeight: '600',
       color: colors.primary,
+      flexShrink: 1,
     },
     targetTitle: {
-      fontSize: 15,
+      fontSize: isSmallPhone ? 13.5 : 15,
       fontWeight: '700',
       color: colors.textPrimary,
+      flexShrink: 1,
     },
     targetSub: {
-      fontSize: 12,
+      fontSize: isSmallPhone ? 11.5 : 12,
       color: colors.textSecondary,
+      lineHeight: 15,
+      marginTop: 1,
     },
     swapButton: {
       padding: 6,
-      marginRight: 4,
       backgroundColor: isDark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.04)',
       borderRadius: 8,
+      flexShrink: 0,
     },
     stopButton: {
       padding: 2,
+      flexShrink: 0,
     },
     instructionBox: {
       backgroundColor: isDark ? 'rgba(255, 255, 255, 0.04)' : '#f8fafc',
       borderRadius: 10,
-      padding: 8,
+      paddingVertical: 8,
+      paddingHorizontal: 10,
       borderWidth: 1,
       borderColor: isDark ? 'rgba(255, 255, 255, 0.05)' : '#e2e8f0',
     },
     instructionContent: {
       flexDirection: 'row',
-      alignItems: 'center',
+      alignItems: 'flex-start',
       flex: 1,
+      minWidth: 0,
     },
     instructionIcon: {
       marginRight: 8,
+      marginTop: 1,
+      flexShrink: 0,
     },
     instructionText: {
-      fontSize: 12,
+      fontSize: isSmallPhone ? 12 : 12.5,
       color: colors.textPrimary,
       flex: 1,
-      lineHeight: 16,
+      minWidth: 0,
+      lineHeight: 17,
+      fontWeight: '500',
+      paddingRight: 2,
     },
     instructionWithAction: {
-      flexDirection: 'row',
-      alignItems: 'center',
+      flexDirection: isCompact ? 'column' : 'row',
+      alignItems: isCompact ? 'stretch' : 'center',
       justifyContent: 'space-between',
       gap: 8,
     },
     switchFloorBtn: {
       flexDirection: 'row',
       alignItems: 'center',
+      justifyContent: 'center',
+      alignSelf: isCompact ? 'flex-end' : 'auto',
       backgroundColor: colors.primary,
       paddingHorizontal: 10,
       paddingVertical: 6,
       borderRadius: 8,
+      flexShrink: 0,
     },
     switchFloorBtnText: {
       color: '#ffffff',
-      fontSize: 11,
+      fontSize: 11.5,
       fontWeight: '700',
-      marginRight: 4,
+      marginRight: 3,
+      paddingRight: 1,
     },
   });
 
-export default NavigationBanner;
+export default React.memo(NavigationBanner);

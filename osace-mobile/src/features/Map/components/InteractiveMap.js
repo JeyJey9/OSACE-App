@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useImperativeHandle, forwardRef, useMemo } from 'react';
-import { View, StyleSheet, Dimensions, Animated, Easing } from 'react-native';
+import { View, StyleSheet, useWindowDimensions, Animated, Easing } from 'react-native';
 import Svg from 'react-native-svg';
 import { ReactNativeZoomableView } from '@openspacelabs/react-native-zoomable-view';
 import { MAP_DIMENSIONS, ROOM_TYPE_COLORS, getRoomsByFloor } from '../data/buildingData';
@@ -13,8 +13,6 @@ import RoomLayer from './layers/RoomLayer';
 import StairLayer from './layers/StairLayer';
 import RouteOverlay from './layers/RouteOverlay';
 import DebugOverlay from './layers/DebugOverlay';
-
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 // Ordinea nivelurilor de jos în sus pentru stratificarea arhitecturală (underlay)
 const FLOOR_ORDER = ['B', 'P', 'E1', 'E2', 'E3'];
@@ -57,6 +55,7 @@ const InteractiveMap = forwardRef(({
 }, ref) => {
   const zoomableViewRef = useRef(null);
   const lastSelectTime = useRef(0);
+  const { width: viewportWidth, height: viewportHeight } = useWindowDimensions();
   const { colors, isDark } = useThemeColor();
 
   const themeColors = isDark ? ROOM_TYPE_COLORS.dark : ROOM_TYPE_COLORS.light;
@@ -134,8 +133,8 @@ const InteractiveMap = forwardRef(({
       originalPageY = 0,
     } = zoomObj;
 
-    const containerWidth = originalWidth || SCREEN_WIDTH;
-    const containerHeight = originalHeight || SCREEN_HEIGHT;
+    const containerWidth = originalWidth || viewportWidth;
+    const containerHeight = originalHeight || viewportHeight;
     const containerCenterX = containerWidth / 2;
     const containerCenterY = containerHeight / 2;
 
@@ -271,6 +270,58 @@ const InteractiveMap = forwardRef(({
     }
   };
 
+  // Încadrează automat tot segmentul de traseu în ecran (lăsând loc pentru banner-ul de sus)
+  const focusOnPoints = (points, { topInset = 185, bottomInset = 90 } = {}) => {
+    if (!Array.isArray(points) || points.length === 0 || !zoomableViewRef.current) return;
+    if (points.length === 1) {
+      focusOnPoint(points[0], 1.35);
+      return;
+    }
+
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const pt of points) {
+      if (pt.x < minX) minX = pt.x;
+      if (pt.x > maxX) maxX = pt.x;
+      if (pt.y < minY) minY = pt.y;
+      if (pt.y > maxY) maxY = pt.y;
+    }
+
+    const margin = 85;
+    const boxW = Math.max(140, maxX - minX + margin * 2);
+    const boxH = Math.max(140, maxY - minY + margin * 2);
+    const usableW = Math.max(200, viewportWidth - 110);
+    const usableH = Math.max(200, viewportHeight - topInset - bottomInset);
+    const targetZoom = Math.max(0.52, Math.min(1.65, Math.min(usableW / boxW, usableH / boxH)));
+
+    const centerX = (minX + maxX) / 2;
+    const centerY = (minY + maxY) / 2;
+    const contentCenterX = MAP_DIMENSIONS.width / 2;
+    const contentCenterY = MAP_DIMENSIONS.height / 2;
+    const verticalShiftSvg = (topInset - bottomInset) / (2 * targetZoom);
+
+    const targetOffsetX = contentCenterX - centerX;
+    const targetOffsetY = contentCenterY - centerY + verticalShiftSvg;
+
+    const zoomable = zoomableViewRef.current;
+    zoomable.zoomTo(targetZoom);
+    if (zoomable.panAnim) {
+      Animated.timing(zoomable.panAnim, {
+        toValue: { x: targetOffsetX, y: targetOffsetY },
+        duration: 380,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start(() => {
+        zoomable.offsetX = targetOffsetX;
+        zoomable.offsetY = targetOffsetY;
+      });
+    } else if (typeof zoomable._setNewOffsetPosition === 'function') {
+      zoomable._setNewOffsetPosition(targetOffsetX, targetOffsetY);
+    }
+  };
+
   const resetView = () => {
     if (!zoomableViewRef.current) return;
     const zoomable = zoomableViewRef.current;
@@ -293,6 +344,7 @@ const InteractiveMap = forwardRef(({
   useImperativeHandle(ref, () => ({
     focusOnRoom,
     focusOnPoint,
+    focusOnPoints,
     resetView,
     zoomableViewRef,
   }));
@@ -353,56 +405,58 @@ const InteractiveMap = forwardRef(({
           Math.abs(gestureState.dx) > 4 || Math.abs(gestureState.dy) > 4
         }
       >
-        <Svg
-          width={MAP_DIMENSIONS.width}
-          height={MAP_DIMENSIONS.height}
-          viewBox={MAP_DIMENSIONS.viewBox}
-          pointerEvents="none"
-        >
-          {/* 0, 1, 4. Strat Outlines, Ghost Underlays, Demisol Base și Pereți Interiori */}
-          <FloorBaseLayer
-            floorId={floorId}
-            underlyingFloors={underlyingFloors}
-            showWalls={showWalls}
-            showUnderlay={showUnderlay}
-            isNavigating={isNavigating}
-            isDark={isDark}
-          />
+        <View style={styles.mapCanvas} pointerEvents="none">
+          <Svg
+            width={MAP_DIMENSIONS.width}
+            height={MAP_DIMENSIONS.height}
+            viewBox={MAP_DIMENSIONS.viewBox}
+            pointerEvents="none"
+          >
+            {/* 0, 1, 4. Strat Outlines, Ghost Underlays, Demisol Base și Pereți Interiori */}
+            <FloorBaseLayer
+              floorId={floorId}
+              underlyingFloors={underlyingFloors}
+              showWalls={showWalls}
+              showUnderlay={showUnderlay}
+              isNavigating={isNavigating}
+              isDark={isDark}
+            />
 
-          {/* 2, 3, 4.0, 4.1. Strat Coridoare, Săli Interactive, Intrare Principală și Etichete */}
-          <RoomLayer
-            corridors={corridors}
-            regularRooms={regularRooms}
-            selectedRoomId={selectedRoomId}
-            targetRoom={targetRoom}
-            themeColors={themeColors}
-            isDark={isDark}
-            floorId={floorId}
-            onRoomSelect={onRoomSelect}
-          />
+            {/* 2, 3, 4.0, 4.1. Strat Coridoare, Săli Interactive, Intrare Principală și Etichete */}
+            <RoomLayer
+              corridors={corridors}
+              regularRooms={regularRooms}
+              selectedRoomId={selectedRoomId}
+              targetRoom={targetRoom}
+              themeColors={themeColors}
+              isDark={isDark}
+              floorId={floorId}
+              onRoomSelect={onRoomSelect}
+            />
 
-          {/* 4.2. Strat Scări și Conectori Verticali */}
-          <StairLayer
-            stairs={stairs}
-            isDark={isDark}
-          />
+            {/* 4.2. Strat Scări și Conectori Verticali */}
+            <StairLayer
+              stairs={stairs}
+              isDark={isDark}
+            />
 
-          {/* 5. Strat Navigație (Rutare activă multi-layer de înaltă performanță) */}
+            {/* 6. Strat Debug Graf Navigație */}
+            <DebugOverlay
+              showDebugGraph={showDebugGraph && showDebugNodes}
+              debugEdges={debugEdges}
+              debugNodes={debugNodes}
+              navNodes={NAV_NODES}
+              isDark={isDark}
+              onDebugNodeSelect={onDebugNodeSelect}
+            />
+          </Svg>
+
+          {/* 5. Strat Navigație izolat în SVG propriu strâns pe traseu (animație 60fps fără redraw pe tot etajul) */}
           <RouteOverlay
             currentFloorSegments={currentFloorSegments}
             routePoints={routePoints}
           />
-
-          {/* 6. Strat Debug Graf Navigație */}
-          <DebugOverlay
-            showDebugGraph={showDebugGraph && showDebugNodes}
-            debugEdges={debugEdges}
-            debugNodes={debugNodes}
-            navNodes={NAV_NODES}
-            isDark={isDark}
-            onDebugNodeSelect={onDebugNodeSelect}
-          />
-        </Svg>
+        </View>
       </ReactNativeZoomableView>
     </View>
   );
@@ -412,6 +466,11 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     overflow: 'hidden',
+  },
+  mapCanvas: {
+    width: MAP_DIMENSIONS.width,
+    height: MAP_DIMENSIONS.height,
+    position: 'relative',
   },
 });
 

@@ -2360,12 +2360,14 @@
   {
     "from": "P-R-G022",
     "to": "P-C010",
-    "weight": 77.4
+    "weight": 77.4,
+    "kind": "corridor-room"
   },
   {
     "from": "P-R-K009",
     "to": "P-C047",
-    "weight": 123.5
+    "weight": 123.5,
+    "kind": "corridor-room"
   },
   {
     "from": "E1-R-G122",

@@ -1407,14 +1407,6 @@
     "type": "room",
     "roomCode": "P-birou-7"
   },
-  "P-S01": {
-    "id": "P-S01",
-    "x": 237.2,
-    "y": 708.7,
-    "floor": "P",
-    "type": "stair",
-    "roomCode": null
-  },
   "P-S05": {
     "id": "P-S05",
     "x": 287.7,

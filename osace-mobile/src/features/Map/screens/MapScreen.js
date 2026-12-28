@@ -13,6 +13,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useThemeColor } from '../../../constants/useThemeColor';
 import { useTranslation } from '../../../i18n/LanguageContext';
 import { useAuth } from '../../Auth/AuthContext';
+import { useResponsiveLayout, MAX_UI_FONT_SCALE } from '../../../utils/responsive';
 import InteractiveMap from '../components/InteractiveMap';
 import FloorSelector, { getFloorLabel } from '../components/FloorSelector';
 import RoomSearchBar, { localizeRoomName } from '../components/RoomSearchBar';
@@ -22,10 +23,11 @@ import NavigationBanner from '../components/NavigationBanner';
 import { findPath } from '../data/navigationGraph';
 import { getRoomById, getRoomByCode } from '../data/buildingData';
 
-const MapScreen = ({ navigation }) => {
+const MapScreen = ({ navigation, route }) => {
   const { colors, isDark } = useThemeColor();
   const { t, language } = useTranslation();
   const { user } = useAuth();
+  const { isSmallPhone } = useResponsiveLayout();
   const isAdmin = user?.role === 'admin';
   const [activeFloor, setActiveFloor] = useState('B');
   const [selectedRoom, setSelectedRoom] = useState(null);
@@ -67,11 +69,33 @@ const MapScreen = ({ navigation }) => {
   }, [navigation]);
 
   // La prima intrare pe ecranul de hartă, focalizăm camera pe Intrarea Principală (Demisol, zoomed in)
+  // (cu excepția cazului în care venim dintr-o activitate cu focusRoomCode / focusRoomId)
   useEffect(() => {
+    if (route?.params?.focusRoomCode || route?.params?.focusRoomId) return;
     scheduleFocus(() => {
       mapRef.current?.focusOnPoint({ x: 389.0, y: 1010.0 }, 1.15);
     }, 200);
   }, [scheduleFocus]);
+
+  // Deschidere directă pe o sală venind din ecranul unei activități
+  const focusRoomCode = route?.params?.focusRoomCode;
+  const focusRoomId = route?.params?.focusRoomId;
+  const focusTs = route?.params?._ts;
+  useEffect(() => {
+    if (!focusRoomCode && !focusRoomId) return;
+    const room = (focusRoomId && getRoomById(focusRoomId)) || (focusRoomCode && getRoomByCode(focusRoomCode));
+    if (!room) return;
+    setIsNavigating(false);
+    setActiveRoute(null);
+    setSelectedStair(null);
+    if (room.floor) {
+      setActiveFloor(room.floor);
+    }
+    scheduleFocus(() => {
+      setSelectedRoom(room);
+      mapRef.current?.focusOnRoom(room, 1.4);
+    }, 220);
+  }, [focusRoomCode, focusRoomId, focusTs, scheduleFocus]);
 
   // Selectare sală din hartă
   const handleRoomSelect = useCallback((room) => {
@@ -161,8 +185,9 @@ const MapScreen = ({ navigation }) => {
         if (startFloor !== activeFloor) {
           setActiveFloor(startFloor);
         }
+        const floorNodes = result.nodes.filter((n) => n.floor === startFloor);
         scheduleFocus(() => {
-          mapRef.current?.focusOnPoint(result.nodes[0], 1.3);
+          mapRef.current?.focusOnPoints(floorNodes.length > 0 ? floorNodes : result.nodes);
         }, 200);
       }
     }
@@ -209,8 +234,9 @@ const MapScreen = ({ navigation }) => {
       if (newStartFloor !== activeFloor) {
         setActiveFloor(newStartFloor);
       }
+      const floorNodes = result.nodes.filter((n) => n.floor === newStartFloor);
       scheduleFocus(() => {
-        mapRef.current?.focusOnPoint(result.nodes[0], 1.3);
+        mapRef.current?.focusOnPoints(floorNodes.length > 0 ? floorNodes : result.nodes);
       }, 200);
     }
   }, [activeRoute, activeFloor, scheduleFocus]);
@@ -255,10 +281,11 @@ const MapScreen = ({ navigation }) => {
         setActiveFloor(startFloor);
       }
 
-      // Focalizăm pe primul punct al traseului
+      // Încadrăm automat tot segmentul de traseu de pe etajul de start
+      const floorNodes = result.nodes.filter((n) => n.floor === startFloor);
       scheduleFocus(() => {
-        mapRef.current?.focusOnPoint(result.nodes[0], 1.3);
-      }, 200);
+        mapRef.current?.focusOnPoints(floorNodes.length > 0 ? floorNodes : result.nodes);
+      }, 220);
     } else {
       Alert.alert(
         t('map.routing.unavailableTitle'),
@@ -276,13 +303,13 @@ const MapScreen = ({ navigation }) => {
   // Comutare etaj din banner-ul de navigație (la scări)
   const handleNavSwitchFloor = useCallback((nextFloor) => {
     setActiveFloor(nextFloor);
-    // Găsim primul nod de pe noul etaj pentru recentrare cameră
+    // Încadrăm tot segmentul de traseu de pe noul etaj
     if (activeRoute && activeRoute.nodes) {
-      const firstNodeOnNextFloor = activeRoute.nodes.find((n) => n.floor === nextFloor);
-      if (firstNodeOnNextFloor) {
+      const floorNodes = activeRoute.nodes.filter((n) => n.floor === nextFloor);
+      if (floorNodes.length > 0) {
         scheduleFocus(() => {
-          mapRef.current?.focusOnPoint(firstNodeOnNextFloor, 1.4);
-        }, 150);
+          mapRef.current?.focusOnPoints(floorNodes);
+        }, 180);
       }
     }
   }, [activeRoute, scheduleFocus]);
@@ -299,7 +326,7 @@ const MapScreen = ({ navigation }) => {
     setDebugTapCoords(null);
   }, []);
 
-  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+  const styles = useMemo(() => createStyles(colors, isDark, isSmallPhone), [colors, isDark, isSmallPhone]);
 
   return (
     <GestureHandlerRootView style={styles.rootGesture}>
@@ -346,7 +373,7 @@ const MapScreen = ({ navigation }) => {
               {startPoint && (
                 <View style={styles.startPointChip}>
                   <Ionicons name="flag" size={14} color="#10b981" style={{ marginRight: 6 }} />
-                  <Text style={styles.startPointChipText} numberOfLines={1}>
+                  <Text style={styles.startPointChipText} numberOfLines={1} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
                     {t('map.startChip.prefix')}{' '}
                     <Text style={{ fontWeight: '700' }}>
                       {startPoint.name ? localizeRoomName(startPoint, language, t) : startPoint.code}
@@ -366,7 +393,7 @@ const MapScreen = ({ navigation }) => {
           )}
 
           {/* 3. Controale Flotante Hartă (Stânga ecranului) - Recentrare pentru toți, Debug doar Admin */}
-          <View style={styles.floatingControls}>
+          <View style={[styles.floatingControls, isNavigating && styles.controlsNavOffset]}>
             {isAdmin && (
               <>
                 {/* Buton Toggle Debug Graf */}
@@ -444,14 +471,27 @@ const MapScreen = ({ navigation }) => {
               </>
             )}
 
-            {/* Buton Recentrare (disponibil tuturor utilizatorilor) */}
+            {/* Buton Recentrare / Încadrare traseu (disponibil tuturor utilizatorilor) */}
             <TouchableOpacity
               style={styles.floatingControlBtn}
-              onPress={() => mapRef.current?.resetView()}
+              onPress={() => {
+                if (isNavigating && activeRoute?.nodes?.length) {
+                  const floorNodes = activeRoute.nodes.filter((n) => n.floor === activeFloor);
+                  mapRef.current?.focusOnPoints(floorNodes.length > 0 ? floorNodes : activeRoute.nodes);
+                } else {
+                  mapRef.current?.resetView();
+                }
+              }}
               hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-              accessibilityLabel={t('map.a11y.recenterMap')}
+              accessibilityLabel={
+                isNavigating ? t('map.navigation.recenterRouteA11y') : t('map.a11y.recenterMap')
+              }
             >
-              <Ionicons name="scan-outline" size={20} color={colors.primary} />
+              <Ionicons
+                name={isNavigating ? 'locate-outline' : 'scan-outline'}
+                size={20}
+                color={colors.primary}
+              />
             </TouchableOpacity>
           </View>
 
@@ -459,7 +499,7 @@ const MapScreen = ({ navigation }) => {
           <FloorSelector
             activeFloor={activeFloor}
             onFloorChange={handleFloorChange}
-            style={styles.floorSelectorPosition}
+            style={[styles.floorSelectorPosition, isNavigating && styles.controlsNavOffset]}
           />
 
           {/* 4. Bottom Sheet Detalii Sală (când o sală este selectată) */}
@@ -580,7 +620,7 @@ const MapScreen = ({ navigation }) => {
   );
 };
 
-const createStyles = (colors, isDark) =>
+const createStyles = (colors, isDark, isSmallPhone = false) =>
   StyleSheet.create({
     rootGesture: {
       flex: 1,
@@ -600,8 +640,8 @@ const createStyles = (colors, isDark) =>
     topOverlayPosition: {
       position: 'absolute',
       top: 12,
-      left: 16,
-      right: 16,
+      left: isSmallPhone ? 12 : 16,
+      right: isSmallPhone ? 12 : 16,
       zIndex: 25,
     },
     startPointChip: {
@@ -632,13 +672,16 @@ const createStyles = (colors, isDark) =>
     },
     floorSelectorPosition: {
       position: 'absolute',
-      right: 16,
+      right: isSmallPhone ? 10 : 16,
       top: 86,
       zIndex: 15,
     },
+    controlsNavOffset: {
+      top: isSmallPhone ? 168 : 160,
+    },
     floatingControls: {
       position: 'absolute',
-      left: 16,
+      left: isSmallPhone ? 10 : 16,
       top: 86,
       zIndex: 15,
       backgroundColor: isDark ? 'rgba(30, 41, 59, 0.95)' : 'rgba(255, 255, 255, 0.95)',
