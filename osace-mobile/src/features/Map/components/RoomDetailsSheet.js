@@ -20,6 +20,8 @@ const RoomDetailsSheet = ({
   onNavigateHere,
   onSetStartPoint,
   isNavigating = false,
+  isFavorite = false,
+  onToggleFavorite,
 }) => {
   const { colors, isDark } = useThemeColor();
   const { t, language } = useTranslation();
@@ -47,6 +49,8 @@ const RoomDetailsSheet = ({
   const categoryInfo = getRoomCategory(room);
 
   const isEntrance = room.type === 'entrance' || room.code === 'GD04';
+  const isSchematic = Boolean(room.isSchematic);
+  const isRenovationRoom = isSchematic && room.buildingStatus === 'renovation';
   const badgeBg = categoryInfo.color || colors.primary;
   const badgeLabel = localizeBadge(categoryInfo.badge, t);
 
@@ -87,6 +91,20 @@ const RoomDetailsSheet = ({
                 : `${localizeWing(room.wing, t)} • ${floorLabel}`}
             </Text>
           </View>
+          {!isSchematic && onToggleFavorite && (
+            <TouchableOpacity
+              onPress={() => onToggleFavorite(room)}
+              style={styles.favoriteBtn}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              accessibilityLabel={t('map.search.favoriteA11y')}
+            >
+              <Ionicons
+                name={isFavorite ? 'star' : 'star-outline'}
+                size={22}
+                color={isFavorite ? '#f59e0b' : isDark ? '#94a3b8' : '#64748b'}
+              />
+            </TouchableOpacity>
+          )}
           <TouchableOpacity
             onPress={onClose}
             style={styles.closeBtn}
@@ -132,52 +150,81 @@ const RoomDetailsSheet = ({
           ))}
         </View>
 
-        {/* Butoane de Navigare: Punct de Plecare + Destinație */}
-        <View style={styles.actionButtonsRow}>
-          <TouchableOpacity
-            style={[styles.actionBtn, styles.startBtn]}
-            activeOpacity={0.8}
-            onPress={() => onSetStartPoint && onSetStartPoint(room)}
-          >
-            <Ionicons
-              name="flag-outline"
-              size={18}
-              color={colors.primary}
-              style={{ marginRight: 6 }}
-            />
-            <Text
-              style={[styles.actionBtnText, { color: colors.primary }]}
-              numberOfLines={1}
-              maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
-            >
-              {t('map.roomSheet.setStart')}
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
+        {/* Butoane de Navigare sau Aviso Layout Orientativ */}
+        {isSchematic ? (
+          <View
             style={[
-              styles.actionBtn,
-              styles.destBtn,
-              isNavigating && { backgroundColor: '#ef4444' },
+              styles.schematicNotice,
+              isRenovationRoom ? styles.schematicNoticeRenovation : styles.schematicNoticeGeneral,
             ]}
-            activeOpacity={0.8}
-            onPress={() => onNavigateHere && onNavigateHere(room)}
           >
             <Ionicons
-              name={isNavigating ? 'stop-circle-outline' : 'navigate-outline'}
+              name={isRenovationRoom ? 'construct-outline' : 'information-circle-outline'}
               size={18}
-              color="#ffffff"
-              style={{ marginRight: 6 }}
+              color={isRenovationRoom ? '#f59e0b' : colors.primary}
+              style={{ marginRight: 8, marginTop: 1 }}
             />
             <Text
-              style={[styles.actionBtnText, { color: '#ffffff' }]}
-              numberOfLines={1}
+              style={[
+                styles.schematicNoticeText,
+                { color: isRenovationRoom ? (isDark ? '#fde68a' : '#92400e') : colors.textSecondary },
+              ]}
               maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
             >
-              {isNavigating ? t('map.roomSheet.stopNavigation') : t('map.roomSheet.navigateHere')}
+              {t(
+                isRenovationRoom
+                  ? 'map.roomSheet.schematicNoticeRenovation'
+                  : 'map.roomSheet.schematicNoticeGeneral'
+              )}
             </Text>
-          </TouchableOpacity>
-        </View>
+          </View>
+        ) : (
+          <View style={styles.actionButtonsRow}>
+            <TouchableOpacity
+              style={[styles.actionBtn, styles.startBtn]}
+              activeOpacity={0.8}
+              onPress={() => onSetStartPoint && onSetStartPoint(room)}
+            >
+              <Ionicons
+                name="flag-outline"
+                size={18}
+                color={colors.primary}
+                style={{ marginRight: 6 }}
+              />
+              <Text
+                style={[styles.actionBtnText, { color: colors.primary }]}
+                numberOfLines={1}
+                maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+              >
+                {t('map.roomSheet.setStart')}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.actionBtn,
+                styles.destBtn,
+                isNavigating && { backgroundColor: '#ef4444' },
+              ]}
+              activeOpacity={0.8}
+              onPress={() => onNavigateHere && onNavigateHere(room)}
+            >
+              <Ionicons
+                name={isNavigating ? 'stop-circle-outline' : 'navigate-outline'}
+                size={18}
+                color="#ffffff"
+                style={{ marginRight: 6 }}
+              />
+              <Text
+                style={[styles.actionBtnText, { color: '#ffffff' }]}
+                numberOfLines={1}
+                maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+              >
+                {isNavigating ? t('map.roomSheet.stopNavigation') : t('map.roomSheet.navigateHere')}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
       </BottomSheetView>
     </BottomSheet>
   );
@@ -225,8 +272,33 @@ const createStyles = (colors, isDark, insets, isSmallPhone = false) =>
       fontSize: 13,
       color: colors.textSecondary,
     },
+    favoriteBtn: {
+      padding: 4,
+      marginRight: 4,
+    },
     closeBtn: {
       padding: 4,
+    },
+    schematicNotice: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      padding: 12,
+      borderRadius: 12,
+      borderWidth: 1,
+    },
+    schematicNoticeRenovation: {
+      backgroundColor: isDark ? 'rgba(245, 158, 11, 0.14)' : '#fffbeb',
+      borderColor: isDark ? 'rgba(245, 158, 11, 0.35)' : '#fcd34d',
+    },
+    schematicNoticeGeneral: {
+      backgroundColor: isDark ? 'rgba(2, 132, 199, 0.12)' : '#f0f9ff',
+      borderColor: isDark ? 'rgba(56, 189, 248, 0.3)' : '#bae6fd',
+    },
+    schematicNoticeText: {
+      flex: 1,
+      fontSize: 12.5,
+      lineHeight: 17,
+      fontWeight: '500',
     },
     tagsContainer: {
       flexDirection: 'row',

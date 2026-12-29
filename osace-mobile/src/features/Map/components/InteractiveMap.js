@@ -4,6 +4,7 @@ import Svg from 'react-native-svg';
 import { ReactNativeZoomableView } from '@openspacelabs/react-native-zoomable-view';
 import { MAP_DIMENSIONS, ROOM_TYPE_COLORS, getRoomsByFloor } from '../data/buildingData';
 import { getStairsByFloor } from '../data/buildingStairs';
+import { getBuildingFloorData } from '../data/campusBuildingsData';
 import { NAV_NODES, NAV_EDGES } from '../data/navigationGraph';
 import { useThemeColor } from '../../../constants/useThemeColor';
 
@@ -35,6 +36,7 @@ function isPointInPolygon(px, py, vertices) {
 }
 
 const InteractiveMap = forwardRef(({
+  buildingId = 'ghijk',
   floorId = 'B',
   selectedRoomId = null,
   onRoomSelect,
@@ -58,23 +60,38 @@ const InteractiveMap = forwardRef(({
   const { width: viewportWidth, height: viewportHeight } = useWindowDimensions();
   const { colors, isDark } = useThemeColor();
 
+  const isDefaultBuilding = buildingId === 'ghijk';
   const themeColors = isDark ? ROOM_TYPE_COLORS.dark : ROOM_TYPE_COLORS.light;
+
+  const schematicData = useMemo(
+    () => (isDefaultBuilding ? null : getBuildingFloorData(buildingId, floorId)),
+    [isDefaultBuilding, buildingId, floorId]
+  );
+
+  const effectiveFloorOrder = schematicData?.floorOrder || FLOOR_ORDER;
+  const effectiveFloorId = schematicData?.floorId || floorId;
 
   // Calculăm etajul inferior vizibil în fundal ca sub-strat fantomă (ghost underlay)
   const currentFloorIndex = useMemo(() => {
-    return FLOOR_ORDER.indexOf(floorId);
-  }, [floorId]);
+    return effectiveFloorOrder.indexOf(effectiveFloorId);
+  }, [effectiveFloorOrder, effectiveFloorId]);
 
   const underlyingFloors = useMemo(() => {
     if (isNavigating || !showUnderlay || currentFloorIndex <= 0) return [];
-    return [FLOOR_ORDER[currentFloorIndex - 1]];
-  }, [isNavigating, showUnderlay, currentFloorIndex]);
+    return [effectiveFloorOrder[currentFloorIndex - 1]];
+  }, [isNavigating, showUnderlay, currentFloorIndex, effectiveFloorOrder]);
 
   // Obținem scările și conectorii verticali ai etajului curent
-  const stairs = useMemo(() => getStairsByFloor(floorId), [floorId]);
+  const stairs = useMemo(
+    () => (isDefaultBuilding ? getStairsByFloor(effectiveFloorId) : schematicData?.stairs || []),
+    [isDefaultBuilding, effectiveFloorId, schematicData]
+  );
 
   // Obținem toate încăperile pentru etajul curent
-  const rooms = useMemo(() => getRoomsByFloor(floorId), [floorId]);
+  const rooms = useMemo(
+    () => (isDefaultBuilding ? getRoomsByFloor(effectiveFloorId) : schematicData?.rooms || []),
+    [isDefaultBuilding, effectiveFloorId, schematicData]
+  );
 
   // Separăm coridoarele de săli
   const { corridors, regularRooms } = useMemo(() => {
@@ -92,19 +109,19 @@ const InteractiveMap = forwardRef(({
 
   // Nodurile de navigație pentru modul debug
   const debugNodes = useMemo(() => {
-    if (!showDebugGraph) return [];
-    return Object.values(NAV_NODES).filter((n) => n.floor === floorId);
-  }, [showDebugGraph, floorId]);
+    if (!showDebugGraph || !isDefaultBuilding) return [];
+    return Object.values(NAV_NODES).filter((n) => n.floor === effectiveFloorId);
+  }, [showDebugGraph, isDefaultBuilding, effectiveFloorId]);
 
   // Muchiile de navigație pentru modul debug
   const debugEdges = useMemo(() => {
-    if (!showDebugGraph) return [];
+    if (!showDebugGraph || !isDefaultBuilding) return [];
     return NAV_EDGES.filter((e) => {
       const n1 = NAV_NODES[e.from];
       const n2 = NAV_NODES[e.to];
-      return n1 && n2 && (n1.floor === floorId || n2.floor === floorId);
+      return n1 && n2 && (n1.floor === effectiveFloorId || n2.floor === effectiveFloorId);
     });
-  }, [showDebugGraph, floorId]);
+  }, [showDebugGraph, isDefaultBuilding, effectiveFloorId]);
 
   // Parsăm vârfurile poligoanelor o singură dată per etaj
   const roomsWithVertices = useMemo(() => {
@@ -167,7 +184,7 @@ const InteractiveMap = forwardRef(({
     if (now - lastSelectTime.current < 250) return;
 
     // 0. În modul Debug, verificăm prioritar atingerea unui nod sau raportăm coordonatele
-    if (showDebugGraph) {
+    if (showDebugGraph && isDefaultBuilding) {
       if (showDebugNodes) {
         let closestNode = null;
         let minNodeDist = 20;
@@ -370,7 +387,7 @@ const InteractiveMap = forwardRef(({
 
     for (let i = 0; i < routePoints.length; i++) {
       const pt = routePoints[i];
-      if (!pt.floor || pt.floor === floorId) {
+      if (!pt.floor || pt.floor === effectiveFloorId) {
         currentSegment.push(pt);
       } else {
         if (currentSegment.length > 0) {
@@ -383,7 +400,7 @@ const InteractiveMap = forwardRef(({
       segments.push(currentSegment);
     }
     return segments;
-  }, [routePoints, floorId]);
+  }, [routePoints, effectiveFloorId]);
 
   const mapBgColor = isDark ? '#0b0f19' : '#f1f5f9';
 
@@ -414,8 +431,13 @@ const InteractiveMap = forwardRef(({
           >
             {/* 0, 1, 4. Strat Outlines, Ghost Underlays, Demisol Base și Pereți Interiori */}
             <FloorBaseLayer
-              floorId={floorId}
+              buildingId={buildingId}
+              floorId={effectiveFloorId}
               underlyingFloors={underlyingFloors}
+              customOutlines={schematicData?.outlines || null}
+              customWallsPath={schematicData?.wallsPath || null}
+              customWatermarks={schematicData?.watermarks || null}
+              customOutlineMap={schematicData?.outlineMap || null}
               showWalls={showWalls}
               showUnderlay={showUnderlay}
               isNavigating={isNavigating}
@@ -424,13 +446,14 @@ const InteractiveMap = forwardRef(({
 
             {/* 2, 3, 4.0, 4.1. Strat Coridoare, Săli Interactive, Intrare Principală și Etichete */}
             <RoomLayer
+              buildingId={buildingId}
               corridors={corridors}
               regularRooms={regularRooms}
               selectedRoomId={selectedRoomId}
               targetRoom={targetRoom}
               themeColors={themeColors}
               isDark={isDark}
-              floorId={floorId}
+              floorId={effectiveFloorId}
               onRoomSelect={onRoomSelect}
             />
 
@@ -442,7 +465,7 @@ const InteractiveMap = forwardRef(({
 
             {/* 6. Strat Debug Graf Navigație */}
             <DebugOverlay
-              showDebugGraph={showDebugGraph && showDebugNodes}
+              showDebugGraph={isDefaultBuilding && showDebugGraph && showDebugNodes}
               debugEdges={debugEdges}
               debugNodes={debugNodes}
               navNodes={NAV_NODES}
@@ -452,10 +475,12 @@ const InteractiveMap = forwardRef(({
           </Svg>
 
           {/* 5. Strat Navigație izolat în SVG propriu strâns pe traseu (animație 60fps fără redraw pe tot etajul) */}
-          <RouteOverlay
-            currentFloorSegments={currentFloorSegments}
-            routePoints={routePoints}
-          />
+          {isDefaultBuilding && (
+            <RouteOverlay
+              currentFloorSegments={currentFloorSegments}
+              routePoints={routePoints}
+            />
+          )}
         </View>
       </ReactNativeZoomableView>
     </View>

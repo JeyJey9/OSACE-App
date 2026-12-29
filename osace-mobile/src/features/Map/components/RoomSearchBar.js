@@ -14,6 +14,7 @@ import { useThemeColor } from '../../../constants/useThemeColor';
 import { useTranslation } from '../../../i18n/LanguageContext';
 import { MAX_UI_FONT_SCALE } from '../../../utils/responsive';
 import { searchRooms, getRoomCategory } from '../data/buildingData';
+import { searchCampusBuildings } from '../data/campusBuildingsData';
 import { getFloorLabel } from './FloorSelector';
 
 const FLOOR_NAME_TO_ID = {
@@ -44,6 +45,14 @@ const EN_SEARCH_SYNONYMS = [
   [/\bwing\s*([gik])\b/gi, 'corp $1'],
   [/\bcentral wing\b/gi, 'corp central'],
   [/\bservosystems\b/gi, 'servosisteme'],
+  [/\bdean('s)? office\b/gi, 'decanat'],
+  [/\bvice[- ]deans?\b/gi, 'prodecani'],
+  [/\bsecretariat\b/gi, 'secretariat'],
+  [/\bseminar rooms?\b/gi, 'sala de seminar'],
+  [/\bvaulted (hall|entrance)\b/gi, 'bolta'],
+  [/\btesting bay\b/gi, 'stand probe'],
+  [/\blab hall\b/gi, 'hala laborator'],
+  [/\bwing\s*([a-k])\b/gi, 'corp $1'],
 ];
 
 export function localizeRoomName(roomOrName, language, t) {
@@ -56,29 +65,52 @@ export function localizeRoomName(roomOrName, language, t) {
   if (rawName === 'Copiator') return t('map.categories.copier');
   if (rawName === 'Aula Constantin Belea') return 'Constantin Belea Hall';
   if (rawName === 'Amfiteatrul AK1') return 'AK1 Lecture Hall';
+  if (rawName === 'Amfiteatrul Corp B') return 'Wing B Lecture Hall';
+  if (rawName === 'Decanat') return "Dean's Office";
+  if (rawName === 'Prodecani') return 'Vice Deans';
+  if (rawName === 'Secretariat') return 'Secretariat';
+  if (rawName === 'Hol Intrare cu Boltă') return 'Vaulted Entrance Hall';
 
   let out = rawName
+    .replace(/^Sală de Seminar\b/i, 'Seminar Room')
+    .replace(/^Sală Seminar\b/i, 'Seminar Room')
     .replace(/^Sală de Curs\b/i, 'Classroom')
+    .replace(/^Sală Curs\b/i, 'Classroom')
+    .replace(/^Sală\s*\/\s*Hol\b/i, 'Room / Hall')
     .replace(/^Sala\b/i, 'Room')
+    .replace(/^Hală Laborator\s*\/\s*Stand Probe\b/i, 'Lab Hall / Test Bay')
     .replace(/^Laborator Multimedia\b/i, 'Multimedia Lab')
+    .replace(/^Laborator Subsol Est\b/i, 'East Basement Lab')
     .replace(/^Laborator\b/i, 'Lab')
+    .replace(/^Birou\s*\/\s*Atelier\b/i, 'Office / Workshop')
+    .replace(/^Birou\s*\/\s*Cabinet\b/i, 'Office / Study Room')
+    .replace(/^Birou\s*\/\s*Laborator\b/i, 'Office / Lab')
     .replace(/^Cabinet\b/i, 'Study Room')
     .replace(/^Birou\b/i, 'Office')
+    .replace(/^Grup Sanitar\b/i, 'Restroom')
+    .replace(/^Anexă Tehnică(?=\s|$)/i, 'Technical Annex')
+    .replace(/^Spațiu Tehnic\b/i, 'Technical Space')
+    .replace(/^Subsol Tehnic\s*&\s*Laboratoare\b/i, 'Technical Basement & Labs')
+    .replace(/^Subsol Tehnic\b/i, 'Technical Basement')
+    .replace(/^Coridor Distribuție\b/i, 'Distribution Corridor')
+    .replace(/^Coridor Mezanin\b/i, 'Mezzanine Corridor')
+    .replace(/^Coridor Central\b/i, 'Central Corridor')
+    .replace(/^Coridor Principal\b/i, 'Main Corridor')
     .replace(/^WC Persoane cu Dizabilități\b/i, 'Accessible Restroom')
     .replace(/^WC Băieți\b/i, "Men's Restroom")
     .replace(/^WC Fete\b/i, "Women's Restroom")
     .replace(/^Coridor\b/i, 'Corridor')
+    .replace(/^Hol Aripa Est\b/i, 'East Wing Hallway')
     .replace(/^Hol\b/i, 'Hallway');
 
   out = out
     .replace(/\bCorp Central\b/g, 'Central Wing')
-    .replace(/\bCorp G\b/g, 'Wing G')
-    .replace(/\bCorp I\b/g, 'Wing I')
-    .replace(/\bCorp K\b/g, 'Wing K')
+    .replace(/\bCorp ([A-K])\b/g, 'Wing $1')
     .replace(/\bDemisol\b/g, 'Basement')
     .replace(/\bParter\b/g, 'Ground Floor')
     .replace(/\bEtaj (\d+)\b/g, 'Floor $1')
     .replace(/\bVest\b/g, 'West')
+    .replace(/\bEst\b/g, 'East')
     .replace(/\bNord\b/g, 'North')
     .replace(/\bSud\b/g, 'South')
     .replace(/\bServosisteme\b/g, 'Servosystems');
@@ -131,7 +163,18 @@ export function localizeTagLabel(label, t) {
   return label;
 }
 
-const RoomSearchBar = ({ currentFloor, onSelectRoom, style }) => {
+const RoomSearchBar = ({
+  currentFloor,
+  onSelectRoom,
+  onQuickNavigateRoom,
+  onSelectBuilding,
+  favoriteRooms = [],
+  recentRooms = [],
+  isFavorite,
+  onToggleFavorite,
+  onClearRecents,
+  style,
+}) => {
   const { colors, isDark } = useThemeColor();
   const { t, language } = useTranslation();
   const [query, setQuery] = useState('');
@@ -209,6 +252,14 @@ const RoomSearchBar = ({ currentFloor, onSelectRoom, style }) => {
     return combined.slice(0, 8);
   }, [query, currentFloor]);
 
+  const keepDropdownOpen = () => {
+    if (blurTimerRef.current) {
+      clearTimeout(blurTimerRef.current);
+      blurTimerRef.current = null;
+    }
+    setIsFocused(true);
+  };
+
   const handleSelect = (room) => {
     Keyboard.dismiss();
     setQuery('');
@@ -218,16 +269,119 @@ const RoomSearchBar = ({ currentFloor, onSelectRoom, style }) => {
     }
   };
 
+  const handleSelectBuildingPress = (building) => {
+    Keyboard.dismiss();
+    setQuery('');
+    setIsFocused(false);
+    if (onSelectBuilding) {
+      onSelectBuilding(building);
+    }
+  };
+
   const handleFilterPress = (filterQuery) => {
+    keepDropdownOpen();
     setQuery(filterQuery);
-    setIsFocused(true);
   };
 
   const handleClear = () => {
     setQuery('');
   };
 
-  const styles = createStyles(colors, isDark, isFocused);
+  const handleCollapse = () => {
+    if (blurTimerRef.current) {
+      clearTimeout(blurTimerRef.current);
+      blurTimerRef.current = null;
+    }
+    Keyboard.dismiss();
+    setIsFocused(false);
+  };
+
+  const handleQuickNavigate = (room) => {
+    handleCollapse();
+    setQuery('');
+    if (onQuickNavigateRoom) {
+      onQuickNavigateRoom(room);
+    }
+  };
+
+  const visibleRecentRooms = useMemo(() => {
+    if (typeof isFavorite !== 'function') return recentRooms;
+    return recentRooms.filter((r) => !isFavorite(r.id));
+  }, [recentRooms, isFavorite]);
+
+  const buildingSuggestions = useMemo(() => {
+    if (!onSelectBuilding || !query || query.trim().length === 0) return [];
+    return searchCampusBuildings(query, t);
+  }, [query, onSelectBuilding, t]);
+
+  const styles = useMemo(() => createStyles(colors, isDark, isFocused), [colors, isDark, isFocused]);
+
+  const renderRoomRow = (item, keyPrefix = 'sug', showQuickNav = false) => {
+    const cat = getRoomCategory(item);
+    const floorLabel = getFloorLabel(item.floor, t);
+    const starred = typeof isFavorite === 'function' ? isFavorite(item.id) : false;
+
+    return (
+      <View key={`${keyPrefix}-${item.id}`} style={styles.suggestionItem}>
+        <TouchableOpacity
+          style={styles.suggestionMainArea}
+          activeOpacity={0.7}
+          onPress={() => handleSelect(item)}
+        >
+          <View style={[styles.roomCodeBadge, { backgroundColor: cat.color }]}>
+            <Text style={styles.roomCodeText} numberOfLines={1} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+              {localizeBadge(cat.badge, t)}
+            </Text>
+          </View>
+          <View style={[styles.suggestionDetails, { minWidth: 0 }]}>
+            <Text style={styles.suggestionTitle} numberOfLines={1} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+              {localizeRoomName(item, language, t)}
+            </Text>
+            <Text style={styles.suggestionSubtitle} numberOfLines={1} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+              {localizeWing(item.wing, t)} • {floorLabel} • {localizeCategoryLabel(cat, t)}
+            </Text>
+          </View>
+        </TouchableOpacity>
+
+        {showQuickNav && onQuickNavigateRoom && (
+          <TouchableOpacity
+            style={styles.quickNavBtn}
+            activeOpacity={0.7}
+            hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+            accessibilityLabel={t('map.search.quickNavigateA11y')}
+            onPress={() => handleQuickNavigate(item)}
+          >
+            <Ionicons name="navigate" size={16} color={colors.primary} />
+          </TouchableOpacity>
+        )}
+
+        {onToggleFavorite ? (
+          <TouchableOpacity
+            style={styles.starBtn}
+            activeOpacity={0.7}
+            hitSlop={{ top: 8, bottom: 8, left: 6, right: 8 }}
+            accessibilityLabel={t('map.search.favoriteA11y')}
+            onPress={() => {
+              keepDropdownOpen();
+              onToggleFavorite(item);
+            }}
+          >
+            <Ionicons
+              name={starred ? 'star' : 'star-outline'}
+              size={18}
+              color={starred ? '#f59e0b' : isDark ? '#64748b' : '#94a3b8'}
+            />
+          </TouchableOpacity>
+        ) : (
+          <Ionicons
+            name="chevron-forward"
+            size={16}
+            color={isDark ? '#64748b' : '#94a3b8'}
+          />
+        )}
+      </View>
+    );
+  };
 
   return (
     <View style={[styles.wrapper, style]}>
@@ -259,7 +413,7 @@ const RoomSearchBar = ({ currentFloor, onSelectRoom, style }) => {
           autoCorrect={false}
           returnKeyType="search"
         />
-        {query.length > 0 && (
+        {query.length > 0 ? (
           <TouchableOpacity
             onPress={handleClear}
             style={styles.clearButton}
@@ -271,7 +425,20 @@ const RoomSearchBar = ({ currentFloor, onSelectRoom, style }) => {
               color={isDark ? '#94a3b8' : '#94a3b8'}
             />
           </TouchableOpacity>
-        )}
+        ) : isFocused ? (
+          <TouchableOpacity
+            onPress={handleCollapse}
+            style={styles.clearButton}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            accessibilityLabel={t('map.search.collapseSearchA11y')}
+          >
+            <Ionicons
+              name="chevron-up"
+              size={19}
+              color={isDark ? '#94a3b8' : '#64748b'}
+            />
+          </TouchableOpacity>
+        ) : null}
       </View>
 
       {/* Dropdown Rezultate & Tag-uri Rapide */}
@@ -312,51 +479,118 @@ const RoomSearchBar = ({ currentFloor, onSelectRoom, style }) => {
             </ScrollView>
           </View>
 
-          {/* Listă Sugestii */}
-          {suggestions.length > 0 ? (
+          {/* Listă Sugestii / Favorite / Recente */}
+          {query.trim().length === 0 ? (
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              style={styles.resultsList}
+              showsVerticalScrollIndicator={false}
+            >
+              {favoriteRooms.length > 0 && (
+                <View>
+                  <View style={styles.sectionHeaderRow}>
+                    <View style={styles.sectionHeaderLeft}>
+                      <Ionicons name="star" size={13} color="#f59e0b" style={{ marginRight: 5 }} />
+                      <Text style={styles.sectionHeaderText} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+                        {t('map.search.favoritesHeader')}
+                      </Text>
+                    </View>
+                  </View>
+                  {favoriteRooms.map((item) => renderRoomRow(item, 'fav', true))}
+                </View>
+              )}
+
+              {visibleRecentRooms.length > 0 && (
+                <View>
+                  <View style={styles.sectionHeaderRow}>
+                    <View style={styles.sectionHeaderLeft}>
+                      <Ionicons name="time-outline" size={13} color={colors.textSecondary} style={{ marginRight: 5 }} />
+                      <Text style={styles.sectionHeaderText} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+                        {t('map.search.recentsHeader')}
+                      </Text>
+                    </View>
+                    {onClearRecents && (
+                      <TouchableOpacity
+                        hitSlop={{ top: 6, bottom: 6, left: 8, right: 8 }}
+                        onPress={() => {
+                          keepDropdownOpen();
+                          onClearRecents();
+                        }}
+                      >
+                        <Text style={styles.clearRecentsText} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+                          {t('map.search.clearRecents')}
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                  {visibleRecentRooms.map((item) => renderRoomRow(item, 'rec', true))}
+                </View>
+              )}
+
+              {favoriteRooms.length === 0 && visibleRecentRooms.length === 0 && (
+                <View style={styles.emptySavedBox}>
+                  <Ionicons name="star-outline" size={16} color={isDark ? '#64748b' : '#94a3b8'} style={{ marginRight: 6 }} />
+                  <Text style={styles.emptySavedText} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+                    {t('map.search.emptySavedHint')}
+                  </Text>
+                </View>
+              )}
+            </ScrollView>
+          ) : buildingSuggestions.length > 0 || suggestions.length > 0 ? (
             <FlatList
               data={suggestions}
               keyExtractor={(item) => item.id}
               keyboardShouldPersistTaps="handled"
               style={styles.resultsList}
-              renderItem={({ item }) => {
-                const cat = getRoomCategory(item);
-                const floorLabel = getFloorLabel(item.floor, t);
-
-                return (
-                  <TouchableOpacity
-                    style={styles.suggestionItem}
-                    activeOpacity={0.7}
-                    onPress={() => handleSelect(item)}
-                  >
-                    <View style={[styles.roomCodeBadge, { backgroundColor: cat.color }]}>
-                      <Text style={styles.roomCodeText} numberOfLines={1} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
-                        {localizeBadge(cat.badge, t)}
-                      </Text>
-                    </View>
-                    <View style={[styles.suggestionDetails, { minWidth: 0 }]}>
-                      <Text style={styles.suggestionTitle} numberOfLines={1} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
-                        {localizeRoomName(item, language, t)}
-                      </Text>
-                      <Text style={styles.suggestionSubtitle} numberOfLines={1} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
-                        {localizeWing(item.wing, t)} • {floorLabel} • {localizeCategoryLabel(cat, t)}
-                      </Text>
-                    </View>
-                    <Ionicons
-                      name="chevron-forward"
-                      size={16}
-                      color={isDark ? '#64748b' : '#94a3b8'}
-                    />
-                  </TouchableOpacity>
-                );
-              }}
+              ListHeaderComponent={
+                buildingSuggestions.length > 0 ? (
+                  <View>
+                    {buildingSuggestions.map((b) => (
+                      <TouchableOpacity
+                        key={`bldg-${b.id}`}
+                        style={styles.suggestionItem}
+                        activeOpacity={0.7}
+                        onPress={() => handleSelectBuildingPress(b)}
+                      >
+                        <View
+                          style={[
+                            styles.roomCodeBadge,
+                            {
+                              backgroundColor:
+                                b.status === 'open'
+                                  ? '#0284c7'
+                                  : b.status === 'renovation'
+                                    ? '#d97706'
+                                    : '#4f46e5',
+                            },
+                          ]}
+                        >
+                          <Text style={styles.roomCodeText} numberOfLines={1} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+                            {t('map.search.buildingBadge')}
+                          </Text>
+                        </View>
+                        <View style={[styles.suggestionDetails, { minWidth: 0 }]}>
+                          <Text style={styles.suggestionTitle} numberOfLines={1} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+                            {t(b.nameKey)}
+                          </Text>
+                          <Text style={styles.suggestionSubtitle} numberOfLines={1} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
+                            {b.code} • {t(b.metaKey)}
+                          </Text>
+                        </View>
+                        <Ionicons name="chevron-forward" size={16} color={isDark ? '#64748b' : '#94a3b8'} />
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                ) : null
+              }
+              renderItem={({ item }) => renderRoomRow(item, 'sug')}
             />
-          ) : query.length > 0 ? (
+          ) : (
             <View style={styles.noResultsBox}>
               <Ionicons name="search-outline" size={20} color={isDark ? '#64748b' : '#94a3b8'} style={{ marginBottom: 4 }} />
               <Text style={styles.noResultsText}>{t('map.search.noResults', { query })}</Text>
             </View>
-          ) : null}
+          )}
         </View>
       )}
     </View>
@@ -459,6 +693,60 @@ const createStyles = (colors, isDark, isFocused) =>
       paddingHorizontal: 12,
       borderBottomWidth: 1,
       borderBottomColor: isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.04)',
+    },
+    suggestionMainArea: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      minWidth: 0,
+    },
+    quickNavBtn: {
+      padding: 6,
+      marginLeft: 2,
+      borderRadius: 8,
+      backgroundColor: isDark ? 'rgba(14, 165, 233, 0.14)' : 'rgba(14, 165, 233, 0.1)',
+    },
+    starBtn: {
+      padding: 6,
+      marginLeft: 4,
+    },
+    sectionHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 12,
+      paddingTop: 8,
+      paddingBottom: 4,
+      backgroundColor: isDark ? 'rgba(15, 23, 42, 0.25)' : '#f8fafc',
+    },
+    sectionHeaderLeft: {
+      flexDirection: 'row',
+      alignItems: 'center',
+    },
+    sectionHeaderText: {
+      fontSize: 11,
+      fontWeight: '700',
+      textTransform: 'uppercase',
+      letterSpacing: 0.4,
+      color: colors.textSecondary,
+    },
+    clearRecentsText: {
+      fontSize: 11.5,
+      fontWeight: '600',
+      color: colors.primary,
+    },
+    emptySavedBox: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: 14,
+      paddingHorizontal: 14,
+    },
+    emptySavedText: {
+      fontSize: 12,
+      color: colors.textSecondary,
+      flexShrink: 1,
+      textAlign: 'center',
     },
     roomCodeBadge: {
       backgroundColor: colors.primary,

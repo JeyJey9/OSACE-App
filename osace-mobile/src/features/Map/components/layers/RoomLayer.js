@@ -6,6 +6,7 @@ import ArchitecturalFixtures from './ArchitecturalFixtures';
  * RoomLayer renders corridors, regular rooms, room labels, and the main entrance badge.
  */
 const RoomLayer = ({
+  buildingId = 'ghijk',
   corridors,
   regularRooms,
   selectedRoomId,
@@ -15,6 +16,7 @@ const RoomLayer = ({
   floorId,
   onRoomSelect,
 }) => {
+  const isDefaultBuilding = buildingId === 'ghijk';
   // Calculăm stilul pentru fiecare încăpere
   const getRoomStyle = (room) => {
     const isSelected = selectedRoomId === room.id;
@@ -71,7 +73,7 @@ const RoomLayer = ({
       </G>
 
       {/* 3. Uși și Badge Intrare Principală Demisol */}
-      {floorId === 'B' && (
+      {isDefaultBuilding && floorId === 'B' && (
         <G id="Main_Entrance">
           {/* Trepte exterioare de acces */}
           <Path
@@ -164,7 +166,7 @@ const RoomLayer = ({
       )}
 
       {/* 3.1. Uși și Scări Arhitecturale (Corp G Sud & Corp K Sud) */}
-      <ArchitecturalFixtures floorId={floorId} isDark={isDark} />
+      {isDefaultBuilding && <ArchitecturalFixtures floorId={floorId} isDark={isDark} />}
 
       {/* 4. Etichete Săli (randat deasupra pentru lizibilitate maximă) */}
       <G id="Room_Labels" pointerEvents="none">

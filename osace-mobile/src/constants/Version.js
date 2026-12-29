@@ -9,6 +9,7 @@ export const PATCH_NOTES = [
     items: [
       'Noutăți Facultate (ACE UCV): secțiune nouă în meniul lateral cu anunțurile oficiale de pe ace.ucv.ro/media, text complet cu link-uri clicabile direct în anunț, căutare, filtrare pe categorii și notificări opționale (dezactivate implicit, cu comutator rapid).',
       'Parteneri & Sponsori: secțiune dedicată cu partenerii și sponsorii O.S.A.C.E., cu acces rapid către site-ul fiecăruia.',
+      'Harta Facultății & Campusului îmbunătățită: hartă generală a campusului Decebal 107 și layout orientativ multi-corp (A–K), săli favorite și căutări recente cu navigare dintr-o atingere, traseu animat cu săgeți de direcție și încadrare automată, plus buton „Vezi pe hartă” direct din pagina unei activități.',
       'Notificări vizuale & vibrație la deblocarea badge-urilor: toast dedicat cu feedback haptic ori de câte ori primești o realizare nouă (plus câteva surprize ascunse de descoperit).',
       'Clasament îmbunătățit: afișare rapidă Top 20 cu buton „Încarcă mai mulți” și titluri animate vizibile pentru toată lumea în clasament.',
       'OSACE Drive — Sortare cronologică foto: poți sorta fotografiile din orice folder după data și ora la care au fost realizate (Vechi → Noi sau Noi → Vechi), inclusiv în ordinea navigării din previzualizare.',
@@ -18,6 +19,7 @@ export const PATCH_NOTES = [
     itemsEn: [
       'Faculty News (ACE UCV): new side-menu section with official announcements from ace.ucv.ro/media, full announcement text with clickable inline links, search, category filters, and optional notifications (off by default, with a quick toggle).',
       'Partners & Sponsors: dedicated section showcasing O.S.A.C.E. partners and sponsors with quick links to each website.',
+      'Upgraded Faculty & Campus Map: general Decebal 107 campus overview and multi-wing schematic layouts (A–K), favorite & recent rooms with 1-tap navigation, animated directional route overlay with auto-fit, plus a direct "View on map" button on activity pages.',
       'Badge unlock toasts & haptics: a dedicated celebratory toast with haptic feedback whenever you earn a new achievement (plus a few hidden surprises waiting to be discovered).',
       'Improved Leaderboard: fast Top 20 view with a "Load more" button and animated profile titles visible for everyone in the standings.',
       'OSACE Drive — Chronological Photo Sorting: sort photos in any folder by the date and time they were taken (Oldest → Newest or Newest → Oldest), including preview swipe navigation order.',

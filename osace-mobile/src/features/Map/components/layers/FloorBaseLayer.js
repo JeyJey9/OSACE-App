@@ -26,17 +26,32 @@ const WING_WATERMARKS = {
  * Demisol slab fills, and interior walls.
  */
 const FloorBaseLayer = ({
+  buildingId = 'ghijk',
   floorId,
   underlyingFloors = [],
+  customOutlines = null,
+  customWallsPath = null,
+  customWatermarks = null,
+  customOutlineMap = null,
   showWalls = true,
   showUnderlay = true,
   isNavigating = false,
   isDark = false,
 }) => {
   const { t } = useTranslation();
-  const outlines = useMemo(() => floorOutlines[floorId] || [], [floorId]);
-  const wallsPathData = useMemo(() => (showWalls ? floorWalls[floorId] || null : null), [floorId, showWalls]);
-  const watermarks = useMemo(() => WING_WATERMARKS[floorId] || [], [floorId]);
+  const isDefaultBuilding = buildingId === 'ghijk';
+  const outlines = useMemo(
+    () => (isDefaultBuilding ? floorOutlines[floorId] || [] : customOutlines || []),
+    [isDefaultBuilding, floorId, customOutlines]
+  );
+  const wallsPathData = useMemo(
+    () => (showWalls ? (isDefaultBuilding ? floorWalls[floorId] || null : customWallsPath || null) : null),
+    [isDefaultBuilding, floorId, showWalls, customWallsPath]
+  );
+  const watermarks = useMemo(
+    () => (isDefaultBuilding ? WING_WATERMARKS[floorId] || [] : customWatermarks || []),
+    [isDefaultBuilding, floorId, customWatermarks]
+  );
 
   const outlineFill = isDark ? '#161f30' : '#ffffff';
   const outlineStroke = isDark ? '#334155' : '#1e293b';
@@ -48,7 +63,9 @@ const FloorBaseLayer = ({
       {!isNavigating && showUnderlay && underlyingFloors.length > 0 && (
         <G id="Ghost_Underlays" pointerEvents="none">
           {underlyingFloors.map((underFloorId) => {
-            const underPaths = floorOutlines[underFloorId] || [];
+            const underPaths = isDefaultBuilding
+              ? floorOutlines[underFloorId] || []
+              : (customOutlineMap && customOutlineMap[underFloorId]) || [];
             return underPaths.map((d, i) => (
               <Path
                 key={`ghost-${underFloorId}-${i}`}
@@ -82,7 +99,7 @@ const FloorBaseLayer = ({
       </G>
 
       {/* 1.1 Strat Demisol Foundation Slab */}
-      {floorId === 'B' && demisolUnfinishedAreas && (
+      {isDefaultBuilding && floorId === 'B' && demisolUnfinishedAreas && (
         <G id="Demisol_Base">
           {demisolUnfinishedAreas.map((d, index) => (
             <Path

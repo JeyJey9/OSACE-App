@@ -5,13 +5,16 @@ import { useThemeColor } from '../../../constants/useThemeColor';
 import { useTranslation } from '../../../i18n/LanguageContext';
 import { MAX_UI_FONT_SCALE } from '../../../utils/responsive';
 
-const FLOORS = [
+const ALL_FLOORS = [
+  { id: 'E4', label: 'E4', titleKey: 'map.floors.E4' },
   { id: 'E3', label: 'E3', titleKey: 'map.floors.E3' },
   { id: 'E2', label: 'E2', titleKey: 'map.floors.E2' },
   { id: 'E1', label: 'E1', titleKey: 'map.floors.E1' },
   { id: 'P', label: 'P', titleKey: 'map.floors.P' },
   { id: 'B', label: 'B', titleKey: 'map.floors.B' },
 ];
+
+const DEFAULT_FLOOR_IDS = ['E3', 'E2', 'E1', 'P', 'B'];
 
 export function getFloorLabel(floorId, t) {
   if (!floorId) return '';
@@ -21,9 +24,14 @@ export function getFloorLabel(floorId, t) {
   return floorId;
 }
 
-const FloorSelector = ({ activeFloor, onFloorChange, style }) => {
+const FloorSelector = ({ activeFloor, onFloorChange, floors, style }) => {
   const { colors, isDark } = useThemeColor();
   const { t } = useTranslation();
+
+  const floorList = React.useMemo(() => {
+    const allowedIds = Array.isArray(floors) && floors.length > 0 ? floors : DEFAULT_FLOOR_IDS;
+    return ALL_FLOORS.filter((f) => allowedIds.includes(f.id));
+  }, [floors]);
 
   const handlePress = (floorId) => {
     if (floorId !== activeFloor) {
@@ -45,7 +53,7 @@ const FloorSelector = ({ activeFloor, onFloorChange, style }) => {
         style,
       ]}
     >
-      {FLOORS.map((floor) => {
+      {floorList.map((floor) => {
         const isActive = floor.id === activeFloor;
         return (
           <TouchableOpacity

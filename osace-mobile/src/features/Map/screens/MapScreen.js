@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   StatusBar,
   Alert,
+  Keyboard,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -15,13 +16,18 @@ import { useTranslation } from '../../../i18n/LanguageContext';
 import { useAuth } from '../../Auth/AuthContext';
 import { useResponsiveLayout, MAX_UI_FONT_SCALE } from '../../../utils/responsive';
 import InteractiveMap from '../components/InteractiveMap';
+import CampusOverviewMap from '../components/CampusOverviewMap';
+import CampusBuildingSheet from '../components/CampusBuildingSheet';
+import BuildingSelectorBar from '../components/BuildingSelectorBar';
 import FloorSelector, { getFloorLabel } from '../components/FloorSelector';
 import RoomSearchBar, { localizeRoomName } from '../components/RoomSearchBar';
 import RoomDetailsSheet from '../components/RoomDetailsSheet';
 import StairDetailsSheet from '../components/StairDetailsSheet';
 import NavigationBanner from '../components/NavigationBanner';
+import useSavedRooms from '../hooks/useSavedRooms';
 import { findPath } from '../data/navigationGraph';
 import { getRoomById, getRoomByCode } from '../data/buildingData';
+import { getBuildingById, getBuildingFloorData } from '../data/campusBuildingsData';
 
 const MapScreen = ({ navigation, route }) => {
   const { colors, isDark } = useThemeColor();
@@ -29,6 +35,9 @@ const MapScreen = ({ navigation, route }) => {
   const { user } = useAuth();
   const { isSmallPhone } = useResponsiveLayout();
   const isAdmin = user?.role === 'admin';
+  const [viewMode, setViewMode] = useState('indoor');
+  const [activeBuildingId, setActiveBuildingId] = useState('ghijk');
+  const [selectedCampusSelection, setSelectedCampusSelection] = useState(null);
   const [activeFloor, setActiveFloor] = useState('B');
   const [selectedRoom, setSelectedRoom] = useState(null);
   const [selectedStair, setSelectedStair] = useState(null);
@@ -42,7 +51,20 @@ const MapScreen = ({ navigation, route }) => {
   const [debugTapCoords, setDebugTapCoords] = useState(null);
   const [selectedDebugNode, setSelectedDebugNode] = useState(null);
   const mapRef = useRef(null);
+  const campusMapRef = useRef(null);
   const focusTimerRef = useRef(null);
+
+  const {
+    favoriteRooms,
+    recentRooms,
+    isFavorite,
+    toggleFavorite,
+    addRecentRoom,
+    clearRecentRooms,
+  } = useSavedRooms(user?.id);
+
+  const activeBuilding = useMemo(() => getBuildingById(activeBuildingId), [activeBuildingId]);
+  const isDefaultBuilding = activeBuildingId === 'ghijk';
 
   const scheduleFocus = useCallback((fn, delayMs) => {
     if (focusTimerRef.current) {
@@ -85,6 +107,9 @@ const MapScreen = ({ navigation, route }) => {
     if (!focusRoomCode && !focusRoomId) return;
     const room = (focusRoomId && getRoomById(focusRoomId)) || (focusRoomCode && getRoomByCode(focusRoomCode));
     if (!room) return;
+    setViewMode('indoor');
+    setActiveBuildingId('ghijk');
+    setSelectedCampusSelection(null);
     setIsNavigating(false);
     setActiveRoute(null);
     setSelectedStair(null);
@@ -97,8 +122,81 @@ const MapScreen = ({ navigation, route }) => {
     }, 220);
   }, [focusRoomCode, focusRoomId, focusTs, scheduleFocus]);
 
+  // Comutare la modul Campus General
+  const handleSelectCampusMode = useCallback(() => {
+    setIsNavigating(false);
+    setActiveRoute(null);
+    setSelectedRoom(null);
+    setSelectedStair(null);
+    setShowDebugGraph(false);
+    setViewMode('campus');
+    scheduleFocus(() => {
+      campusMapRef.current?.resetView();
+    }, 120);
+  }, [scheduleFocus]);
+
+  // Comutare la un corp (G·I·K sau schematic: F, D, E, A·B·C)
+  const handleEnterBuilding = useCallback(
+    (buildingOrId, subWing = null) => {
+      const building =
+        typeof buildingOrId === 'string' ? getBuildingById(buildingOrId) : buildingOrId;
+      if (!building || !building.hasIndoorMap) {
+        if (building) {
+          setViewMode('campus');
+          setSelectedCampusSelection({ building, subWing: null });
+          scheduleFocus(() => {
+            campusMapRef.current?.focusOnBuilding(building.id);
+          }, 120);
+        }
+        return;
+      }
+
+      setIsNavigating(false);
+      setActiveRoute(null);
+      setSelectedRoom(null);
+      setSelectedStair(null);
+      setSelectedCampusSelection(null);
+      setViewMode('indoor');
+      setActiveBuildingId(building.id);
+
+      const targetFloor = subWing?.targetFloor || building.defaultFloor || building.floors[0];
+      setActiveFloor(targetFloor);
+
+      if (building.id !== 'ghijk') {
+        setShowDebugGraph(false);
+      }
+
+      scheduleFocus(() => {
+        if (subWing?.focusPoint) {
+          mapRef.current?.focusOnPoint(subWing.focusPoint, 0.95);
+        } else if (building.id === 'ghijk') {
+          mapRef.current?.focusOnPoint({ x: 389.0, y: 1010.0 }, 1.15);
+        } else {
+          const fd = getBuildingFloorData(building.id, targetFloor);
+          if (fd?.boundsPoints?.length === 2) {
+            mapRef.current?.focusOnPoints(fd.boundsPoints, { topInset: 130, bottomInset: 95 });
+          } else {
+            mapRef.current?.resetView();
+          }
+        }
+      }, 180);
+    },
+    [scheduleFocus]
+  );
+
+  // Selectare corp din harta Campus General
+  const handleCampusBuildingSelect = useCallback((building, subWing = null) => {
+    Keyboard.dismiss();
+    if (!building) {
+      setSelectedCampusSelection(null);
+      return;
+    }
+    setSelectedCampusSelection({ building, subWing });
+  }, []);
+
   // Selectare sală din hartă
   const handleRoomSelect = useCallback((room) => {
+    Keyboard.dismiss();
     setSelectedStair(null);
     if (selectedRoom?.id === room?.id) {
       setSelectedRoom(null);
@@ -109,6 +207,7 @@ const MapScreen = ({ navigation, route }) => {
 
   // Selectare scară din hartă
   const handleStairSelect = useCallback((stair) => {
+    Keyboard.dismiss();
     if (selectedStair?.id === stair?.id) {
       setSelectedStair(null);
     } else {
@@ -145,12 +244,19 @@ const MapScreen = ({ navigation, route }) => {
   // Selectare sală din bara de căutare
   const handleSearchSelect = useCallback((room) => {
     if (!room) return;
+    setViewMode('indoor');
+    setActiveBuildingId('ghijk');
+    setSelectedCampusSelection(null);
     setSelectedStair(null);
     if (room.floor && room.floor !== activeFloor) {
       setActiveFloor(room.floor);
     }
+    addRecentRoom(room);
     setSelectedRoom(room);
-  }, [activeFloor]);
+    scheduleFocus(() => {
+      mapRef.current?.focusOnRoom(room, 1.35);
+    }, 180);
+  }, [activeFloor, addRecentRoom, scheduleFocus]);
 
   // Comutare etaj manuală din selector
   const handleFloorChange = useCallback((floorId) => {
@@ -272,6 +378,7 @@ const MapScreen = ({ navigation, route }) => {
 
       setActiveRoute(fullRoute);
       setIsNavigating(true);
+      addRecentRoom(room);
       // Închidem fișa de detalii pentru a oferi vizibilitate maximă hărții
       setSelectedRoom(null);
 
@@ -293,6 +400,49 @@ const MapScreen = ({ navigation, route }) => {
       );
     }
   }, [isNavigating, activeFloor, startPoint, scheduleFocus, t]);
+
+  // Navigare rapidă (1-tap) din Favorite / Recente către o sală din G·I·K
+  const handleQuickNavigateRoom = useCallback(
+    (room) => {
+      if (!room || room.isSchematic) return;
+      const effectiveStartPoint = startPoint || {
+        id: 'room-GD04',
+        code: 'GD04',
+        name: t('map.mainEntrance'),
+        floor: 'B',
+      };
+      const result = findPath(startPoint || 'GD04', room);
+      if (result && result.nodes && result.nodes.length > 0) {
+        setViewMode('indoor');
+        setActiveBuildingId('ghijk');
+        setSelectedCampusSelection(null);
+        setSelectedStair(null);
+        setSelectedRoom(null);
+        setActiveRoute({
+          nodes: result.nodes,
+          floors: result.floors,
+          totalDistanceMeters: result.totalDistanceMeters,
+          targetRoom: room,
+          startPoint: effectiveStartPoint,
+        });
+        setIsNavigating(true);
+        addRecentRoom(room);
+
+        const startFloor = result.floors[0] || effectiveStartPoint.floor || 'B';
+        setActiveFloor(startFloor);
+        const floorNodes = result.nodes.filter((n) => n.floor === startFloor);
+        scheduleFocus(() => {
+          mapRef.current?.focusOnPoints(floorNodes.length > 0 ? floorNodes : result.nodes);
+        }, 220);
+      } else {
+        Alert.alert(
+          t('map.routing.unavailableTitle'),
+          t('map.routing.unavailableMessage', { code: room.code })
+        );
+      }
+    },
+    [startPoint, addRecentRoom, scheduleFocus, t]
+  );
 
   // Oprire navigație din banner
   const handleStopNavigation = useCallback(() => {
@@ -336,25 +486,34 @@ const MapScreen = ({ navigation, route }) => {
           backgroundColor={colors.background}
         />
         <View style={styles.container}>
-          {/* 1. Harta Interactivă */}
-          <InteractiveMap
-            ref={mapRef}
-            floorId={activeFloor}
-            selectedRoomId={selectedRoom?.id || null}
-            onRoomSelect={handleRoomSelect}
-            onStairSelect={handleStairSelect}
-            routePoints={activeRoute?.nodes || null}
-            isNavigating={isNavigating}
-            targetRoom={activeRoute?.targetRoom || null}
-            showWalls={showWalls}
-            showUnderlay={showUnderlay}
-            showDebugGraph={isAdmin && showDebugGraph}
-            showDebugNodes={showDebugNodes}
-            onDebugTap={isAdmin ? handleDebugTap : undefined}
-            onDebugNodeSelect={isAdmin ? handleDebugNodeSelect : undefined}
-          />
+          {/* 1. Harta Interactivă (Interior sau Campus General) */}
+          {viewMode === 'campus' ? (
+            <CampusOverviewMap
+              ref={campusMapRef}
+              selectedBuildingId={selectedCampusSelection?.building?.id || null}
+              onBuildingSelect={handleCampusBuildingSelect}
+            />
+          ) : (
+            <InteractiveMap
+              ref={mapRef}
+              buildingId={activeBuildingId}
+              floorId={activeFloor}
+              selectedRoomId={selectedRoom?.id || null}
+              onRoomSelect={handleRoomSelect}
+              onStairSelect={handleStairSelect}
+              routePoints={isDefaultBuilding ? activeRoute?.nodes || null : null}
+              isNavigating={isDefaultBuilding && isNavigating}
+              targetRoom={isDefaultBuilding ? activeRoute?.targetRoom || null : null}
+              showWalls={showWalls}
+              showUnderlay={showUnderlay}
+              showDebugGraph={isDefaultBuilding && isAdmin && showDebugGraph}
+              showDebugNodes={showDebugNodes}
+              onDebugTap={isDefaultBuilding && isAdmin ? handleDebugTap : undefined}
+              onDebugNodeSelect={isDefaultBuilding && isAdmin ? handleDebugNodeSelect : undefined}
+            />
+          )}
 
-          {/* 2. Top Header Overlay: Căutare sau Banner Navigație Activă */}
+          {/* 2. Top Header Overlay: Căutare + Selector Corpuri sau Banner Navigație Activă */}
           {isNavigating && activeRoute ? (
             <NavigationBanner
               route={activeRoute}
@@ -369,8 +528,21 @@ const MapScreen = ({ navigation, route }) => {
               <RoomSearchBar
                 currentFloor={activeFloor}
                 onSelectRoom={handleSearchSelect}
+                onQuickNavigateRoom={handleQuickNavigateRoom}
+                onSelectBuilding={(b) => handleEnterBuilding(b, null)}
+                favoriteRooms={favoriteRooms}
+                recentRooms={recentRooms}
+                isFavorite={isFavorite}
+                onToggleFavorite={toggleFavorite}
+                onClearRecents={clearRecentRooms}
               />
-              {startPoint && (
+              <BuildingSelectorBar
+                viewMode={viewMode}
+                activeBuildingId={activeBuildingId}
+                onSelectCampus={handleSelectCampusMode}
+                onSelectBuilding={(bId) => handleEnterBuilding(bId, null)}
+              />
+              {viewMode === 'indoor' && isDefaultBuilding && startPoint && (
                 <View style={styles.startPointChip}>
                   <Ionicons name="flag" size={14} color="#10b981" style={{ marginRight: 6 }} />
                   <Text style={styles.startPointChipText} numberOfLines={1} maxFontSizeMultiplier={MAX_UI_FONT_SCALE}>
@@ -393,52 +565,66 @@ const MapScreen = ({ navigation, route }) => {
           )}
 
           {/* 3. Controale Flotante Hartă (Stânga ecranului) - Recentrare pentru toți, Debug doar Admin */}
-          <View style={[styles.floatingControls, isNavigating && styles.controlsNavOffset]}>
-            {isAdmin && (
+          <View
+            style={[
+              styles.floatingControls,
+              isNavigating && styles.controlsNavOffset,
+              viewMode === 'indoor' &&
+                isDefaultBuilding &&
+                startPoint &&
+                !isNavigating &&
+                styles.controlsWithStartChipOffset,
+            ]}
+          >
+            {viewMode === 'indoor' && isAdmin && (
               <>
-                {/* Buton Toggle Debug Graf */}
-                <TouchableOpacity
-                  style={[
-                    styles.floatingControlBtn,
-                    showDebugGraph && styles.floatingControlBtnActive,
-                  ]}
-                  onPress={() => {
-                    setShowDebugGraph((prev) => !prev);
-                    setSelectedDebugNode(null);
-                    setDebugTapCoords(null);
-                  }}
-                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                  accessibilityLabel={showDebugGraph ? t('map.a11y.hideDebugGraph') : t('map.a11y.showDebugGraph')}
-                >
-                  <Ionicons
-                    name={showDebugGraph ? 'git-network' : 'git-network-outline'}
-                    size={20}
-                    color={showDebugGraph ? '#ffffff' : isDark ? '#94a3b8' : '#64748b'}
-                  />
-                </TouchableOpacity>
-
-                {/* Buton Toggle Vizibilitate Noduri (vizibil când Debug Graf e activ) */}
-                {showDebugGraph && (
-                  <TouchableOpacity
-                    style={[
-                      styles.floatingControlBtn,
-                      showDebugNodes ? styles.floatingControlBtnActiveEmerald : styles.floatingControlBtnInactive,
-                    ]}
-                    onPress={() => {
-                      setShowDebugNodes((prev) => !prev);
-                      if (showDebugNodes) {
+                {/* Buton Toggle Debug Graf (doar pentru G·I·K) */}
+                {isDefaultBuilding && (
+                  <>
+                    <TouchableOpacity
+                      style={[
+                        styles.floatingControlBtn,
+                        showDebugGraph && styles.floatingControlBtnActive,
+                      ]}
+                      onPress={() => {
+                        setShowDebugGraph((prev) => !prev);
                         setSelectedDebugNode(null);
-                      }
-                    }}
-                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-                    accessibilityLabel={showDebugNodes ? t('map.a11y.hideDebugNodes') : t('map.a11y.showDebugNodes')}
-                  >
-                    <Ionicons
-                      name={showDebugNodes ? 'eye' : 'eye-off'}
-                      size={20}
-                      color={showDebugNodes ? '#ffffff' : '#f59e0b'}
-                    />
-                  </TouchableOpacity>
+                        setDebugTapCoords(null);
+                      }}
+                      hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                      accessibilityLabel={showDebugGraph ? t('map.a11y.hideDebugGraph') : t('map.a11y.showDebugGraph')}
+                    >
+                      <Ionicons
+                        name={showDebugGraph ? 'git-network' : 'git-network-outline'}
+                        size={20}
+                        color={showDebugGraph ? '#ffffff' : isDark ? '#94a3b8' : '#64748b'}
+                      />
+                    </TouchableOpacity>
+
+                    {/* Buton Toggle Vizibilitate Noduri (vizibil când Debug Graf e activ) */}
+                    {showDebugGraph && (
+                      <TouchableOpacity
+                        style={[
+                          styles.floatingControlBtn,
+                          showDebugNodes ? styles.floatingControlBtnActiveEmerald : styles.floatingControlBtnInactive,
+                        ]}
+                        onPress={() => {
+                          setShowDebugNodes((prev) => !prev);
+                          if (showDebugNodes) {
+                            setSelectedDebugNode(null);
+                          }
+                        }}
+                        hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                        accessibilityLabel={showDebugNodes ? t('map.a11y.hideDebugNodes') : t('map.a11y.showDebugNodes')}
+                      >
+                        <Ionicons
+                          name={showDebugNodes ? 'eye' : 'eye-off'}
+                          size={20}
+                          color={showDebugNodes ? '#ffffff' : '#f59e0b'}
+                        />
+                      </TouchableOpacity>
+                    )}
+                  </>
                 )}
 
                 {/* Buton Pereți */}
@@ -475,7 +661,9 @@ const MapScreen = ({ navigation, route }) => {
             <TouchableOpacity
               style={styles.floatingControlBtn}
               onPress={() => {
-                if (isNavigating && activeRoute?.nodes?.length) {
+                if (viewMode === 'campus') {
+                  campusMapRef.current?.resetView();
+                } else if (isNavigating && activeRoute?.nodes?.length) {
                   const floorNodes = activeRoute.nodes.filter((n) => n.floor === activeFloor);
                   mapRef.current?.focusOnPoints(floorNodes.length > 0 ? floorNodes : activeRoute.nodes);
                 } else {
@@ -495,26 +683,129 @@ const MapScreen = ({ navigation, route }) => {
             </TouchableOpacity>
           </View>
 
-          {/* 4. Selector Flotant de Etaje (dreapta ecranului) */}
-          <FloorSelector
-            activeFloor={activeFloor}
-            onFloorChange={handleFloorChange}
-            style={[styles.floorSelectorPosition, isNavigating && styles.controlsNavOffset]}
-          />
+          {/* 4. Selector Flotant de Etaje (dreapta ecranului, ascuns în modul Campus) */}
+          {viewMode === 'indoor' && (
+            <FloorSelector
+              activeFloor={activeFloor}
+              floors={activeBuilding?.floors}
+              onFloorChange={handleFloorChange}
+              style={[styles.floorSelectorPosition, isNavigating && styles.controlsNavOffset]}
+            />
+          )}
 
-          {/* 4. Bottom Sheet Detalii Sală (când o sală este selectată) */}
-          {selectedRoom && !isNavigating && (
+          {/* 4.0.1. Indicator discret de orientare pentru hărțile interioare aliniate cu planul CAD */}
+          {viewMode === 'indoor' &&
+            !isNavigating &&
+            !selectedRoom &&
+            !selectedStair &&
+            !(isDefaultBuilding && isAdmin && showDebugGraph) &&
+            (activeBuildingId === 'ghijk' || activeBuildingId === 'abc') && (
+              <View
+                style={[
+                  styles.orientationPill,
+                  !isDefaultBuilding && styles.orientationPillAboveBanner,
+                ]}
+                pointerEvents="none"
+              >
+                <Ionicons
+                  name="compass-outline"
+                  size={14}
+                  color={colors.primary}
+                  style={{ marginRight: 5 }}
+                />
+                <Text
+                  style={styles.orientationPillText}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+                >
+                  {t('map.campus.indoorOrientationHint')}
+                </Text>
+              </View>
+            )}
+
+          {/* 4.1. Banner informativ pentru corpurile cu layout schematic */}
+          {viewMode === 'indoor' && !isDefaultBuilding && !selectedRoom && !selectedStair && (
+            <View
+              style={[
+                styles.schematicBanner,
+                activeBuilding?.status === 'renovation'
+                  ? styles.schematicBannerRenovation
+                  : styles.schematicBannerGeneral,
+              ]}
+            >
+              <Ionicons
+                name={
+                  activeBuilding?.status === 'renovation'
+                    ? 'construct-outline'
+                    : 'information-circle-outline'
+                }
+                size={18}
+                color={activeBuilding?.status === 'renovation' ? '#f59e0b' : colors.primary}
+                style={{ marginRight: 8, flexShrink: 0 }}
+              />
+              <Text
+                style={[
+                  styles.schematicBannerText,
+                  {
+                    color:
+                      activeBuilding?.status === 'renovation'
+                        ? isDark
+                          ? '#fde68a'
+                          : '#92400e'
+                        : colors.textPrimary,
+                  },
+                ]}
+                numberOfLines={2}
+                maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+              >
+                {t(
+                  activeBuilding?.status === 'renovation'
+                    ? 'map.campus.schematicBannerRenovation'
+                    : 'map.campus.schematicBannerGeneral',
+                  { building: activeBuilding?.shortLabel || '' }
+                )}
+              </Text>
+              <TouchableOpacity
+                style={styles.schematicBannerBtn}
+                activeOpacity={0.8}
+                onPress={handleSelectCampusMode}
+              >
+                <Text
+                  style={styles.schematicBannerBtnText}
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={MAX_UI_FONT_SCALE}
+                >
+                  {t('map.campus.campusChip')}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {/* 4.2. Bottom Sheet Detalii Corp (în modul Campus) */}
+          {viewMode === 'campus' && selectedCampusSelection?.building && (
+            <CampusBuildingSheet
+              building={selectedCampusSelection.building}
+              selectedSubWing={selectedCampusSelection.subWing}
+              onClose={() => setSelectedCampusSelection(null)}
+              onEnterBuilding={handleEnterBuilding}
+            />
+          )}
+
+          {/* 4.3. Bottom Sheet Detalii Sală (când o sală este selectată) */}
+          {viewMode === 'indoor' && selectedRoom && !isNavigating && (
             <RoomDetailsSheet
               room={selectedRoom}
               onClose={handleCloseDetails}
               onNavigateHere={handleToggleNavigation}
               onSetStartPoint={handleSetStartPoint}
               isNavigating={isNavigating}
+              isFavorite={isFavorite(selectedRoom.id)}
+              onToggleFavorite={toggleFavorite}
             />
           )}
 
           {/* 5. Bottom Sheet Detalii Scară (când o scară este selectată) */}
-          {selectedStair && !isNavigating && (
+          {viewMode === 'indoor' && selectedStair && !isNavigating && (
             <StairDetailsSheet
               stair={selectedStair}
               currentFloor={activeFloor}
@@ -524,8 +815,8 @@ const MapScreen = ({ navigation, route }) => {
             />
           )}
 
-          {/* 6. Banner Coordonate & Noduri Mod Debug (Doar pentru Admini) */}
-          {isAdmin && showDebugGraph && (
+          {/* 6. Banner Coordonate & Noduri Mod Debug (Doar pentru Admini pe G·I·K) */}
+          {viewMode === 'indoor' && isDefaultBuilding && isAdmin && showDebugGraph && (
             <View style={styles.debugCoordsBanner}>
               <View style={styles.debugHeaderRow}>
                 <View style={styles.debugBadge}>
@@ -673,16 +964,46 @@ const createStyles = (colors, isDark, isSmallPhone = false) =>
     floorSelectorPosition: {
       position: 'absolute',
       right: isSmallPhone ? 10 : 16,
-      top: 86,
+      top: 112,
       zIndex: 15,
     },
     controlsNavOffset: {
       top: isSmallPhone ? 168 : 160,
     },
+    controlsWithStartChipOffset: {
+      top: 148,
+    },
+    orientationPill: {
+      position: 'absolute',
+      bottom: 18,
+      left: isSmallPhone ? 12 : 16,
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 12,
+      backgroundColor: isDark ? 'rgba(15, 23, 42, 0.88)' : 'rgba(255, 255, 255, 0.92)',
+      borderWidth: 1,
+      borderColor: isDark ? 'rgba(255, 255, 255, 0.1)' : 'rgba(15, 23, 42, 0.08)',
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 2 },
+      shadowOpacity: 0.1,
+      shadowRadius: 4,
+      elevation: 3,
+      zIndex: 14,
+    },
+    orientationPillText: {
+      fontSize: 11,
+      fontWeight: '700',
+      color: colors.textSecondary,
+    },
+    orientationPillAboveBanner: {
+      bottom: 76,
+    },
     floatingControls: {
       position: 'absolute',
       left: isSmallPhone ? 10 : 16,
-      top: 86,
+      top: 112,
       zIndex: 15,
       backgroundColor: isDark ? 'rgba(30, 41, 59, 0.95)' : 'rgba(255, 255, 255, 0.95)',
       borderRadius: 16,
@@ -740,6 +1061,51 @@ const createStyles = (colors, isDark, isSmallPhone = false) =>
     },
     debugNodesToggleText: {
       fontSize: 10,
+      fontWeight: '700',
+    },
+    schematicBanner: {
+      position: 'absolute',
+      bottom: 18,
+      left: isSmallPhone ? 12 : 16,
+      right: isSmallPhone ? 12 : 16,
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      borderRadius: 14,
+      borderWidth: 1,
+      shadowColor: '#000',
+      shadowOffset: { width: 0, height: 3 },
+      shadowOpacity: 0.14,
+      shadowRadius: 6,
+      elevation: 5,
+      zIndex: 20,
+    },
+    schematicBannerRenovation: {
+      backgroundColor: isDark ? 'rgba(30, 41, 59, 0.96)' : 'rgba(255, 251, 235, 0.97)',
+      borderColor: isDark ? 'rgba(245, 158, 11, 0.45)' : '#fcd34d',
+    },
+    schematicBannerGeneral: {
+      backgroundColor: isDark ? 'rgba(30, 41, 59, 0.96)' : 'rgba(240, 249, 255, 0.97)',
+      borderColor: isDark ? 'rgba(56, 189, 248, 0.35)' : '#bae6fd',
+    },
+    schematicBannerText: {
+      flex: 1,
+      fontSize: isSmallPhone ? 11.5 : 12.5,
+      lineHeight: 16,
+      fontWeight: '600',
+      marginRight: 8,
+    },
+    schematicBannerBtn: {
+      backgroundColor: colors.primary,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 10,
+      flexShrink: 0,
+    },
+    schematicBannerBtnText: {
+      color: '#ffffff',
+      fontSize: 11.5,
       fontWeight: '700',
     },
     debugCoordsBanner: {
