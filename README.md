@@ -5,17 +5,17 @@
 <h1 align="center">O.S.A.C.E. — Volunteer Management Platform</h1>
 
 <p align="center">
-  A full-stack mobile application for managing volunteers, events, and activities within the <strong>O.S.A.C.E.</strong> student organisation.
+  A full-stack ecosystem for managing volunteers, events, cloud archives, campus navigation, and community engagement within the <strong>O.S.A.C.E.</strong> student organisation.
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/React_Native-0.81-61DAFB?logo=react&logoColor=white" />
+  <img src="https://img.shields.io/badge/React_Native-0.81.5-61DAFB?logo=react&logoColor=white" />
   <img src="https://img.shields.io/badge/Expo_SDK-54-000020?logo=expo&logoColor=white" />
-  <img src="https://img.shields.io/badge/Node.js-Express-339933?logo=node.js&logoColor=white" />
+  <img src="https://img.shields.io/badge/Node.js-Express_5-339933?logo=node.js&logoColor=white" />
   <img src="https://img.shields.io/badge/PostgreSQL-15-4169E1?logo=postgresql&logoColor=white" />
-  <img src="https://img.shields.io/badge/Vue.js-3.x-4FC08D?logo=vue.js&logoColor=white" />
-  <img src="https://img.shields.io/badge/Version-2.0.0-blue" />
-  <img src="https://img.shields.io/badge/Platform-Android%20%7C%20iOS-green" />
+  <img src="https://img.shields.io/badge/Vue.js-3.5-4FC08D?logo=vue.js&logoColor=white" />
+  <img src="https://img.shields.io/badge/Version-3.3.0-blue" />
+  <img src="https://img.shields.io/badge/Platform-Android%20%7C%20iOS%20%7C%20Web-green" />
 </p>
 
 ---
@@ -27,149 +27,143 @@
 - [Architecture](#-architecture)
 - [Tech Stack](#-tech-stack)
 - [Project Structure](#-project-structure)
-- [Getting Started](#-getting-started)
-- [API Reference](#-api-reference)
+- [Development](#-development)
+- [Backend Modules & Security](#-backend-modules--security)
 - [Role-Based Access Control](#-role-based-access-control)
 - [Gamification & Badge System](#-gamification--badge-system)
 - [Background Workers](#-background-workers)
 - [Contributing](#-contributing)
+- [License](#-license)
 
 ---
 
 ## 🌐 Overview
 
-O.S.A.C.E. is a comprehensive volunteer management platform designed for student organisations. It enables coordinators and administrators to create, manage, and track volunteer events while providing volunteers with an engaging, gamified mobile experience.
+O.S.A.C.E. is a full-stack volunteer management platform built for the **Organizaţia Studenţilor din Facultatea de Automatică, Calculatoare şi Electronică (Craiova)**. It enables coordinators and administrators to create, manage, and track volunteer events, internal cloud archives, and community programs while giving volunteers a gamified bilingual mobile experience.
 
 **Production URL:** `https://osace.ro`  
 **App URL:** `https://app.osace.ro`  
-**API URL:** `https://api.osace.ro`  
+**Drive URL:** `https://drive.osace.ro`  
 **Android Package:** `ro.osace.app`  
 **iOS Bundle ID:** `ro.osace.app`  
-**App Version:** `2.0.0`
+**App Version:** `3.3.0`
 
-The platform consists of four modules:
+The platform consists of five modules:
 
 | Module | Description |
 |---|---|
-| **`osace-mobile`** | React Native (Expo) mobile app — the main volunteer-facing frontend |
-| **`osace-api`** | Node.js/Express REST API backend with PostgreSQL |
-| **`osace-web`** | Vue 3 web portal — admin & coordinator dashboard (web browser) |
-| **`osace-map`** | Design assets for the interactive faculty floor plan feature |
+| **`osace-mobile`** | React Native `0.81.5` (Expo SDK 54, New Architecture enabled) mobile app for Android & iOS |
+| **`osace-api`** | Node.js / Express 5 REST API with PostgreSQL and automated versioned startup migrations |
+| **`osace-web`** | Vue `3.5` + Vite `8` web portal (`app.osace.ro`) including live QR Projector View |
+| **`osace-drive`** | Vue `3.5` + Vite `8` cloud archive, photo gallery, share links, dropzones & admin ops console (`drive.osace.ro`) |
+| **`osace-map`** | CAD blueprints, Adobe Illustrator sources & vector SVG assets for campus and indoor navigation |
 
 ---
 
 ## ✨ Features
 
 ### 👤 For Volunteers
-- **Event Discovery** — Browse all upcoming activities, meetings, and projects
-- **One-Tap Registration** — Sign up for events quickly
-- **QR Code Attendance** — Scan dynamic QR codes at events to check-in/check-out
-- **Personal Dashboard** — View enrolled events, participation history, and accumulated volunteer hours
-- **Academic Year Filtering** — View history and hours filtered by academic year
-- **News Feed** — Stay updated with organisation announcements, like and comment on posts
-- **Comment Reporting** — Report inappropriate comments for admin review
-- **Leaderboard** — Compete with fellow volunteers through an hours-based ranking system
-- **Achievement Badges** — Unlock 40+ badges through participation, streaks, and milestones
-- **Profile & Avatar** — Personalise your profile with a photo and view your stats
-- **Public Profiles** — View other volunteers' profiles and achievements
-- **Block Users** — Block other users from interacting with your profile
-- **Data Export** — Download a PDF report of your personal volunteer data (GDPR)
-- **Notification Preferences** — Control which push notifications you receive
-- **Push Notifications** — Receive alerts for new events, announcements, and updates
-- **Dark Mode** — Full light/dark theme support with system preference detection
-- **Faculty Map** — Interactive SVG-based building floor plan
+- **Bilingual UI (RO / EN)** — Full Romanian & English support across all mobile screens and bilingual PDF exports
+- **Unified Activities Tab** — Browse upcoming events, meetings, and projects with live registration & attendance status badges (*Registered / Scanned / Confirmed*), **Hours Multiplier (`⚡ 2× / 3×`)** events, and direct *"View on map"* room deep-links
+- **Dynamic QR Code Attendance** — Built-in TOTP QR scanner with `1× / 2× / 3×` & pinch-to-zoom, torch toggle, and continuous autofocus
+- **Digital Volunteer Card** — Apple/Google Wallet-style ID card with a scannable QR code pointing to your public profile
+- **Personal History & Activity Certificates** — Participation history and special contributions filtered by academic year, plus **`Generare Adeverință PDF`** export and GDPR data export
+- **OSACE Points Shop (`Merch`)** — Accumulate points from volunteer hours (carrying over across academic years without deducting official volunteer hours) and redeem physical rewards with fullscreen photo zoom
+- **Profile Customization & Wardrobe (`Cosmetics`)** — Equip avatar frames, static/animated/vector backgrounds, profile effects, animated titles, color themes (Light & Dark mode), and pinned showcase badges
+- **OSACE Drive (Mobile & Web)** — Browse association archives & event photos, EXIF chronological photo sorting (*Oldest → Newest* / *Newest → Oldest*), fast HD photo & video previews with prefetching, folder status tags, public share links, and external upload dropzones
+- **Campus & Indoor Faculty Map (Also Available Without Login)** — Decebal 107 campus masterplan, multi-wing schematic floor layouts (`A–K`), detailed A* indoor routing in wings `G · I · K` with 60fps animated directional paths & auto-fit, plus **Favorite & Recent rooms** with 1-tap navigation
+- **Faculty News (`ACE UCV`)** — Official `ace.ucv.ro/media` announcements with full text, clickable inline links, search, category filters, and opt-in push notifications (disabled by default)
+- **News Feed, Announcement Banners & Live Polls** — Rich announcements, single/multi-choice polls with live results, likes, comments, comment deletion, and comment reporting
+- **Enhanced Leaderboard** — Fast Top 20 view (*Load more*), *Volunteer of the Month* & *Volunteer of the Year*, academic year/month/category filters, and animated profile titles
+- **50+ Achievement Badges & Celebratory Haptic Toasts** — Progress bars, percentages, filters, universal golden unlock toast queue with haptic feedback, plus hidden achievements waiting to be discovered
+- **Seasonal Secret Santa** — Registration, wishlist & dislikes, anonymous draw, and interactive reveal for verified volunteers
+- **Partners & Sponsors** — Dedicated showcase of O.S.A.C.E. partners and sponsors with direct website links
 - **Student ID Verification** — Upload your student ID card photo to verify your student status
-- **Automatic Update Prompts** — In-app modal prompting users to update when a new version is available
+- **Per-Account Interactive Tutorial** — Completed once per account (synced server-side) and replayable anytime from Profile settings
+- **Privacy, Theme & Notifications** — Public profiles, user blocking, granular notification preferences, full Light/Dark mode, and automatic in-app update prompts
 
 ### 🔧 For Coordinators
-- **Event Management** — Create, edit, and delete events with rich detail (location, description, category, duration)
-- **Dynamic QR Codes** — Generate TOTP-based rotating QR codes for secure attendance verification
-- **Participant Management** — View and manage event participants
-- **Team Management** — Assign team members to events with specific permissions
-- **Hour Approval** — Review and approve volunteer hour requests (including auto-checkout cases)
-- **Manual Hour Assignment** — Manually assign hours to volunteers when needed
+- **Event Management & Map Integration** — Create, edit, and delete events with rich detail, **Hours Multiplier** configuration, and optional **Faculty Room Picker** linking activities straight to the indoor map
+- **Dynamic QR Codes & Live Projector View** — Generate rotating TOTP QR codes on mobile or display them fullscreen via `app.osace.ro` Projector View
+- **Participant & Team Management** — View participants and assign event team members with granular permissions
+- **Hour Approval & Manual Assignment** — Review and approve volunteer hour requests (including auto-checkout cases) or assign hours manually
 - **Special Contributions** — Submit and track special one-off volunteer contributions outside regular events
-- **Report Review** — View and moderate reported comments from volunteers
-- **Web Dashboard** — Access the coordinator panel via browser at `https://app.osace.ro`
+- **Tabbed Management Hubs** — Streamlined hubs for Contributions, Moderation, and Communications
+- **Polls & Feed Publishing** — Publish news posts and manage live single/multi-choice polls
+- **Report Moderation** — Review and moderate reported comments from volunteers
+- **OSACE Drive Management** — Manage folders, status tags, public share links, and external upload dropzones
 
 ### 🛡️ For Administrators
 - **Full Coordinator Access** — Everything coordinators can do, plus:
-- **User Management** — View all users, change roles, manage permissions
-- **Permission System** — Granular permission control per coordinator
-- **Badge Management** — Create, edit, and delete achievement badges with custom icons
-- **Send Notifications** — Push notifications to all users or specific groups
-- **Create Posts** — Publish rich-content news posts with images
-- **Organisation Statistics** — Dashboard with charts and activity metrics
-- **Special Contribution Approvals** — Approve or reject special contribution requests from coordinators
-- **Student ID Verification** — Review and approve/reject student ID verification photo submissions
-- **Audit Log** — Full audit trail of administrative actions (who did what and when)
-- **Onboarding Flow** — First-launch onboarding screens for new users
+- **User & Permission Management** — View all users, change roles, and configure granular per-coordinator permissions
+- **Points Shop & Merch Management** — Manage catalog items, inventory ordering, redemption orders, batches, exports, and manual point adjustments
+- **Profile Cosmetics & Backgrounds** — Upload custom profile backgrounds and grant/manage frames, titles, themes, and effects
+- **Announcement Banners** — Configure in-app announcement banners shown on Login and News Feed
+- **Partners & Sponsors CRUD** — Add, edit, and remove partner logos and website links directly from the app
+- **Badge & Secret Santa Administration** — Create/edit/delete badges and manage seasonal Secret Santa editions, settings, and draws
+- **Certificate & Global Configuration** — Configure the President name used in official bilingual PDF certificates and app version settings
+- **Student ID Verification & Audit Log** — Review student ID submissions and inspect the full administrative audit trail
+- **OSACE Drive Admin Console (`drive.osace.ro`)** — Access permission matrix, storage analytics, system health, Drive reconciliation, activity stream, and error logs
 
 ---
 
 ## 🏗 Architecture
 
 ```
-┌─────────────────────────────────────────────────────────────────────┐
-│                         MOBILE APP                                  │
-│                 React Native / Expo SDK 54                          │
-│                                                                     │
-│  ┌──────────┐  ┌──────────┐  ┌──────────────────┐                  │
-│  │ ThemeCtx  │  │ AuthCtx  │  │ PermissionCtx    │                  │
-│  └────┬─────┘  └────┬─────┘  └────────┬─────────┘                  │
-│       └──────────────┼────────────────┘                             │
-│                      ▼                                              │
-│  ┌──────────────────────────────────────────────────┐               │
-│  │              Navigation Layer                    │               │
-│  │  RootStack → Drawer → MaterialTopTabs → Stacks  │               │
-│  └──────────────┬───────────────────────────────────┘               │
-│                 ▼                                                    │
-│  ┌──────────────────────────────────────────────────────────────┐   │
-│  │                      Feature Modules                         │   │
-│  │  Auth │ Home │ Events │ Feed │ Profile │ Leaderboard         │   │
-│  │  History │ BadgeCatalog │ Map │ Notifications │ Admin        │   │
-│  │  StudentVerification                                         │   │
-│  └──────────────────────────┬─────────────────────────────────┘   │
-│                             ▼                                       │
-│                    ┌────────────────┐                               │
-│                    │  Axios Client  │                               │
-│                    │  (api.js)      │                               │
-│                    └────────┬───────┘                               │
-└─────────────────────────────┼───────────────────────────────────────┘
-                              │ HTTPS
-                              ▼
-┌─────────────────────────────────────────────────────────────────────┐
-│                           WEB PORTAL                                │
-│                   Vue 3 + Vite (osace-web)                          │
-│  Login │ Admin Dashboard │ Leaderboard │ News Feed │ Profile        │
-└────────────────────────────────────┬────────────────────────────────┘
-                                     │ HTTPS
-                                     ▼
-┌─────────────────────────────────────────────────────────────────────┐
-│                          API SERVER                                 │
-│                      Node.js / Express 5                            │
-│                                                                     │
-│  ┌─────────────┐  ┌──────────┐  ┌────────────┐  ┌───────────────┐  │
-│  │ JWT Auth    │  │  CORS    │  │  Multer    │  │ Rate Limiter  │  │
-│  │ Middleware  │  │          │  │ (Uploads)  │  │ (global)      │  │
-│  └──────┬──────┘  └──────────┘  └────────────┘  └───────────────┘  │
-│         ▼                                                           │
-│  ┌─────────────────────────────────────────────────────────────┐    │
-│  │                       Route Modules                         │    │
-│  │  /auth │ /profile │ /events │ /admin │ /notifications       │    │
-│  │  /posts │ /badges │ /leaderboard │ /verification │ /config  │    │
-│  └─────────────────────────┬───────────────────────────────────┘    │
-│                            │                                        │
-│  ┌─────────────────┐  ┌────┴───────┐  ┌──────────────────┐         │
-│  │ checkoutWorker  │  │ PostgreSQL │  │   Brevo SMTP     │         │
-│  │ (every 30 min,  │  │  Database  │  │   (Emails)       │         │
-│  │  auto-start)    │  └────────────┘  └──────────────────┘         │
-│  └─────────────────┘                                               │
-│  ┌─────────────────┐  ┌─────────────────────────────┐              │
-│  │ badgeWorker     │  │  Expo Push Notification      │              │
-│  │ (cron job)      │  │  Service                     │              │
-│  └─────────────────┘  └─────────────────────────────┘              │
-└─────────────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────┐
+│                          MOBILE APP                                  │
+│         React Native 0.81.5 / Expo SDK 54 (New Architecture)         │
+│                                                                      │
+│  ┌──────────┐  ┌──────────┐  ┌───────────────┐  ┌─────────────────┐ │
+│  │ ThemeCtx │  │ AuthCtx  │  │ PermissionCtx │  │ Language/TutCtx │ │
+│  └────┬─────┘  └────┬─────┘  └──────┬────────┘  └────────┬────────┘ │
+│       └─────────────┴───────────────┴────────────────────┘          │
+│                               ▼                                      │
+│  ┌────────────────────────────────────────────────────────────────┐  │
+│  │   RootStack → MainDrawer → CoreAppNavigator / MaterialTopTabs  │  │
+│  └────────────────────────────┬───────────────────────────────────┘  │
+│                               ▼                                      │
+│  ┌────────────────────────────────────────────────────────────────┐  │
+│  │  Auth │ Home │ Event │ Feed │ History │ Profile │ Leaderboard  │  │
+│  │  BadgeCatalog │ Map │ Drive │ Merch │ Cosmetics │ Polls        │  │
+│  │  FacultyNews │ Partners │ SecretSanta │ Notifications │ Admin  │  │
+│  │  StudentVerification │ Tutorial │ Config                       │  │
+│  └────────────────────────────┬───────────────────────────────────┘  │
+└───────────────────────────────┼──────────────────────────────────────┘
+                                │ HTTPS (Axios + JWT + Badge Toast Bus)
+                                ▼
+┌──────────────────────────────────┐   ┌───────────────────────────────┐
+│      WEB PORTAL (osace-web)      │   │     DRIVE WEB (osace-drive)   │
+│     Vue 3.5 + Vite 8 (app.*)     │   │    Vue 3.5 + Vite 8 (drive.*) │
+│  Dashboard │ Admin │ Leaderboard │   │  Explorer │ Shares │ Dropzone │
+│  Feed │ Profile │ Projector QR   │   │  Permissions │ Health │ Logs  │
+└───────────────┬──────────────────┘   └───────────────┬───────────────┘
+                └──────────────────┬───────────────────┘
+                                   │ HTTPS
+                                   ▼
+┌──────────────────────────────────────────────────────────────────────┐
+│                           API SERVER                                 │
+│                       Node.js / Express 5                            │
+│                                                                      │
+│  ┌──────────┐  ┌────────┐  ┌────────┐  ┌──────────┐  ┌────────────┐ │
+│  │  Helmet  │  │  CORS  │  │ Multer │  │   Rate   │  │  Activity  │ │
+│  │ + JWT    │  │        │  │ Upload │  │ Limiter  │  │   Logger   │ │
+│  └────┬─────┘  └────────┘  └────────┘  └──────────┘  └────────────┘ │
+│       ▼                                                              │
+│  ┌────────────────────────────────────────────────────────────────┐  │
+│  │  Auth & Sessions │ Events & TOTP │ Feed & Polls │ Badges & Shop│  │
+│  │  Cosmetics │ Cloud Archive │ Faculty News │ Partners │ Adm Ops │  │
+│  └────────────────────────────┬───────────────────────────────────┘  │
+│                               │                                      │
+│  ┌────────────────────────────┴───────────────────────────────────┐  │
+│  │   PostgreSQL + Automated Versioned startupMigrations.js        │  │
+│  │   Brevo SMTP (Nodemailer)  │  Expo Push  │  Google Drive API   │  │
+│  └────────────────────────────────────────────────────────────────┘  │
+│  ┌────────────────────────────────────────────────────────────────┐  │
+│  │  Auto-Started Workers: checkoutWorker │ badgeWorker            │  │
+│  │                        facultyNewsWorker │ instagramTokenSvc   │  │
+│  └────────────────────────────────────────────────────────────────┘  │
+└──────────────────────────────────────────────────────────────────────┘
 ```
 
 ### Navigation Hierarchy
@@ -179,125 +173,116 @@ App.js (Root Stack)
 ├── [Unauthenticated]
 │   ├── LoginScreen
 │   ├── RegisterScreen
+│   ├── ConfirmEmailScreen
 │   ├── ForgotPasswordScreen
-│   └── ResetPasswordScreen
+│   ├── ResetPasswordScreen
+│   └── GuestMap (MapScreen — full Campus & Indoor Map without login)
 │
 └── [Authenticated]
-    ├── OnboardingScreen (first launch only)
     ├── ScanScreen (QR code scanner overlay)
-    └── MainDrawer
-        ├── CoreAppNavigator (hidden from drawer)
+    └── MainDrawer (+ TutorialOverlay)
+        ├── HomeTabs → CoreAppNavigator (hidden from drawer)
         │   ├── AppTabs (MaterialTopTabNavigator — floating pill tab bar)
-        │   │   ├── Noutăți (News Feed)
-        │   │   ├── Activități (All Events)
-        │   │   ├── Activitățile Mele (My Events)
-        │   │   ├── Istoric (History)
-        │   │   └── Admin / Coordonare (role-conditional tab)
+        │   │   ├── Noutăți (News Feed, Banners & Live Polls)
+        │   │   ├── Activități (Unified Events with live status badges)
+        │   │   ├── Istoric (History & Special Contributions)
+        │   │   └── Coordonare / Admin (role-conditional tab)
         │   │       └── ManagementNavigator (NativeStack)
-        │   │           ├── AdminMenuScreen          [shared: admin + coordinator]
-        │   │           ├── --- Events sub-domain ---
-        │   │           ├── ManageEventsScreen
-        │   │           ├── EventFormScreen
-        │   │           ├── EventParticipantsScreen
-        │   │           ├── --- Users sub-domain ---
-        │   │           ├── HourRequestsScreen
-        │   │           ├── AssignHoursScreen
-        │   │           ├── --- Contributions sub-domain ---
-        │   │           ├── AssignContributionScreen
-        │   │           ├── ContributionRequestsScreen
-        │   │           ├── ManageContributionsScreen
-        │   │           ├── EditContributionScreen
-        │   │           ├── --- Admin-only screens ---
-        │   │           ├── UserListScreen
-        │   │           ├── UserDetailsScreen
-        │   │           ├── SendNotificationScreen
-        │   │           ├── PostFormScreen
-        │   │           ├── AuditLogScreen
-        │   │           ├── ManageBadgesScreen
-        │   │           ├── BadgeFormScreen
-        │   │           ├── StatisticsScreen
-        │   │           ├── --- Student Verification ---
-        │   │           ├── StudentVerificationRequestsScreen
-        │   │           └── StudentVerificationScreen (fullscreen)
-        │   │           ├── --- Reports ---
-        │   │           └── ReportedCommentsScreen
+        │   │           ├── AdminMenuScreen               [shared: admin + coordinator]
+        │   │           ├── AdminManageEvents / EventForm / EventParticipants
+        │   │           ├── Statistics / HourRequests / AssignHours
+        │   │           ├── ContributionsHub / ModerationHub / CommunicationsHub
+        │   │           ├── AssignContribution / ContributionRequests / ManageContributions / EditContribution
+        │   │           ├── ReportedComments / StudentVerificationRequests / StudentVerification
+        │   │           ├── ManagePolls / PollForm
+        │   │           └── [Admin-only]
+        │   │               ├── AdminUserList / UserDetails
+        │   │               ├── ManageBanners / ManageBackgrounds
+        │   │               ├── ManageBadges / BadgeForm
+        │   │               ├── SendNotification / AuditLog
+        │   │               ├── ManageSecretSanta
+        │   │               └── ManageMerchHub
         │   │
-        │   ├── EventDetailScreen (overlay)
-        │   ├── CommentsScreen (overlay)
-        │   ├── PublicProfileScreen (overlay)
-        │   ├── NotificationHistoryScreen (overlay)
-        │   └── StudentVerificationScreen (overlay — volunteer flow)
+        │   └── Overlay screens: EventDetail, Comments, PublicProfile,
+        │                        NotificationHistory, StudentVerification
         │
-        ├── ProfileStackNavigator (NativeStack)
-        │   ├── ProfileScreen
-        │   ├── EditProfileScreen
-        │   ├── DataExportScreen
-        │   ├── NotificationPreferencesScreen
-        │   └── BlockedUsersScreen
-        ├── Leaderboard
-        ├── Badge Catalog
-        ├── Faculty Map
-        ├── Statistics (hidden from drawer)
-        └── Management (hidden from drawer)
+        ├── Profile (ProfileStackNavigator)
+        │   ├── ProfileMain (Wallet card, Cosmetics & Wardrobe)
+        │   ├── EditProfile
+        │   ├── DataExport (GDPR & Certificate PDF)
+        │   ├── NotificationPreferences
+        │   └── BlockedUsers
+        ├── Leaderboard (Top 20 + Load more, animated titles)
+        ├── BadgeCatalog
+        ├── Map (Campus General + multi-corp G·I·K / A–F schematics)
+        ├── SecretSanta (seasonal)
+        ├── PointsShop (admin-enabled)
+        ├── Drive (OSACE Drive mobile explorer)
+        ├── FacultyNews (ACE UCV announcements)
+        ├── Partners (Partners & Sponsors)
+        └── Statistics / Management (hidden drawer entries)
 ```
 
 ---
 
 ## 🧰 Tech Stack
 
-### Frontend (`osace-mobile`)
+### Mobile (`osace-mobile`)
 
 | Technology | Version | Purpose |
 |---|---|---|
-| React Native | 0.81.5 | Cross-platform mobile framework |
+| React Native | 0.81.5 | Cross-platform mobile framework (New Architecture enabled) |
 | React | 19.1.0 | UI library |
-| Expo | SDK 54.0.23 | Development platform & build service |
+| Expo | SDK 54.0.23 | Development platform & EAS Build / Submit |
 | React Navigation | 7.x | Drawer, MaterialTopTabs, NativeStack navigation |
-| Axios | 1.13 | HTTP client with JWT interceptors |
-| AsyncStorage | 2.2 | Local key-value storage |
+| Axios | 1.13 | HTTP client with JWT & badge-toast interceptors |
+| AsyncStorage | 2.2 | Local storage (preferences, saved/recent map rooms) |
 | Expo SecureStore | 15.x | Secure token storage |
 | Expo Notifications | 0.32 | Push notification handling |
-| Expo Camera | 17.x | QR code scanning |
-| Expo Image Picker | 17.x | Avatar & student ID photo uploads |
-| Expo Print + Sharing | 15.x / 14.x | PDF data export (GDPR) |
+| Expo Camera | 17.x | Dynamic QR code scanning |
+| Expo Image Picker | 17.x | Avatar, partner logo & student ID uploads |
+| Expo Document Picker | 14.x | Drive document uploads |
+| Expo File System | 19.x | Local caching & downloads |
+| Expo Print + Sharing | 15.x / 14.x | Bilingual PDF certificate & GDPR export |
 | Expo AV | 16.x | Audio/video playback |
 | Expo Blur | 15.x | Blur effects (glassmorphism UI) |
-| Expo Haptics | 55.x | Haptic feedback |
+| Expo Haptics | 15.x | Haptic feedback (badge toasts, selectors) |
 | Expo Web Browser | 15.x | In-app browser |
-| React Native Reanimated | 4.1 | Animations |
+| React Native Reanimated | 4.1 | Smooth 60fps UI & route animations |
+| React Native Worklets | 0.5.1 | Worklet runtime for Reanimated 4 |
 | React Native Gesture Handler | 2.28 | Gestures & drawer swipe |
+| `@openspacelabs/react-native-zoomable-view` | 2.4 | Pan/zoom canvas for campus & indoor maps |
+| React Native SVG | 15.12 | Vector rendering (maps, frames, badges) |
+| React Native QRCode SVG | 6.3 | QR code generation (Digital Volunteer Card) |
+| React Native Chart Kit | 6.12 | Statistics charts |
 | React Native Calendars | 1.x | Calendar views |
-| React Native Chart Kit | 6.x | Statistics charts |
-| React Native QRCode SVG | 6.x | QR code generation |
-| React Native SVG | 15.x | SVG rendering (faculty map) |
-| React Native WebView | 13.x | Embedded web content |
 | React Native Draggable FlatList | 4.x | Drag-to-reorder lists |
-| React Native Render HTML | 6.x | Rich HTML content rendering |
-| React Native Modal DateTime Picker | 18.x | Date/time picker modals |
+| React Native Render HTML | 6.x | Rich HTML rendering |
+| React Native WebView | 13.x | Embedded web previews |
+| React Native Modal DateTime Picker | 18.x | Date/time pickers |
 | React Native Device Info | 14.x | Device metadata |
-| Gorhom Bottom Sheet | 5.2 | Modal bottom sheets |
-| React Native Toast Message | 2.x | In-app toast notifications |
-| NetInfo | 12.x | Network connectivity detection |
+| Gorhom Bottom Sheet | 5.2 | Map & details bottom sheets |
+| React Native Toast Message | 2.3 | In-app & custom golden badge unlock toasts |
+| NetInfo | 11.4 | Network connectivity detection |
 | date-fns | 4.1 | Date formatting & manipulation |
 | jwt-decode | 4.0 | Client-side JWT decoding |
-| react-native-onboarding-swiper | 1.x | First-launch onboarding carousel |
 
 ### Backend (`osace-api`)
 
-| Technology | Purpose |
-|---|---|
-| Node.js + Express 5 | REST API server |
-| PostgreSQL (pg) | Relational database |
-| JSON Web Tokens (jsonwebtoken) | Authentication & authorization |
-| Argon2 | Password hashing (primary) |
-| bcrypt | Password hashing (secondary/legacy) |
-| Nodemailer + Brevo SMTP | Transactional emails (welcome, password reset) |
-| Multer | File upload handling (avatars, post images, student ID photos) |
-| OTPLib | TOTP-based dynamic QR codes |
-| express-rate-limit | Global API rate limiting |
-| Axios | Server-side HTTP calls (push notifications) |
-| CORS | Cross-origin request handling |
-| dotenv | Environment configuration |
+| Technology | Version | Purpose |
+|---|---|---|
+| Node.js + Express | 5.1 | REST API server |
+| PostgreSQL (`pg`) | 8.16 | Relational database with versioned startup migrations |
+| `jsonwebtoken` | 9.x | JWT authentication & versioned token revocation |
+| `argon2` | 0.44 | Password hashing |
+| `helmet` | 8.2 | HTTP security headers |
+| `express-rate-limit` | 8.4 | Global API rate limiting |
+| `googleapis` | 178.x | Google Drive API integration for OSACE Drive |
+| `multer` | 2.x | Multipart uploads (avatars, posts, merch, partners, backgrounds, student IDs) |
+| `nodemailer` | 9.x | Transactional emails via Brevo SMTP |
+| `otplib` | 12.x | TOTP-based rotating QR attendance codes |
+| `axios` | 1.13 | Server-side HTTP requests (Expo Push, ACE UCV sync) |
+| `cors` / `dotenv` | 2.8 / 17.2 | CORS origin policy & environment configuration |
 
 ### Web Portal (`osace-web`)
 
@@ -306,9 +291,19 @@ App.js (Root Stack)
 | Vue.js | 3.5 | Frontend framework |
 | Vite | 8.x | Build tool & dev server |
 | Vue Router | 5.x | Client-side routing |
-| Axios | 1.15 | HTTP client for API calls |
+| Axios | 1.15 | HTTP client |
 | Lucide Vue Next | 1.x | Icon library |
-| QRCode | 1.5 | QR code generation (web) |
+| QRCode | 1.5 | Live QR code generation (Projector View) |
+
+### Cloud Archive Web (`osace-drive`)
+
+| Technology | Version | Purpose |
+|---|---|---|
+| Vue.js | 3.5 | Frontend framework |
+| Vite | 8.x | Build tool & dev server (`port 5174`) |
+| Vue Router | 4.5 | Client-side routing (Explorer, Shares, Dropzones, Admin Ops) |
+| Axios | 1.15 | HTTP client |
+| Lucide Vue Next | 1.x | Icon library |
 
 ---
 
@@ -316,105 +311,70 @@ App.js (Root Stack)
 
 ```
 osace-project/
-├── osace-mobile/                    # React Native mobile app
-│   ├── App.js                       # Entry point & provider hierarchy
-│   ├── index.js                     # Expo/RN registration
-│   ├── app.json                     # Expo configuration
-│   ├── package.json                 # Dependencies
+├── osace-mobile/                      # React Native / Expo mobile app
+│   ├── App.js                         # Root stack, providers & badge toast queue
+│   ├── index.js                       # Expo/RN entry point
+│   ├── app.json                       # Expo config (v3.3.0, New Arch enabled)
+│   ├── eas.json                       # EAS Build & auto-submit profiles
 │   └── src/
-│       ├── assets/                  # Images & icons
-│       │   └── osace.png            # App icon/logo
-│       ├── components/              # Shared/reusable components
-│       │   ├── DropdownPicker.js    # Dropdown component
-│       │   ├── EmptyState.js        # Empty state view
-│       │   ├── FilterModal.js       # Event filter modal
-│       │   ├── FullScreenLoading.js # Loading overlay
-│       │   ├── NetworkBanner.js     # No internet connection banner
-│       │   ├── SkeletonItem.js      # Skeleton loading placeholder
-│       │   ├── ThemeToggleSwitch.js # Dark mode toggle
-│       │   ├── forms/               # Form components
-│       │   └── layout/              # Layout components (ScreenContainer, CustomHeader, GlassAlert, UpdateModal)
-│       ├── constants/
-│       │   ├── theme.js             # Light & dark color palettes
-│       │   ├── useThemeColor.js     # Theme context & provider
-│       │   ├── permissions.js       # Permission key constants
-│       │   └── Version.js           # App version constant
-│       ├── features/                # Feature-based modules
-│       │   ├── Auth/                # Authentication
-│       │   │   ├── AuthContext.js   # Auth state & JWT management
-│       │   │   ├── PermissionContext.js # Permission checking
-│       │   │   └── screens/         # Login, Register, Onboarding, etc.
-│       │   ├── Home/                # Main events listing
-│       │   ├── Event/               # Event detail, my events, QR scan
-│       │   ├── Feed/                # News feed with likes & comments
-│       │   ├── History/             # Participation history
-│       │   ├── Profile/             # User profile (Stats, Data Export, Preferences)
-│       │   ├── Leaderboard/         # Volunteer rankings
-│       │   ├── BadgeCatalog/        # Achievement browser
-│       │   ├── Map/                 # Interactive faculty map
-│       │   ├── Notifications/       # Notification history
-│       │   ├── StudentVerification/ # Student ID upload flow
-│       │   └── Admin/               # Admin & coordinator panel
-│       │       ├── events/          # Manage events, participants
-│       │       ├── users/           # User list, hour requests
-│       │       ├── badges/          # Badge management
-│       │       ├── posts/           # News feed management
-│       │       ├── components/      # Admin specific components
-│       │       └── screens/         # Dashboard, Statistics, Contributions, Reports
-│       ├── navigation/
-│       │   ├── AppTabs.js           # MaterialTopTabs navigator
-│       │   ├── CoreAppNavigator.js  # Core stack with overlay screens
-│       │   ├── MainDrawer.js        # Side drawer navigator
-│       │   ├── ManagementNavigator.js # Admin/coordinator sub-domains
-│       │   └── components/          # CustomDrawerContent
-│       └── services/
-│           └── api.js               # Axios instance & interceptors
+│       ├── assets/                    # App icons & static assets
+│       ├── components/                # Shared UI (Header, Alerts, Banners, Modals)
+│       ├── constants/                 # Theme palettes, permissions, Version.js
+│       ├── i18n/                      # LanguageContext + ro/ & en/ locale modules
+│       ├── navigation/                # AppTabs, CoreAppNavigator, MainDrawer, ManagementNavigator
+│       ├── services/                  # Axios client (api.js) & interceptors
+│       ├── utils/                     # Responsive layout & helpers
+│       └── features/                  # 21 feature modules
+│           ├── Admin/                 # Dashboard, Hubs, Events, Users, Badges, Merch, Polls, etc.
+│           ├── Auth/                  # AuthContext, PermissionContext, Login/Register/Reset
+│           ├── BadgeCatalog/          # Achievement catalog & badgeToastBus
+│           ├── Config/                # Version check & remote config
+│           ├── Cosmetics/             # Frames, backgrounds, effects, animated titles & themes
+│           ├── Drive/                 # Mobile OSACE Drive explorer & EXIF sorting
+│           ├── Event/                 # Event detail & dynamic QR scanner
+│           ├── FacultyNews/           # ACE UCV announcements & opt-in alerts
+│           ├── Feed/                  # News feed, banners, likes & comments
+│           ├── History/               # Participation & contribution history
+│           ├── Home/                  # Unified activities listing
+│           ├── Leaderboard/           # Top 20 rankings & animated titles
+│           ├── Map/                   # Campus overview, multi-corp schematics, A* routing & saved rooms
+│           ├── Merch/                 # OSACE Points Shop
+│           ├── Notifications/         # Notification history
+│           ├── Partners/              # Partners & Sponsors showcase + admin CRUD
+│           ├── Polls/                 # Live voting UI
+│           ├── Profile/               # Profile, Wallet ID Card, PDF export, preferences
+│           ├── SecretSanta/           # Seasonal Secret Santa flow
+│           ├── StudentVerification/   # Student ID upload & verification
+│           └── Tutorial/              # Per-account interactive app tour
 │
-├── osace-api/
-│   └── osace-api/                   # API server root
-│       ├── index.js                 # Express entry point & middleware
-│       ├── .env                     # Environment variables
-│       └── src/
-│           ├── config/
-│           │   ├── db.js            # PostgreSQL connection pool
-│           │   ├── mailer.js        # Nodemailer transport config
-│           │   └── multer.js        # File upload configuration
-│           ├── features/            # Feature-based route modules
-│           │   ├── Auth/            # Register, login, password reset
-│           │   ├── Profile/         # Profile CRUD, avatar, push tokens
-│           │   ├── Event/           # Event CRUD, attendance, QR, teams
-│           │   ├── Admin/           # User mgmt, hours, stats, notifications
-│           │   ├── Posts/           # Feed posts, likes, comments
-│           │   ├── Badge/           # Badge API endpoints & services
-│           │   ├── Leaderboard/     # Rankings endpoint
-│           │   ├── Notifications/   # Notification endpoints
-│           │   ├── StudentVerification/ # Verify student identity
-│           │   └── Config/          # App config & version check
-│           ├── middleware/          # Express middlewares
-│           │   └── rateLimiter.js   # Global API rate limiting
-│           ├── utils/               # Reusable utilities
-│           │   ├── academicYear.js  # Academic year calculations
-│           │   └── auditLog.js      # Audit log recorder
-│           └── scripts/
-│               ├── checkoutWorker.js # Auto-checkout background job
-│               └── badgeWorker.js   # Scheduled badge awarding
-│
-├── osace-web/                         # Vue 3 Web Portal
-│   ├── index.html                   # Entry HTML
-│   ├── vite.config.js               # Vite config
+├── osace-api/osace-api/               # Express 5 REST API
+│   ├── index.js                       # Server entry, middleware, mounts & worker startup
 │   └── src/
-│       ├── App.vue                  # Root Vue component
-│       ├── main.js                  # App initialization
-│       ├── components/              # Vue components
-│       ├── views/                   # Pages (AdminView, LoginView, etc.)
-│       ├── router/                  # Vue Router configuration
-│       └── services/                # Axios API services
+│       ├── config/                    # db.js, mailer.js, multer.js
+│       ├── db/                        # startupMigrations.js (versioned schema migrations)
+│       ├── middleware/                # rateLimiter.js
+│       ├── services/                  # instagramTokenService.js & shared services
+│       ├── utils/                     # academicYear, auditLog, authCache, errorLogger, activityLogger
+│       ├── scripts/                   # checkoutWorker.js, badgeWorker.js, facultyNewsWorker.js, seed_badges.sql
+│       └── features/                  # 17 route/service modules
+│           ├── Admin/ (incl. adminOps)├── Archive/       ├── Auth/
+│           ├── Badge/                 ├── Config/        ├── Cosmetics/
+│           ├── Event/                 ├── FacultyNews/   ├── Leaderboard/
+│           ├── Merch/                 ├── Notifications/ ├── Partners/
+│           ├── Polls/                 ├── Posts/         ├── Profile/
+│           ├── SecretSanta/           └── StudentVerification/
 │
-└── osace-map/                       # Faculty map design assets
-    └── osace-map/
-        ├── plans/                   # Floor plan files
-        ├── *.ai                     # Adobe Illustrator source files
-        └── harta_test.svg           # SVG test export
+├── osace-web/                         # Vue 3 portal (app.osace.ro)
+│   └── src/views/                     # AdminView, DashboardLayout, LeaderboardView, LoginView,
+│                                      # NewsFeedView, ProfileView, ProjectorView, PublicProfileView
+│
+├── osace-drive/                       # Vue 3 cloud archive & ops console (drive.osace.ro)
+│   └── src/
+│       ├── components/                # Explorer modals (Preview, Share, Dropzone, Transfer, Status, Permissions)
+│       └── views/                     # Explorer, Trash, PublicShare, PublicDropzone,
+│                                      # AdminPermissions, AdminStorage, AdminHealth, AdminActivity, AdminErrors, Logs
+│
+└── osace-map/                         # CAD plans (A_B_C, D, E, F, GHIJK, Campus), .ai & SVG sources
 ```
 
 ---
@@ -430,114 +390,35 @@ If you are a new developer joining the team:
 
 ---
 
-## 📡 API Reference
+## 🛡 Backend Modules & Security
 
-Base URL: `https://api.osace.ro`
+> **Note:** Detailed API endpoint specifications, internal base URLs, and database schemas are kept strictly inside private **O.S.A.C.E. IT Department** documentation and are intentionally omitted from this public README.
 
-### Authentication
+### API Domain Modules
 
-| Method | Endpoint | Auth | Description |
-|---|---|---|---|
-| POST | `/api/auth/register` | — | Register a new volunteer |
-| POST | `/api/auth/login` | — | Login & receive JWT |
-| POST | `/api/auth/request-reset` | — | Request password reset (sends 6-digit code via email) |
-| POST | `/api/auth/perform-reset` | — | Reset password with verification code |
+| Domain | Responsibilities | Access Scope |
+|---|---|---|
+| **Authentication & Sessions** | Registration, sign-in, email verification, password reset & versioned session validation | Public / Authenticated |
+| **Profile & Certificates** | Profile details, avatars, push tokens, notification preferences, tutorial completion & GDPR/PDF export data | Authenticated |
+| **Events & Dynamic TOTP QR** | Event lifecycle, registration, rotating QR check-in/check-out, teams & hours multipliers | Authenticated / Coordinator / Admin |
+| **Feed, Polls & Faculty News** | News posts, likes, comments, comment reporting, live single/multi-choice polls & synced ACE UCV announcements | Authenticated / Verified / Manager |
+| **Gamification, Shop & Cosmetics** | Badge catalog & progress, celebratory unlock queue, Points Shop orders/batches, cosmetics wardrobe & Secret Santa | Authenticated / Verified / Admin |
+| **Cloud Archive (`OSACE Drive`)** | Folder hierarchy, permissions, status tags, direct uploads, EXIF photo sorting, public share links & dropzones | Authenticated / Manager / Admin |
+| **Administration & Telemetry** | Role & permission management, hour approvals, special contributions, student ID verification, partners, audit trails & ops health | Coordinator / Admin |
 
-### Profile
+### Security & Persistence Highlights
 
-| Method | Endpoint | Auth | Description |
-|---|---|---|---|
-| GET | `/api/profile/me` | 🔒 Token | Get current user profile |
-| PUT | `/api/profile/me` | 🔒 Token | Update profile details |
-| POST | `/api/profile/avatar` | 🔒 Token | Upload profile avatar |
-| POST | `/api/profile/push-token` | 🔒 Token | Register Expo push token |
-| GET | `/api/profile/export` | 🔒 Token | Generate and download GDPR data export (PDF) |
-
-### Events
-
-| Method | Endpoint | Auth | Description |
-|---|---|---|---|
-| GET | `/api/events` | 🔒 Token | List all events |
-| GET | `/api/events/:id` | 🔒 Token | Get event details |
-| POST | `/api/events` | 🔒 Manager | Create a new event |
-| PUT | `/api/events/:id` | 🔒 Manager | Update an event |
-| DELETE | `/api/events/:id` | 🔒 Manager | Delete an event |
-| POST | `/api/events/:id/register` | 🔒 Token | Register for an event |
-| POST | `/api/events/:id/check-in` | 🔒 Token | Check in via QR scan |
-| POST | `/api/events/:id/check-out` | 🔒 Token | Check out via QR scan |
-| GET | `/api/events/my-access` | 🔒 Token | Get user's permissions & team events |
-
-### Admin
-
-| Method | Endpoint | Auth | Description |
-|---|---|---|---|
-| GET | `/api/admin/users` | 🔒 Admin | List all users |
-| PUT | `/api/admin/users/:id/role` | 🔒 Admin | Change user role |
-| GET | `/api/admin/hour-requests` | 🔒 Manager | Get pending hour requests |
-| PUT | `/api/admin/hour-requests/:id` | 🔒 Manager | Approve/reject hour request |
-| POST | `/api/admin/notifications` | 🔒 Admin | Send push notification |
-| GET | `/api/admin/statistics` | 🔒 Manager | Get organisation statistics |
-| GET | `/api/admin/pending-counts` | 🔒 Manager | Get notification badge counts for admin menu |
-| POST | `/api/admin/special-contributions` | 🔒 Manager | Assign special contribution hours |
-| GET | `/api/admin/special-contributions/requests` | 🔒 Admin | Get pending special contribution requests |
-| PUT | `/api/admin/special-contributions/requests/:id` | 🔒 Admin | Approve/reject special contribution |
-| GET | `/api/admin/special-contributions` | 🔒 Admin | List all special contributions |
-| PUT | `/api/admin/special-contributions/:id` | 🔒 Admin | Edit special contribution |
-| GET | `/api/admin/audit-log` | 🔒 Admin | Get audit log of administrative actions |
-| GET | `/api/admin/reported-comments` | 🔒 Manager | View reported post comments |
-| DELETE | `/api/admin/reported-comments/:id` | 🔒 Manager | Dismiss report or delete comment |
-
-### Posts (Feed)
-
-| Method | Endpoint | Auth | Description |
-|---|---|---|---|
-| GET | `/api/posts` | 🔒 Token | Get news feed posts |
-| POST | `/api/posts` | 🔒 Manager | Create a new post |
-| POST | `/api/posts/:id/like` | 🔒 Token | Like/unlike a post |
-| POST | `/api/posts/:id/comments` | 🔒 Token | Add a comment |
-| POST | `/api/posts/comments/:id/report` | 🔒 Token | Report an inappropriate comment |
-
-### Badges & Leaderboard
-
-| Method | Endpoint | Auth | Description |
-|---|---|---|---|
-| GET | `/api/badges` | 🔒 Token | Get badge catalog |
-| GET | `/api/leaderboard` | 🔒 Token | Get volunteer rankings |
-
-### Notifications
-
-| Method | Endpoint | Auth | Description |
-|---|---|---|---|
-| GET | `/api/notifications` | 🔒 Token | Get notification history |
-
-### Student Verification
-
-| Method | Endpoint | Auth | Description |
-|---|---|---|---|
-| GET | `/api/verification/status` | 🔒 Token | Check user's verification status |
-| POST | `/api/verification/upload` | 🔒 Token | Upload student ID photo |
-| GET | `/api/verification/requests` | 🔒 Admin | Get pending verification requests |
-| POST | `/api/verification/requests/:id/review` | 🔒 Admin | Approve/reject verification request |
-
-### Config
-
-| Method | Endpoint | Auth | Description |
-|---|---|---|---|
-| GET | `/api/config/version-check` | — | Check if an app update is required/available |
-
-> **Auth Legend:**  
-> — = Public (no auth required)  
-> 🔒 Token = Requires valid JWT  
-> 🔒 Manager = Requires `admin` or `coordonator` role  
-> 🔒 Admin = Requires `admin` role only
+- **Password & Session Security:** `Argon2` password hashing paired with `HS256` JWTs and server-side `token_version` invalidation
+- **Transport & Request Hardening:** `Helmet` security headers, strict `CORS` origin allowlisting, and global `express-rate-limit` throttling
+- **Isolated File Storage:** Private handling for sensitive uploads (`dotfiles: 'deny'`, non-public student verification documents)
+- **Access Control & Auditing:** Tiered role and permission checks (`user` / `coordonator` / `admin`) backed by immutable administrative audit trails
+- **Relational Persistence:** PostgreSQL database structured across accounts, events, community, gamification, shop, cloud archive, and operations domains, kept up to date via automated versioned startup migrations
 
 ---
 
 ## 🔐 Role-Based Access Control
 
-The platform implements a three-tier role system with a hybrid permission model:
-
-### Role Hierarchy
+The platform uses a three-tier role system with a hybrid permission model:
 
 ```
 ┌──────────────────────────────────────────────┐
@@ -566,78 +447,24 @@ The platform implements a three-tier role system with a hybrid permission model:
 | `CAN_MANAGE_PARTICIPANTS` | Manage participants on any event |
 | `CAN_MANAGE_EVENT_TEAMS` | Manage event teams |
 
-### Event-Level Permissions
-
-- **Event Creator** — Full control over their own event (edit, delete, scan, manage participants)
-- **Team Members** — Can scan QR, edit event, and manage participants for events they're assigned to
-
 ---
 
 ## 🏆 Gamification & Badge System
 
-The platform features an extensive badge/achievement system with **40+ badges** to keep volunteers engaged:
-
-### Badge Categories
-
-| Category | Examples | Trigger |
-|---|---|---|
-| **Event Milestones** | First Event, 25/50/100 Events | On attendance confirmation |
-| **Hour Milestones** | 1 Hour, 10/25/50/100/250/500 Hours | On attendance confirmation |
-| **Category-Specific** | 5/20 Meetings, Social Events, Projects | On attendance confirmation |
-| **Category Hours** | 25 Hours in Meetings/Social/Projects | On attendance confirmation |
-| **Streaks** | Perfect Streak 3, Perfect Streak 10 | On attendance confirmation |
-| **Time-Based** | Night Owl (events ending 00:00-05:00), Early Bird (before 09:00) | On attendance confirmation |
-| **Weekly/Monthly** | 5 Events in a Month, 10/20 Hours in a Week | On attendance confirmation |
-| **Speed** | Quick Register (within 1 hour of event creation) | On event registration |
-| **Social** | First Like, 25 Likes, First Comment, 25 Comments | On like/comment |
-| **Profile** | Avatar Uploaded, Profile Edited, Viewed Profile | On profile actions |
-| **Membership** | 1 Year Member, 3 Year Member | Badge worker (scheduled) |
-| **Achievement** | Leaderboard Top 1 (weekly winner) | Badge worker (Sunday) |
-| **Diversity** | Diversified (participated in all categories) | On attendance confirmation |
-| **Special** | First QR Scan (TOTP), Promoted to Coordinator | On specific actions |
+The platform features **50+ achievement badges** across multiple categories (event & hour milestones, category-specific progress, streaks, time-based, weekly/monthly goals, social engagement, profile actions, anniversary & leaderboard awards, plus hidden achievements), paired with a universal golden unlock toast queue and haptic feedback whenever a new badge is earned.
 
 ---
 
 ## ⚙ Background Workers
 
-### Checkout Worker (`checkoutWorker.js`)
-- **Schedule:** Runs every 30 minutes (started with the server)
-- **Purpose:** Auto-checks out volunteers who forgot to scan out after an event ended more than 48 hours ago
-- **Behaviour:**
-  1. Finds all `checked_in` attendances where the event ended 48+ hours ago
-  2. Closes the attendance with `awarded_hours = 0` and `checkout_method = 'auto'`
-  3. Creates an `hour_request` (type: `forgot_checkout`) so coordinators can review and manually award the correct hours
+All workers start automatically with `index.js`:
 
-### Badge Worker (`badgeWorker.js`)
-- **Schedule:** Standalone script (designed for cron job execution)
-- **Purpose:** Awards time-based badges that can't be triggered by user actions
-- **Checks:**
-  1. **Anniversary badges** — Awards `1_YEAR_MEMBER` and `3_YEAR_MEMBER` based on account age
-  2. **Leaderboard winner** — Awards `LEADERBOARD_TOP_1` to the #1 ranked volunteer (runs only on Sundays)
-
----
-
-## 🗄 Database Schema (Inferred)
-
-Key tables used throughout the application:
-
-| Table | Description |
+| Worker | Purpose |
 |---|---|
-| `users` | User accounts with roles, credentials, and profile data |
-| `events` | Volunteer events/activities with scheduling and metadata |
-| `event_attendance` | Tracks registrations, check-ins, check-outs, and awarded hours |
-| `hour_requests` | Requests for manual hour review (auto-checkout, manual requests) |
-| `special_contributions` | Special one-off volunteer actions and their assigned hours |
-| `student_id_verifications` | Student card verification requests and approval status |
-| `badges` | Badge definitions (key, name, description, icon) |
-| `user_badges` | Junction table for awarded badges |
-| `posts` | News feed posts with content and images |
-| `post_likes` | Post like tracking |
-| `post_comments` | Post comments |
-| `reported_comments` | Reports of inappropriate comments needing admin review |
-| `blocked_users` | Tracks which users have blocked other users |
-| `audit_log` | Immutable record of administrative actions (who, what, when) |
-| `notifications` | Push notification history |
+| **`checkoutWorker.js`** | Runs every 30 minutes to auto-checkout volunteers who forgot to scan out 48+ hours after an event ended and opens a manual hour-review request for coordinators |
+| **`badgeWorker.js`** | Awards scheduled/time-based badges (membership anniversaries and Sunday leaderboard leader) |
+| **`facultyNewsWorker.js`** | Periodically syncs new announcements from `ace.ucv.ro/media` and sends opt-in push notifications |
+| **`instagramTokenService.js`** | Handles background refresh of the Instagram access token |
 
 ---
 
